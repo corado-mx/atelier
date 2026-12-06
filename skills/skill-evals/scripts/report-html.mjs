@@ -32,20 +32,47 @@ import { checkPage, SCRIPT, STYLE } from '../../design-doc/scripts/render.mjs';
 /** Dates look like 2026-12-06. */
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-/**
- * An absolute path in free text: a root slash, a drive letter or `~`, then at least two segments.
- * A slash after a word, a colon or another slash (a relative path, a URL) does not start one.
- */
-const ABSOLUTE_PATH = /(?<![\w.:/\\~-])(?:~|[A-Za-z]:)?[/\\](?:[\w.@+-]+[/\\])+[\w.@+-]*/g;
+/** A `file:` URL, which names a local path. */
+const FILE_URL = /\bfile:\/{2,3}[^\s"'<>`]*/gi;
 
 /**
- * Replaces every absolute path in a text with `<path>`, so no home folder or machine layout
- * reaches a page that may be committed to a public repository.
+ * A home folder followed by the rest of its path: `/home/<name>/…`, `/Users/<name>/…`,
+ * `C:\Users\<name>\…` or `~/…`. The name may hold spaces; the rest stops at white space.
+ */
+const HOME_PATH =
+  /(?:\/home|\/Users)\/[^/\n"'<>`]+(?:\/[^\s"'<>`]*)?|[A-Za-z]:\\Users\\[^\\\n"'<>`]+(?:\\[^\s"'<>`]*)?|(?<![\w.:/\\-])~[/\\][^\s"'<>`]*/g;
+
+/**
+ * Any other absolute path in free text: a root slash or a drive letter, then at least two
+ * segments. A slash after a word, a colon or another slash (a relative path, a URL) does not start
+ * one.
+ */
+const ABSOLUTE_PATH = /(?<![\w.:/\\~-])(?:[A-Za-z]:)?[/\\](?:[\w.@+-]+[/\\])+[\w.@+-]*/g;
+
+/**
+ * Home-folder shapes a committed page must never hold, whoever rendered it: `/home/<name>/`,
+ * `/Users/<name>/`, `C:\Users\<name>\`, `~/` followed by a path, and `file:` URLs.
+ */
+const HOME_SHAPES = [
+  /\/home\/[^/\s"'<>`]+\//,
+  /\/Users\/[^/\s"'<>`]+\//,
+  /[A-Za-z]:\\Users\\[^\\\s"'<>`]+\\/,
+  /(?<![\w.:/\\-])~[/\\][\w.-]/,
+  /\bfile:\/\//i,
+];
+
+/**
+ * Replaces every local path in a text with `<path>`: `file:` URLs, home folders (including names
+ * with spaces) and other absolute paths. So no home folder or machine layout reaches a page that
+ * may be committed to a public repository.
  * @param {string} text Free text, such as a gate problem or a report's partial reason.
- * @returns {string} The text with absolute paths replaced.
+ * @returns {string} The text with local paths replaced.
  */
 export function redactPaths(text) {
-  return text.replaceAll(ABSOLUTE_PATH, '<path>');
+  return text
+    .replaceAll(FILE_URL, '<path>')
+    .replaceAll(HOME_PATH, '<path>')
+    .replaceAll(ABSOLUTE_PATH, '<path>');
 }
 
 /**
@@ -62,17 +89,31 @@ export function railPath(root, out) {
 }
 
 /**
- * Lists the machine-specific paths a rendered page still holds: the home folder or the
- * repository's absolute path.
+ * @typedef {object} PathLeak
+ * @property {'path-leak'} code Failure code, the same shape as the page checks' failures.
+ * @property {string} message What the page holds.
+ */
+
+/**
+ * Lists the local paths a rendered page still holds: this machine's home folder or repository
+ * path, or any home-folder shape or `file:` URL, wherever the page was rendered.
  * @param {string} html The page.
  * @param {string} root Plugin root.
- * @returns {string[]} One failure per path found; empty when the page holds none.
+ * @returns {PathLeak[]} One failure per path found; empty when the page holds none.
  */
 export function pathLeaks(html, root) {
+  /** @type {PathLeak[]} */
   const found = [];
   for (const path of [homedir(), resolve(root)]) {
-    if (path.length > 1 && html.includes(path))
-      found.push(`the page holds the absolute path ${path}`);
+    if (path.length > 1 && html.includes(path)) {
+      found.push({ code: 'path-leak', message: `the page holds the absolute path ${path}` });
+    }
+  }
+  for (const shape of HOME_SHAPES) {
+    const match = shape.exec(html);
+    if (match !== null) {
+      found.push({ code: 'path-leak', message: `the page holds a local path: ${match[0]}` });
+    }
   }
   return found;
 }

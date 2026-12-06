@@ -475,8 +475,49 @@ describe('report-html: no absolute path reaches the page', () => {
   });
 
   it('refuses to write a page that still holds the home folder', () => {
-    assert.deepEqual(pathLeaks(`<p>${homedir()}/x</p>`, fixtures), [
-      `the page holds the absolute path ${homedir()}`,
-    ]);
+    const found = pathLeaks(`<p>${homedir()}/x</p>`, fixtures);
+    assert.deepEqual(found[0], {
+      code: 'path-leak',
+      message: `the page holds the absolute path ${homedir()}`,
+    });
+    for (const f of found) assert.equal(f.code, 'path-leak');
+  });
+
+  it('refuses any home-folder shape or file URL, whoever rendered the page', () => {
+    for (const leak of [
+      '/home/alice/run/result.json',
+      '/Users/alice/run/result.json',
+      'C:\\Users\\alice\\run.json',
+      '~/notes/run.json',
+      'file:///srv/run/result.json',
+    ]) {
+      const found = pathLeaks(`<p>${leak}</p>`, fixtures);
+      assert.equal(found.length > 0, true, leak);
+      for (const f of found) assert.equal(f.code, 'path-leak');
+    }
+    assert.deepEqual(
+      pathLeaks('<p>docs/benchmarks/2026-12-06/BENCHMARK.html, 1/3 runs</p>', fixtures),
+      [],
+    );
+  });
+
+  it('redacts file URLs and home folders whose names hold spaces', () => {
+    assert.equal(redactPaths('see file:///home/alice/run.json now'), 'see <path> now');
+    assert.equal(redactPaths('read /Users/Alice Smith/Library/run.json then'), 'read <path> then');
+    assert.equal(redactPaths('read C:\\Users\\Bob Jones\\run.json'), 'read <path>');
+  });
+
+  it('prints each blocked page check by its message and writes nothing', () => {
+    // The model name is shown as given, so a report whose model is a local path reaches the guard.
+    const file = put('blocked/result.json', {
+      ...oneCase(behavior),
+      suite: { plugins: [], modelOverride: '/home/alice/models/local' },
+    });
+    const page = join(out, 'blocked', 'BENCHMARK.html');
+    const result = run([file, '--root', fixtures, '--out', page]);
+    assert.equal(result.code, 1);
+    assert.match(result.stdout, /FAIL page: the page holds a local path: \/home\/alice\//);
+    assert.doesNotMatch(result.stdout, /undefined/);
+    assert.equal(existsSync(page), false);
   });
 });
