@@ -1,6 +1,11 @@
-# Runs the plugin's eval suite against a model, only after a maintainer has read the pull request and
-# added the `run-evals` label. The run executes the PR's skills and hooks, so it never runs for forks,
-# runs inside a container, and gets the model key as its only secret.
+# Runs the plugin's eval suite against a model. The run executes the PR's skills, so:
+# - it starts only when a maintainer adds the `run-evals` label, and never for forks;
+# - the job uses the `evals` environment, whose required reviewer approves every run, because the
+#   label check lives in the PR's own copy of this file and a same-repository branch can remove it;
+# - the model key lives only in that environment, and must be a spend-capped key used for nothing
+#   else;
+# - it runs in a container and fails before the key is used if the plugin ships hooks, MCP servers or
+#   LSP servers, since those run outside the agent sandbox under --trust-plugin.
 name: Evals
 
 on:
@@ -17,6 +22,7 @@ jobs:
       github.event.label.name == 'run-evals' &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    environment: evals
     timeout-minutes: 60
     # Job-level, so a different label added during a run skips without cancelling it.
     concurrency:
@@ -49,8 +55,12 @@ jobs:
         # and the validator warns that a plugin-root CLAUDE.md is not loaded.
         run: '"$CLAUDE" plugin validate .'
 
+      - name: Refuse hooks, MCP servers and LSP servers in the plugin
+        run: node scripts/check-eval-plugin.mjs
+
       # The target path `.` loads this repository as the plugin under test, so no --plugin-dir is
       # needed; each run also gets a no-plugin baseline arm.
+      # `Write(*)` pre-approves writes only in each run's own working folder.
       - name: Run the eval suite
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -63,7 +73,7 @@ jobs:
           --model "$EVAL_MODEL"
           --judge-model "$JUDGE_MODEL"
           --max-cost-usd 15
-          --allow-tools Write
+          --allow-tools 'Write(*)'
 
       - name: Fail when a skill does not beat the no-skill baseline
         if: ${{ !cancelled() && hashFiles('evals-result.json') != '' }}

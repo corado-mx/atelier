@@ -60,6 +60,12 @@
       "matchUpdateTypes": ["major"],
       "groupName": null,
       "automerge": false
+    },
+    {
+      "description": "The Claude Code CLI receives the eval model key, so every update opens a PR for review",
+      "matchPackageNames": ["/^@anthropic-ai\\/claude-code/"],
+      "groupName": "claude code cli",
+      "automerge": false
     }
   ]
 }

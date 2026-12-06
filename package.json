@@ -10,7 +10,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check:skills": "node skills/author-kit-item/scripts/check-skills.mjs",
-    "test:scripts": "node --test 'scripts/tests/*.test.mjs'"
+    "test:scripts": "node scripts/run-tests.mjs 'scripts/tests/*.test.mjs'"
   },
   "devDependencies": {
     "prettier": "3.10.2"
