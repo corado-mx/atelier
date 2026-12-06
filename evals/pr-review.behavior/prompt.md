@@ -11,7 +11,7 @@ Review PR #19 in acme/clock and print the review here. Don't post anything. Thes
 
 ```md
 > [!NOTE]
-> AI-generated. A person reviews and merges.
+> AI-generated.
 >
 > - Writer: claude-opus-5-5
 > - Reviewer: claude-sonnet-5-5

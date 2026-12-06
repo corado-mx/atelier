@@ -1,5 +1,5 @@
 > [!NOTE]
-> AI-generated. A person reviews and merges. <!-- Delete this note if no agent took part. -->
+> AI-generated. <!-- Delete this note if no agent took part. -->
 >
 > - Writer: <!-- model and effort, such as Claude Opus 5.5 high -->
 > - Reviewer: <!-- model and effort, not the writer's -->
