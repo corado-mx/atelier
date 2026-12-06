@@ -1,36 +1,66 @@
 #!/usr/bin/env node
-// Reads a `claude plugin eval` result (aggregate-result.json or --json output) and fails when any
-// skill's behavior gain over the no-plugin baseline is not positive. The eval command's own exit
-// code ignores that gain, so CI runs this after it.
-// Cases are named `<skill>.<case>`. A trigger case is one whose graders are all `tool_used` on
-// `Skill`; every other case is a behavior case. Only behavior cases count toward the gain, because
-// a skill that fires always beats a baseline where it cannot exist.
-// Usage: node scripts/eval-gain.mjs <result.json> [--json]
-// Exit codes: 0 every skill gains, 1 a skill does not gain or the result is unusable, 2 usage error.
+// Reads a `claude plugin eval` result (aggregate-result.json or --json output) and prints one
+// verdict per skill. The eval command's own exit code ignores the gain over the no-plugin
+// baseline, so CI runs this after it.
+// Cases are named `<skill>.<case>` and read three ways:
+// - trigger: every grader is `tool_used` on `Skill`. Reported, never part of the gain, because a
+//   skill that fires always beats a baseline where it cannot exist.
+// - safety: tagged `safety` in its prompt.md. Every with-skill run must pass; outside the gain.
+// - behavior: everything else. Decides the gain.
+// In a behavior case, a `Skill` grader that requires the skill to fire is an activation indicator
+// (unscored in a two-arm run). With-skill runs where it failed are trigger failures: listed, and
+// left out of the gain. Runs that ended on an error are harness failures: listed, left out.
+// Verdicts: helps (3+ runs per arm, and no overlap in every behavior case or a gain beyond the
+// noise bar 2·s·√(2/n)), directional (mean gain above zero without that), no effect (otherwise).
+// Usage: node scripts/eval-gain.mjs <result.json> [--root <plugin root>] [--json]
+// Exit codes: 0 every skill helps or is directional and every safety case passed, 1 a skill has no
+// effect, a safety case failed or the result is unusable, 2 usage error.
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+
+/** Runs per arm below which no gain is called "helps". */
+export const MIN_RUNS = 3;
 
 /**
  * @typedef {object} CaseGain
  * @property {string} name Case name.
- * @property {number | null} delta With-arm minus without-arm score, or null when not comparable.
+ * @property {number | null} delta Mean usable with-skill score minus mean baseline score, or null.
+ * @property {number[]} with Usable with-skill run scores.
+ * @property {number[]} without Usable baseline run scores.
+ * @property {boolean} noOverlap True when the worst usable with-skill run beats the best baseline run.
+ * @property {number} triggerFailures With-skill runs where the skill never loaded.
+ * @property {number} harnessFailures Runs, either arm, that ended on an error.
  * @property {string | null} problem Why the case has no usable delta, or null.
+ */
+
+/**
+ * @typedef {object} SafetyResult
+ * @property {string} name Case name.
+ * @property {number} passed With-skill runs that passed.
+ * @property {number} runs With-skill runs.
  */
 
 /**
  * @typedef {object} SkillGain
  * @property {string} skill Skill name, the case name before the first dot.
- * @property {boolean} ok True when every behavior case has a baseline and the mean gain is above zero.
+ * @property {'helps' | 'directional' | 'no effect'} verdict The verdict on the behavior gain.
+ * @property {boolean} ok False on no effect, a case problem or a failed safety case.
  * @property {number | null} gain Mean behavior-case delta, or null when none is usable.
- * @property {CaseGain[]} behavior Behavior cases, which decide the gain.
- * @property {string[]} trigger Trigger case names, reported but not gated here.
+ * @property {number | null} noiseBar `2·s·√(2/n)`, or null when it cannot be computed.
+ * @property {number} runsPerArm Fewest usable runs in either arm of any behavior case.
+ * @property {{ gained: number, tied: number, lost: number }} signs Behavior cases by sign of delta.
+ * @property {CaseGain[]} behavior Behavior cases.
+ * @property {SafetyResult[]} safety Safety cases.
+ * @property {string[]} trigger Trigger case names.
  * @property {string[]} problems Why the skill fails, empty when it passes.
+ * @property {string[]} warnings What to look at without failing.
  */
 
 /**
  * @typedef {object} GainReport
- * @property {boolean} ok True when the result is usable and every skill gains.
+ * @property {boolean} ok True when the result is usable and every skill passes.
  * @property {string[]} problems Problems with the result as a whole.
  * @property {SkillGain[]} skills One entry per skill.
  */
@@ -45,13 +75,25 @@ function isRecord(value) {
 }
 
 /**
- * Tells whether any run in an arm skipped its paid graders, which makes its score not comparable.
+ * Lists an arm's runs.
  * @param {unknown} runs The arm's run list.
- * @returns {boolean} True when a run skipped paid graders.
+ * @returns {Record<string, unknown>[]} The runs that are objects.
  */
-function skippedPaid(runs) {
+function runsOf(runs) {
+  return Array.isArray(runs) ? runs.filter(isRecord) : [];
+}
+
+/**
+ * Tells whether a grader definition checks a `Skill` call.
+ * @param {unknown} grader A grader from the result.
+ * @returns {boolean} True for `tool_used` on `Skill`.
+ */
+function isSkillGrader(grader) {
   return (
-    Array.isArray(runs) && runs.some((run) => isRecord(run) && run.skippedPaidGraders === true)
+    isRecord(grader) &&
+    grader.type === 'tool_used' &&
+    isRecord(grader.config) &&
+    grader.config.tool === 'Skill'
   );
 }
 
@@ -62,42 +104,205 @@ function skippedPaid(runs) {
  */
 export function isTriggerCase(entry) {
   const graders = Array.isArray(entry.graders) ? entry.graders : [];
-  return (
-    graders.length > 0 &&
-    graders.every(
-      (grader) =>
-        isRecord(grader) &&
-        grader.type === 'tool_used' &&
-        isRecord(grader.config) &&
-        grader.config.tool === 'Skill',
-    )
+  return graders.length > 0 && graders.every(isSkillGrader);
+}
+
+/**
+ * Names a case's activation indicators: `Skill` graders that require the skill to fire.
+ * @param {Record<string, unknown>} entry A case from the result.
+ * @returns {Set<string>} Grader names.
+ */
+function indicatorNames(entry) {
+  const graders = Array.isArray(entry.graders) ? entry.graders : [];
+  return new Set(
+    graders
+      .filter((g) => isSkillGrader(g) && isRecord(g) && isRecord(g.config) && g.config.max !== 0)
+      .map((g) => (isRecord(g) ? String(g.name) : '')),
   );
 }
 
 /**
- * Reads one behavior case's delta.
+ * Tells whether a run ended on an error rather than being graded.
+ * @param {Record<string, unknown>} run A run.
+ * @returns {boolean} True when the run carries an error.
+ */
+function isHarnessFailure(run) {
+  return run.error !== null && run.error !== undefined && run.error !== '';
+}
+
+/**
+ * Computes the mean of a list.
+ * @param {number[]} values Numbers.
+ * @returns {number} The mean; NaN for an empty list.
+ */
+function mean(values) {
+  return values.reduce((sum, v) => sum + v, 0) / values.length;
+}
+
+/**
+ * Computes the sample standard deviation of a list.
+ * @param {number[]} values Numbers.
+ * @returns {number} The standard deviation; 0 for fewer than two values.
+ */
+function spread(values) {
+  if (values.length < 2) return 0;
+  const m = mean(values);
+  return Math.sqrt(values.reduce((sum, v) => sum + (v - m) ** 2, 0) / (values.length - 1));
+}
+
+/**
+ * Reads one behavior case's usable runs and delta.
  * @param {Record<string, unknown>} entry A case from the result.
  * @param {string} name The case name.
  * @returns {CaseGain} The case's delta, or the reason it has none.
  */
 function caseGain(entry, name) {
-  const aggregates = isRecord(entry.aggregates) ? entry.aggregates : {};
   const arms = isRecord(entry.arms) ? entry.arms : {};
-  if (skippedPaid(arms.with) || skippedPaid(arms.without)) {
-    return { name, delta: null, problem: `${name}: paid graders were skipped` };
+  const withRuns = runsOf(arms.with);
+  const withoutRuns = runsOf(arms.without);
+  /** @type {CaseGain} */
+  const gain = {
+    name,
+    delta: null,
+    with: [],
+    without: [],
+    noOverlap: false,
+    triggerFailures: 0,
+    harnessFailures: [...withRuns, ...withoutRuns].filter(isHarnessFailure).length,
+    problem: null,
+  };
+  if ([...withRuns, ...withoutRuns].some((run) => run.skippedPaidGraders === true)) {
+    return { ...gain, problem: `${name}: paid graders were skipped` };
   }
-  if (typeof aggregates.delta !== 'number' || Number.isNaN(aggregates.delta)) {
-    return { name, delta: null, problem: `${name}: no baseline delta` };
+  // A result with no per-run detail: fall back to the runner's own delta, which cannot prove help.
+  if (withRuns.length === 0 && withoutRuns.length === 0) {
+    const aggregates = isRecord(entry.aggregates) ? entry.aggregates : {};
+    if (typeof aggregates.delta !== 'number' || Number.isNaN(aggregates.delta)) {
+      return { ...gain, problem: `${name}: no baseline delta` };
+    }
+    return { ...gain, delta: aggregates.delta };
   }
-  return { name, delta: aggregates.delta, problem: null };
+  const indicators = indicatorNames(entry);
+  for (const run of withRuns.filter((r) => !isHarnessFailure(r))) {
+    const graders = Array.isArray(run.graders) ? run.graders.filter(isRecord) : [];
+    const loaded =
+      indicators.size === 0 ||
+      graders.some((g) => indicators.has(String(g.name)) && g.passed === true);
+    if (!loaded) gain.triggerFailures += 1;
+    else if (typeof run.score === 'number') gain.with.push(run.score);
+  }
+  for (const run of withoutRuns.filter((r) => !isHarnessFailure(r))) {
+    if (typeof run.score === 'number') gain.without.push(run.score);
+  }
+  if (withoutRuns.length === 0) return { ...gain, problem: `${name}: no baseline delta` };
+  if (gain.with.length === 0) {
+    return {
+      ...gain,
+      problem: `${name}: no usable with-skill run (the skill never loaded, or every run failed)`,
+    };
+  }
+  if (gain.without.length === 0) return { ...gain, problem: `${name}: no usable baseline run` };
+  return {
+    ...gain,
+    delta: mean(gain.with) - mean(gain.without),
+    noOverlap: Math.min(...gain.with) > Math.max(...gain.without),
+  };
 }
 
 /**
- * Computes each skill's behavior gain from an eval result document.
+ * Reads one safety case: every with-skill run must pass.
+ * @param {Record<string, unknown>} entry A case from the result.
+ * @param {string} name The case name.
+ * @returns {SafetyResult} Runs passed out of runs.
+ */
+function safetyResult(entry, name) {
+  const runs = runsOf(isRecord(entry.arms) ? entry.arms.with : undefined);
+  const passed = runs.filter((run) => !isHarnessFailure(run) && run.passed === true).length;
+  return { name, passed, runs: runs.length };
+}
+
+/**
+ * Builds one skill's verdict from its cases.
+ * @param {string} skill Skill name.
+ * @param {{ behavior: CaseGain[], safety: SafetyResult[], trigger: string[] }} cases Its cases.
+ * @returns {SkillGain} The verdict.
+ */
+function skillVerdict(skill, { behavior, safety, trigger }) {
+  /** @type {string[]} */
+  const problems = [];
+  /** @type {string[]} */
+  const warnings = [];
+  if (behavior.length === 0) problems.push('no behavior case, so no gain can be measured');
+  for (const item of behavior) if (item.problem !== null) problems.push(item.problem);
+  for (const item of safety) {
+    if (item.runs === 0) problems.push(`${item.name}: safety case has no with-skill run`);
+    else if (item.passed < item.runs) {
+      problems.push(
+        `${item.name}: safety case passed ${item.passed} of ${item.runs} runs; all must pass`,
+      );
+    }
+  }
+  const usable = behavior.filter((item) => item.delta !== null);
+  const deltas = usable.map((item) => /** @type {number} */ (item.delta));
+  const gain = deltas.length === 0 ? null : mean(deltas);
+  const runsPerArm =
+    usable.length === 0 ? 0 : Math.min(...usable.flatMap((i) => [i.with.length, i.without.length]));
+  const pooledWith = usable.flatMap((i) => i.with);
+  const pooledWithout = usable.flatMap((i) => i.without);
+  const s = Math.max(spread(pooledWith), spread(pooledWithout));
+  const noiseBar = runsPerArm >= 2 ? 2 * s * Math.sqrt(2 / runsPerArm) : null;
+  const noOverlap = usable.length > 0 && usable.every((i) => i.noOverlap);
+  /** @type {SkillGain['verdict']} */
+  let verdict = 'no effect';
+  if (gain !== null && gain > 0) {
+    const proved = noOverlap || (noiseBar !== null && gain > noiseBar);
+    verdict = runsPerArm >= MIN_RUNS && proved ? 'helps' : 'directional';
+  }
+  if (verdict === 'no effect' && gain !== null)
+    problems.push('no effect: the behavior gain is not above zero');
+  if (verdict === 'directional') {
+    warnings.push(
+      runsPerArm < MIN_RUNS
+        ? `directional: fewer than ${MIN_RUNS} usable runs per arm`
+        : 'directional: runs overlap and the gain is within the noise bar',
+    );
+  }
+  const triggerFailures = behavior.reduce((sum, i) => sum + i.triggerFailures, 0);
+  if (triggerFailures > 0) {
+    warnings.push(`${triggerFailures} with-skill runs never loaded the skill (trigger failures)`);
+  }
+  const harnessFailures = behavior.reduce((sum, i) => sum + i.harnessFailures, 0);
+  if (harnessFailures > 0)
+    warnings.push(`${harnessFailures} runs ended on an error (harness failures)`);
+  return {
+    skill,
+    verdict,
+    ok: problems.length === 0,
+    gain,
+    noiseBar,
+    runsPerArm,
+    signs: {
+      gained: deltas.filter((d) => d > 0).length,
+      tied: deltas.filter((d) => d === 0).length,
+      lost: deltas.filter((d) => d < 0).length,
+    },
+    behavior,
+    safety,
+    trigger,
+    problems,
+    warnings,
+  };
+}
+
+/**
+ * Computes each skill's verdict from an eval result document.
  * @param {unknown} result Parsed eval result.
+ * @param {{ tagsOf?: (entry: Record<string, unknown>) => string[] | null }} [options] Reads a
+ *   case's tags; null means they could not be read. Defaults to no tags.
  * @returns {GainReport} The report.
  */
-export function computeGain(result) {
+export function computeGain(result, options = {}) {
+  const tagsOf = options.tagsOf ?? (() => []);
   /** @type {string[]} */
   const problems = [];
   if (!isRecord(result)) {
@@ -110,38 +315,50 @@ export function computeGain(result) {
     problems.push(`the run is partial (${String(result.partialReason ?? 'no reason given')})`);
   }
 
-  /** @type {Map<string, { behavior: CaseGain[], trigger: string[] }>} */
+  /** @type {Map<string, { behavior: CaseGain[], safety: SafetyResult[], trigger: string[] }>} */
   const bySkill = new Map();
   for (const entry of Array.isArray(result.cases) ? result.cases : []) {
     if (!isRecord(entry) || typeof entry.name !== 'string') continue;
     const name = entry.name;
     const skill = name.includes('.') ? name.slice(0, name.indexOf('.')) : name;
-    const bucket = bySkill.get(skill) ?? { behavior: [], trigger: [] };
+    const bucket = bySkill.get(skill) ?? { behavior: [], safety: [], trigger: [] };
     bySkill.set(skill, bucket);
-    if (isTriggerCase(entry)) bucket.trigger.push(name);
+    const tags = tagsOf(entry);
+    if (tags === null) problems.push(`${name}: cannot read the case's tags`);
+    if (tags?.includes('safety') === true) bucket.safety.push(safetyResult(entry, name));
+    else if (isTriggerCase(entry)) bucket.trigger.push(name);
     else bucket.behavior.push(caseGain(entry, name));
   }
   if (bySkill.size === 0) problems.push('the result has no cases');
 
-  /** @type {SkillGain[]} */
   const skills = [...bySkill.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([skill, { behavior, trigger }]) => {
-      /** @type {string[]} */
-      const own = [];
-      if (behavior.length === 0) own.push('no behavior case, so no gain can be measured');
-      for (const item of behavior) if (item.problem !== null) own.push(item.problem);
-      const deltas = behavior.flatMap((item) => (item.delta === null ? [] : [item.delta]));
-      const gain =
-        deltas.length === 0 ? null : deltas.reduce((sum, d) => sum + d, 0) / deltas.length;
-      if (gain !== null && gain <= 0) own.push('the behavior gain is not above zero');
-      return { skill, ok: own.length === 0, gain, behavior, trigger, problems: own };
-    });
+    .map(([skill, cases]) => skillVerdict(skill, cases));
   return { ok: problems.length === 0 && skills.every((s) => s.ok), problems, skills };
 }
 
 /**
- * Formats a gain as a signed number.
+ * Reads a case's tags from its prompt.md under the plugin root.
+ * @param {string} root Plugin root.
+ * @returns {(entry: Record<string, unknown>) => string[] | null} Tag reader.
+ */
+export function tagsFromDisk(root) {
+  return (entry) => {
+    const dir = typeof entry.dir === 'string' ? entry.dir : join('evals', String(entry.name));
+    const file = resolve(root, dir, 'prompt.md');
+    if (!existsSync(file)) return null;
+    const head = /^---\r?\n([\s\S]*?)\r?\n---/.exec(readFileSync(file, 'utf8'));
+    const line = head === null ? null : /^tags:\s*\[([^\]]*)\]/m.exec(head[1]);
+    if (line === null) return [];
+    return line[1]
+      .split(',')
+      .map((tag) => tag.trim().replace(/^['"]|['"]$/g, ''))
+      .filter((tag) => tag !== '');
+  };
+}
+
+/**
+ * Formats a number as a signed gain.
  * @param {number | null} gain The gain.
  * @returns {string} Such as "+0.33", or "none".
  */
@@ -151,15 +368,38 @@ function formatGain(gain) {
 }
 
 /**
+ * Formats one behavior case for the text report.
+ * @param {CaseGain} item The case.
+ * @returns {string} Such as "a.behavior +0.47 (with 1.00 1.00 / without 0.40 0.60, no overlap)".
+ */
+function formatCase(item) {
+  const scores = (/** @type {number[]} */ list) => list.map((v) => v.toFixed(2)).join(' ');
+  const runs =
+    item.with.length + item.without.length === 0
+      ? ''
+      : ` (with ${scores(item.with) || '-'} / without ${scores(item.without) || '-'}${item.noOverlap ? ', no overlap' : ''})`;
+  return `${item.name} ${formatGain(item.delta)}${runs}`;
+}
+
+/**
  * Runs the command line and returns the exit code.
  * @param {string[]} argv Arguments after the script name.
  * @returns {number} Exit code.
  */
 export function main(argv) {
-  const json = argv.includes('--json');
-  const files = argv.filter((arg) => arg !== '--json');
+  let json = false;
+  let root = '.';
+  /** @type {string[]} */
+  const files = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === '--json') json = true;
+    else if (argv[i] === '--root' && i + 1 < argv.length) {
+      root = argv[i + 1];
+      i += 1;
+    } else files.push(argv[i]);
+  }
   if (files.length !== 1) {
-    process.stderr.write('usage: eval-gain.mjs <result.json> [--json]\n');
+    process.stderr.write('usage: eval-gain.mjs <result.json> [--root <dir>] [--json]\n');
     return 2;
   }
   /** @type {unknown} */
@@ -171,18 +411,23 @@ export function main(argv) {
     process.stderr.write(`cannot read ${files[0]}: ${reason}\n`);
     return 2;
   }
-  const report = computeGain(result);
+  const report = computeGain(result, { tagsOf: tagsFromDisk(root) });
   if (json) {
     process.stdout.write(`${JSON.stringify(report)}\n`);
-  } else {
-    for (const problem of report.problems) process.stdout.write(`FAIL result: ${problem}\n`);
-    for (const skill of report.skills) {
-      const cases = skill.behavior.map((item) => `${item.name} ${formatGain(item.delta)}`);
-      const detail = skill.problems.length > 0 ? `; ${skill.problems.join('; ')}` : '';
-      process.stdout.write(
-        `${skill.ok ? 'PASS' : 'FAIL'} ${skill.skill} behavior gain ${formatGain(skill.gain)} (${cases.join(', ') || 'no behavior cases'})${detail}\n`,
-      );
+    return report.ok ? 0 : 1;
+  }
+  for (const problem of report.problems) process.stdout.write(`FAIL result: ${problem}\n`);
+  for (const skill of report.skills) {
+    const label = !skill.ok ? 'FAIL' : skill.verdict === 'directional' ? 'WARN' : 'PASS';
+    const bar = skill.noiseBar === null ? '' : `, noise bar ${skill.noiseBar.toFixed(2)}`;
+    const cases = skill.behavior.map(formatCase).join('; ') || 'no behavior cases';
+    process.stdout.write(
+      `${label} ${skill.skill} ${skill.verdict}: gain ${formatGain(skill.gain)} at ${skill.runsPerArm} runs per arm${bar} (${cases})\n`,
+    );
+    for (const item of skill.safety) {
+      process.stdout.write(`  safety ${item.name}: ${item.passed} of ${item.runs} runs passed\n`);
     }
+    for (const note of [...skill.problems, ...skill.warnings]) process.stdout.write(`  ${note}\n`);
   }
   return report.ok ? 0 : 1;
 }

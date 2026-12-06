@@ -34,6 +34,7 @@ Read the row's skill before you act on it. Never quote a skill you have not load
 | `dependencies`        | Adding or upgrading a package, Node, pnpm or TypeScript, reading a Renovate PR, or fixing an install, audit or lint warning    | Explaining package.json fields in general                     |
 | `design-doc`          | Writing or updating a design and its research as `docs/design/<feature>/DESIGN.html`                                           | ADRs, READMEs, PR descriptions                                |
 | `author-kit-item`     | Adding or changing a skill, subagent or hook in atelier itself                                                                 | Writing skills for other plugins, or editing project code     |
+| `skill-evals`         | Writing, fixing, running or reading eval cases for a skill or subagent, or recording its gain                                  | Evaluating an app's model features, or benchmarking models    |
 
 Later waves add rows here. A row names one skill, when to use it, and the nearest task it is not for.
 

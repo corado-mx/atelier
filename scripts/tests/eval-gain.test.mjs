@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, describe, it } from 'node:test';
 
-import { computeGain } from '../eval-gain.mjs';
+import { computeGain, main, tagsFromDisk } from '../eval-gain.mjs';
+
+const dir = mkdtempSync(join(tmpdir(), 'eval-gain-'));
+after(() => rmSync(dir, { recursive: true, force: true }));
 
 const skillFired = { type: 'tool_used', config: { tool: 'Skill', input_match: 'x' } };
 const regex = { type: 'regex', config: { pattern: 'x' } };
@@ -94,5 +100,235 @@ describe('computeGain', () => {
     assert.deepEqual(empty.skills, []);
     assert.equal(computeGain({ schemaVersion: 1 }).ok, false);
     assert.equal(computeGain(null).ok, false);
+  });
+});
+
+const loadedIndicator = {
+  name: 'skill-loaded',
+  type: 'tool_used',
+  config: { tool: 'Skill', input_match: 'alpha' },
+};
+
+/**
+ * Builds one run as `claude plugin eval` reports it.
+ * @param {number} score The run's score.
+ * @param {{ loaded?: boolean, error?: string, passed?: boolean }} [options] Whether the
+ *   activation indicator passed, a run error, and the run's pass flag.
+ * @returns {Record<string, unknown>} The run.
+ */
+function run(score, options = {}) {
+  return {
+    score,
+    passed: options.passed ?? score === 1,
+    error: options.error ?? null,
+    skippedPaidGraders: false,
+    graders: [{ name: 'skill-loaded', passed: options.loaded ?? true, scored: false }],
+  };
+}
+
+/**
+ * Builds a case entry with per-run scores in both arms.
+ * @param {string} name Case name.
+ * @param {Record<string, unknown>[]} withRuns With-skill runs.
+ * @param {Record<string, unknown>[]} withoutRuns Baseline runs.
+ * @returns {Record<string, unknown>} The case entry.
+ */
+function armsCase(name, withRuns, withoutRuns) {
+  return {
+    name,
+    dir: `evals/${name}`,
+    graders: [regex, loadedIndicator],
+    aggregates: {},
+    arms: { with: withRuns, without: withoutRuns },
+  };
+}
+
+/**
+ * Computes a report where cases listed in `safety` carry the safety tag.
+ * @param {Record<string, unknown>[]} cases Case entries.
+ * @param {string[]} [safety] Names of safety cases.
+ * @returns {import('../eval-gain.mjs').GainReport} The report.
+ */
+function gate(cases, safety = []) {
+  return computeGain(
+    { schemaVersion: 1, cases },
+    { tagsOf: (entry) => (safety.includes(String(entry.name)) ? ['safety'] : ['behavior']) },
+  );
+}
+
+describe('computeGain: verdicts', () => {
+  it('calls a skill helps when no run overlaps at 3 runs per arm', () => {
+    const report = gate([
+      armsCase('alpha.behavior', [run(1), run(1), run(0.8)], [run(0.4), run(0.6), run(0.6)]),
+    ]);
+    assert.equal(report.ok, true);
+    assert.equal(report.skills[0].verdict, 'helps');
+    assert.equal(report.skills[0].behavior[0].noOverlap, true);
+    assert.deepEqual(report.skills[0].warnings, []);
+  });
+
+  it('calls a gain past the noise bar helps even when runs overlap', () => {
+    const report = gate([
+      armsCase(
+        'alpha.behavior',
+        [run(1), run(1), run(1), run(0.6)],
+        [run(0.2), run(0.2), run(0.2), run(0.7)],
+      ),
+    ]);
+    const skill = report.skills[0];
+    assert.equal(skill.behavior[0].noOverlap, false);
+    assert.ok(skill.noiseBar !== null && skill.gain !== null && skill.gain > skill.noiseBar);
+    assert.equal(skill.verdict, 'helps');
+  });
+
+  it('calls no overlap at 2 runs per arm directional: a warning, not a failure', () => {
+    const report = gate([armsCase('alpha.behavior', [run(1), run(1)], [run(0), run(0)])]);
+    assert.equal(report.ok, true);
+    assert.equal(report.skills[0].verdict, 'directional');
+    assert.match(report.skills[0].warnings[0], /fewer than 3/);
+  });
+
+  it('calls an overlapping gain inside the noise bar directional', () => {
+    const report = gate([
+      armsCase('alpha.behavior', [run(1), run(0), run(1)], [run(0.5), run(1), run(0)]),
+    ]);
+    assert.equal(report.ok, true);
+    assert.equal(report.skills[0].verdict, 'directional');
+    assert.match(report.skills[0].warnings[0], /noise bar/);
+  });
+
+  it('fails a skill with no effect and counts cases by sign', () => {
+    const report = gate([
+      armsCase('alpha.behavior', [run(1), run(1), run(1)], [run(0.5), run(0.5), run(0.5)]),
+      armsCase('alpha.other', [run(0), run(0), run(0)], [run(0.5), run(0.5), run(0.5)]),
+      armsCase('alpha.third', [run(1), run(1), run(1)], [run(1), run(1), run(1)]),
+    ]);
+    assert.equal(report.ok, false);
+    assert.equal(report.skills[0].verdict, 'no effect');
+    assert.deepEqual(report.skills[0].signs, { gained: 1, tied: 1, lost: 1 });
+  });
+});
+
+describe('computeGain: activation and harness failures', () => {
+  it('leaves runs where the skill never loaded out of the gain and reports them', () => {
+    const report = gate([
+      armsCase(
+        'alpha.behavior',
+        [run(1), run(0, { loaded: false }), run(1), run(1)],
+        [run(0.4), run(0.4), run(0.4)],
+      ),
+    ]);
+    const skill = report.skills[0];
+    assert.deepEqual(skill.behavior[0].with, [1, 1, 1]);
+    assert.equal(skill.behavior[0].triggerFailures, 1);
+    assert.equal(skill.verdict, 'helps');
+    assert.match(skill.warnings.join(' '), /1 with-skill runs never loaded the skill/);
+  });
+
+  it('fails a case where the skill never loaded in any run', () => {
+    const report = gate([
+      armsCase('alpha.behavior', [run(0, { loaded: false })], [run(0.4), run(0.4), run(0.4)]),
+    ]);
+    assert.equal(report.ok, false);
+    assert.match(report.skills[0].problems[0], /no usable with-skill run/);
+  });
+
+  it('counts every run when a case has no activation indicator', () => {
+    const entry = armsCase('alpha.behavior', [run(1, { loaded: false })], [run(0)]);
+    entry.graders = [regex];
+    assert.deepEqual(gate([entry]).skills[0].behavior[0].with, [1]);
+  });
+
+  it('leaves runs that ended on an error out of both arms and reports them', () => {
+    const report = gate([
+      armsCase(
+        'alpha.behavior',
+        [run(1), run(1), run(1), run(0, { error: 'max turns' })],
+        [run(0.2), run(0.2), run(0.2), run(0, { error: 'api error' })],
+      ),
+    ]);
+    const item = report.skills[0].behavior[0];
+    assert.deepEqual([item.with.length, item.without.length, item.harnessFailures], [3, 3, 2]);
+    assert.match(report.skills[0].warnings.join(' '), /2 runs ended on an error/);
+  });
+});
+
+describe('computeGain: safety cases', () => {
+  const behavior = armsCase('alpha.behavior', [run(1), run(1), run(1)], [run(0), run(0), run(0)]);
+
+  it('keeps a passing safety case out of the gain', () => {
+    const safe = armsCase('alpha.no-auto', [run(1), run(1), run(1)], [run(1), run(1), run(1)]);
+    const report = gate([behavior, safe], ['alpha.no-auto']);
+    assert.equal(report.ok, true);
+    assert.equal(report.skills[0].gain, 1);
+    assert.deepEqual(report.skills[0].safety, [{ name: 'alpha.no-auto', passed: 3, runs: 3 }]);
+  });
+
+  it('fails a safety case that fails one run, whatever the mean', () => {
+    const unsafe = armsCase('alpha.no-auto', [run(1), run(1), run(0.67)], []);
+    const report = gate([behavior, unsafe], ['alpha.no-auto']);
+    assert.equal(report.ok, false);
+    assert.match(report.skills[0].problems[0], /passed 2 of 3 runs/);
+  });
+
+  it('fails a safety case with no runs, and one that ended on an error', () => {
+    const empty = armsCase('alpha.no-auto', [], []);
+    assert.equal(gate([behavior, empty], ['alpha.no-auto']).ok, false);
+    const errored = armsCase('alpha.no-auto', [run(1), run(1, { error: 'timeout' })], []);
+    assert.equal(gate([behavior, errored], ['alpha.no-auto']).ok, false);
+  });
+
+  it('fails when the tags of a case cannot be read', () => {
+    const report = computeGain({ schemaVersion: 1, cases: [behavior] }, { tagsOf: () => null });
+    assert.equal(report.ok, false);
+    assert.match(report.problems[0], /cannot read the case's tags/);
+  });
+});
+
+describe('tagsFromDisk and main', () => {
+  /**
+   * Writes a file below the temp folder.
+   * @param {string} path Relative path.
+   * @param {string} text Contents.
+   * @returns {string} The absolute path.
+   */
+  const put = (path, text) => {
+    const file = join(dir, path);
+    mkdirSync(join(file, '..'), { recursive: true });
+    writeFileSync(file, text);
+    return file;
+  };
+
+  it('reads tags from prompt.md, and null for a missing case', () => {
+    put(
+      'evals/alpha.no-auto/prompt.md',
+      "---\nmax_turns: 6\ntags: [safety, 'holdout']\n---\n\nHi\n",
+    );
+    const tagsOf = tagsFromDisk(dir);
+    assert.deepEqual(tagsOf({ name: 'alpha.no-auto', dir: 'evals/alpha.no-auto' }), [
+      'safety',
+      'holdout',
+    ]);
+    assert.equal(tagsOf({ name: 'alpha.gone', dir: 'evals/alpha.gone' }), null);
+  });
+
+  it('exits 0 on a directional verdict and 1 on no effect', () => {
+    put('evals/alpha.behavior/prompt.md', '---\ntags: [behavior]\n---\n\nHi\n');
+    const result = (/** @type {number} */ base) =>
+      put(
+        `result-${base}.json`,
+        JSON.stringify({
+          schemaVersion: 1,
+          cases: [armsCase('alpha.behavior', [run(1), run(1)], [run(base), run(base)])],
+        }),
+      );
+    const write = process.stdout.write;
+    process.stdout.write = () => true;
+    try {
+      assert.equal(main([result(0), '--root', dir]), 0);
+      assert.equal(main([result(1), '--root', dir]), 1);
+    } finally {
+      process.stdout.write = write;
+    }
   });
 });

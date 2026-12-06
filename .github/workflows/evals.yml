@@ -75,7 +75,8 @@ jobs:
           --max-cost-usd 15
           --allow-tools 'Write(*)'
 
-      - name: Fail when a skill does not beat the no-skill baseline
+      # Fails on a skill with no effect or a failed safety case; a directional gain only warns.
+      - name: Fail when a skill has no effect or a safety case fails
         if: ${{ !cancelled() && hashFiles('evals-result.json') != '' }}
         run: node scripts/eval-gain.mjs evals-result.json
 
