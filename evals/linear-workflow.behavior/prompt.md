@@ -1,4 +1,5 @@
 ---
+# allow: prompt-reuses-skill-text the plan format the prompt defines names the same operations as the skill
 description: 'Plans a Linear ticket without touching Linear: confirms the workspace, looks up statuses and labels and searches before creating, uses Backlog and a blocking relation, and writes a ticket a stranger can act on with agent detail collapsed.'
 max_turns: 15
 allowed_tools: [Read, Glob, Grep, Skill, Write]

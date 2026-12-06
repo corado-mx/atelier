@@ -28,13 +28,10 @@ NOTICE.md                     credit for every copied or adapted file
 
 1. **Name it.** Kebab-case, the folder name, one job. Read the `using-atelier` table first; if a row
    already covers the job, change that skill instead.
-2. **Write the evals first.** Copy the templates in [references/templates/](references/templates/)
-   into three cases:
-   - `evals/<name>.should-trigger/`: a prompt a user would type that should load the skill.
-   - `evals/<name>.near-miss/`: a prompt that sounds close but must not load it.
-   - `evals/<name>.behavior/`: a task the skill should do better than no skill, graded by `regex`,
-     `tool_used`, `tool_order` or `file_exists` checks. Use an `llm` grader only when nothing else can
-     judge the result.
+2. **Write the evals first.** Load the `skill-evals` skill: it covers everything about evals, from
+   case design and graders to run counts, the gain verdict and the ledger. Copy the templates in
+   [references/templates/](references/templates/) into a should-trigger, a near-miss and a behavior
+   case under `evals/<name>.<case>/`.
 3. **Watch it fail.** Run the behavior case before the skill exists and confirm the graders fail:
    `claude plugin eval . --case '<name>.behavior' --runs 1 --ablation none --no-publish`.
    A grader that passes without the skill measures nothing; tighten it.
@@ -88,8 +85,9 @@ Run these from the repository root. Each one must pass before the change is done
 | ------------------------------ | ------------------------------------------------------------------------------ |
 | Skill rules                    | `node skills/author-kit-item/scripts/check-skills.mjs`                         |
 | Plugin manifest and components | `claude plugin validate .`                                                     |
+| Eval cases, free               | the `skill-evals` checks: `check-cases.mjs` and `prove-graders.mjs`            |
 | Evals, kept local              | `claude plugin eval . --case '<name>.*' --no-publish --json evals-result.json` |
 | Gain over no skill             | `node scripts/eval-gain.mjs evals-result.json`                                 |
 
 `check-skills.mjs` exits non-zero and names the rule for every failure; `--json` prints the same as JSON.
-A skill that does not beat the no-skill baseline is cut, not merged.
+A skill whose verdict is no effect is cut, not merged; `skill-evals` explains how to read it.

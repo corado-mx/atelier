@@ -1,4 +1,5 @@
 ---
+# allow: prompt-reuses-skill-text the notes must hold sign-off slop that the skill also lists
 description: 'Turns slop-heavy notes into a PR body that passes the deslop script rules (no banned phrases or passive voice, no sentence over 25 words even when wrapped, no dashes) and keeps every fact.'
 max_turns: 14
 # Shell only to run the skill's own checker; the run grants it with
@@ -11,4 +12,4 @@ Turn my notes into the description for my pull request and save it as `pr-body.m
 
 My notes:
 
-So basically this PR introduces a robust and comprehensive retry mechanism for the API client — it's a real game-changer for reliability. It's worth noting that we leverage exponential backoff (1s, 2s, 4s) and retry up to 3 times, but only for GET and PUT requests, since POST isn't idempotent and retrying it could create duplicate orders, which would obviously be really bad for customers and for the support team. You can actually tweak the limit with the RETRY_LIMIT env var. Requests now time out after 30 seconds instead of hanging forever, which seamlessly enhances the user experience. Fixes #412. In summary, this makes our client way more resilient. Let me know if you have any questions!
+So basically this PR adds a comprehensive, robust layer of retries to our API client — it's a real game-changer for reliability. It's worth noting that we leverage exponential backoff (1s, 2s, 4s) and retry up to 3 times, but only for GET and PUT requests, since POST isn't idempotent and retrying it could create duplicate orders, which would obviously be really bad for customers and for the support team. You can actually tweak the limit with the RETRY_LIMIT env var. Requests now time out after 30 seconds instead of hanging forever, which seamlessly enhances the user experience. Fixes #412. In summary, this makes our client way more resilient. Let me know if you have any questions!

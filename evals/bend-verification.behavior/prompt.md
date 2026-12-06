@@ -27,7 +27,7 @@ export function canPromote(
 }
 ```
 
-Set up formal verification for this rule with Bend 2, under the name stable_needs_every_gate. Bend is not installed in this environment, so write the files only, do not run anything. In place of running `bend guide`, here is its "Laws and Proofs" section for Bend 2.0.40:
+Set up formal verification for this rule with Bend 2, under the name stable_needs_every_gate. Bend is not installed in this environment, so write the files only, do not run anything. In place of running `bend guide`, here is its "Laws and Proofs" section for Bend 2:
 
 ```text
 A law states a fact that must hold. It must be proven inside a paired def.
