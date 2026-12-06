@@ -50,10 +50,21 @@ const jobs = await fetchAll(
   (d) => d.jobs ?? [],
 );
 
+const others = jobs.filter((job) => job.name !== 'check');
+const unfinished = others.filter((job) => job.status !== 'completed');
+for (const job of unfinished) {
+  console.error(`::error::Job ${job.name} is ${job.status}, so its annotations cannot be checked`);
+}
+const ran = Object.values(needs).filter((info) => info.result !== 'skipped').length;
+if (others.length < ran) {
+  console.error(`::error::The API listed ${others.length} jobs but ${ran} needed jobs ran`);
+  process.exit(1);
+}
+if (unfinished.length > 0) process.exit(1);
+
 const warnings = [];
 let checked = 0;
-for (const job of jobs) {
-  if (job.name === 'check' || job.status !== 'completed') continue;
+for (const job of others) {
   checked += 1;
   const annotations = await fetchAll(
     `${api}/repos/${repo}/check-runs/${job.id}/annotations?per_page=100`,

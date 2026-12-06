@@ -4,12 +4,18 @@ on:
   push:
     branches:
       - main
-  pull_request: {}
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
   schedule:
     - cron: '0 12 * * *'
   workflow_dispatch: {}
 
 permissions: {}
+
+env:
+  # Must match packageManager in package.json; the setup step fails if they differ.
+  PNPM_VERSION: 12.26.0
+  PNPM_SHA256: 1b27412c9d86763b5722a6e563c34f894e9ddcfa8f613d8778a476633b4e4402
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -32,12 +38,22 @@ jobs:
         with:
           node-version-file: package.json
 
-      - name: Setup pnpm (version from packageManager)
+      - name: Setup pnpm (checksum-pinned release binary)
         shell: bash
         run: |
           set -euo pipefail
-          version="$(node -p 'require("./package.json").packageManager.split("@")[1]')"
-          npm install --global --no-fund --no-audit "pnpm@${version}"
+          want="$(node -p 'require("./package.json").packageManager.split("@")[1]')"
+          if [ "$want" != "$PNPM_VERSION" ]; then
+            echo "::error::package.json pins pnpm@${want} but CI pins ${PNPM_VERSION}; update PNPM_VERSION and PNPM_SHA256 together"
+            exit 1
+          fi
+          dir="${RUNNER_TEMP}/pnpm"
+          mkdir -p "$dir"
+          archive="${dir}/pnpm.tar.gz"
+          curl -fsSL "https://github.com/pnpm/pnpm/releases/download/v${PNPM_VERSION}/pnpm-linux-x64.tar.gz" -o "$archive"
+          echo "${PNPM_SHA256}  ${archive}" | sha256sum -c -
+          tar -xzf "$archive" -C "$dir"
+          echo "$dir" >> "$GITHUB_PATH"
 
       - name: Install dependencies (zero warnings)
         shell: bash
@@ -67,12 +83,22 @@ jobs:
         with:
           node-version-file: package.json
 
-      - name: Setup pnpm (version from packageManager)
+      - name: Setup pnpm (checksum-pinned release binary)
         shell: bash
         run: |
           set -euo pipefail
-          version="$(node -p 'require("./package.json").packageManager.split("@")[1]')"
-          npm install --global --no-fund --no-audit "pnpm@${version}"
+          want="$(node -p 'require("./package.json").packageManager.split("@")[1]')"
+          if [ "$want" != "$PNPM_VERSION" ]; then
+            echo "::error::package.json pins pnpm@${want} but CI pins ${PNPM_VERSION}; update PNPM_VERSION and PNPM_SHA256 together"
+            exit 1
+          fi
+          dir="${RUNNER_TEMP}/pnpm"
+          mkdir -p "$dir"
+          archive="${dir}/pnpm.tar.gz"
+          curl -fsSL "https://github.com/pnpm/pnpm/releases/download/v${PNPM_VERSION}/pnpm-linux-x64.tar.gz" -o "$archive"
+          echo "${PNPM_SHA256}  ${archive}" | sha256sum -c -
+          tar -xzf "$archive" -C "$dir"
+          echo "$dir" >> "$GITHUB_PATH"
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -96,12 +122,22 @@ jobs:
         with:
           node-version-file: package.json
 
-      - name: Setup pnpm (version from packageManager)
+      - name: Setup pnpm (checksum-pinned release binary)
         shell: bash
         run: |
           set -euo pipefail
-          version="$(node -p 'require("./package.json").packageManager.split("@")[1]')"
-          npm install --global --no-fund --no-audit "pnpm@${version}"
+          want="$(node -p 'require("./package.json").packageManager.split("@")[1]')"
+          if [ "$want" != "$PNPM_VERSION" ]; then
+            echo "::error::package.json pins pnpm@${want} but CI pins ${PNPM_VERSION}; update PNPM_VERSION and PNPM_SHA256 together"
+            exit 1
+          fi
+          dir="${RUNNER_TEMP}/pnpm"
+          mkdir -p "$dir"
+          archive="${dir}/pnpm.tar.gz"
+          curl -fsSL "https://github.com/pnpm/pnpm/releases/download/v${PNPM_VERSION}/pnpm-linux-x64.tar.gz" -o "$archive"
+          echo "${PNPM_SHA256}  ${archive}" | sha256sum -c -
+          tar -xzf "$archive" -C "$dir"
+          echo "$dir" >> "$GITHUB_PATH"
 
       - name: Audit advisories
         run: pnpm audit --audit-level=info
@@ -144,7 +180,19 @@ jobs:
         shell: bash
         env:
           ZIZMOR_VERSION: 1.33.1
-        run: pipx run "zizmor==${ZIZMOR_VERSION}" --strict-collection --no-online-audits .github/workflows/
+          ZIZMOR_SHA256: 3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          archive="$tmp/zizmor.tar.gz"
+          curl -fsSL \
+            "https://github.com/zizmorcore/zizmor/releases/download/v${ZIZMOR_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz" \
+            -o "$archive"
+          echo "${ZIZMOR_SHA256}  ${archive}" | sha256sum -c -
+          tar -xzf "$archive" -C "$tmp" zizmor
+          "$tmp/zizmor" --strict-collection .github/workflows/
 
   gitleaks:
     name: Gitleaks

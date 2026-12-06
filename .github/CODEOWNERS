@@ -6,3 +6,8 @@
 /.mcp.json @JavierCorado
 /renovate.json @JavierCorado
 /pnpm-workspace.yaml @JavierCorado
+/package.json @JavierCorado
+/pnpm-lock.yaml @JavierCorado
+/.gitleaksignore @JavierCorado
+/.prettierignore @JavierCorado
+/.prettierrc.json @JavierCorado
