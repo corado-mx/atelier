@@ -52,6 +52,15 @@ so run the check instead of trusting the text.
 Lanes: unit and integration on every PR, functional on every PR that touches the feature, e2e on
 previews, nightly and after each deploy.
 
+## Public versus private
+
+A repository holds how things work: designs, ADRs, C4 diagrams, layout, conventions, and runbooks without secrets.
+What is wrong or personal stays out of it:
+
+- An incident is a Linear issue labelled `type/incident`, linked to the pull request that fixes it. Never a file in a repo.
+- An open security finding stays in the issue tracker until it is fixed.
+- Personal context (accounts, local paths, private notes) stays in the developer's private instruction file.
+
 ## Design docs
 
 One page per design at `docs/design/<feature>/DESIGN.html`, named for the feature, never for the
@@ -61,14 +70,14 @@ records go in `docs/adr/`.
 
 ## Branches and pull requests
 
-| Rule                                                              | Example                                      | Enforced by                                                                                         |
-| ----------------------------------------------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Branch name starts with the ticket id                             | `cor-110-repo-setup`                         | this skill's check (`branch-name`)                                                                  |
-| PR title is the ticket id, then a Conventional Commit header      | `COR-107 docs: design the atelier agent kit` | the `PR title` workflow, a required check                                                           |
-| Squash merge only; the title becomes the commit on `main`         |                                              | repository setting: squash is the only merge type                                                   |
-| Fill the PR template; its `Writer:` and `Reviewer:` models differ | `.github/pull_request_template.md`           | the model check (planned); review                                                                   |
-| A size label on every PR, counted in effective lines              | `size:M`                                     | the size workflow (planned); extra-large fails without a `size-exception` label that gives a reason |
-| One aggregate `check` job is the only required status             |                                              | branch protection                                                                                   |
+| Rule                                                                | Example                                      | Enforced by                                                                                         |
+| ------------------------------------------------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Branch name starts with the ticket id                               | `cor-110-repo-setup`                         | this skill's check (`branch-name`)                                                                  |
+| PR title is the ticket id, then a Conventional Commit header        | `COR-107 docs: design the atelier agent kit` | the `PR title` workflow, a required check                                                           |
+| Squash merge only; the title becomes the commit on `main`           |                                              | repository setting: squash is the only merge type                                                   |
+| Fill the PR template; its `Writer:` and `Reviewer:` models differ   | `.github/pull_request_template.md`           | the model check (planned); review                                                                   |
+| A size label on every PR, counted in effective lines                | `size:M`                                     | the size workflow (planned); extra-large fails without a `size-exception` label that gives a reason |
+| `check` (the aggregate gate) and `PR title` are the required checks |                                              | branch protection                                                                                   |
 
 The title pattern, the same one the `PR title` workflow runs:
 

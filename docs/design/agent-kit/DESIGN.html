@@ -120,7 +120,7 @@
   <p class="eyebrow">corado-mx/atelier · design</p>
   <h1>atelier agent kit</h1>
   <p class="lede">One kit of skills, subagents, hooks and MCP configs for Claude Code and Google Antigravity, installed per project, plus the conventions and checks every corado-mx repository follows. The design comes first; the research behind it follows.</p>
-  <ul class="meta"><li class="warn"><span>Status</span> Approved 2026-12-06; update in review</li><li><span>Install decision</span> B: guards committed</li><li><span>Hosts</span> Claude Code, Antigravity</li><li><span>First wave</span> 19 skills, 10 hooks</li><li><span>Updated</span> 2026-12-06</li></ul>
+  <ul class="meta"><li><span>Status</span> Approved 2026-12-06</li><li><span>Install decision</span> B: guards committed</li><li><span>Hosts</span> Claude Code, Antigravity</li><li><span>First wave</span> 20 skills, 10 hooks</li><li><span>Updated</span> 2026-12-06</li></ul>
 </header>
 <article id="design">
 <p>atelier is the agent kit for the corado-mx repositories. It gives Claude Code and Google Antigravity the same skills, subagents, hooks, commands and MCP server configs. It installs into each project, never into a user&#39;s global folders. It also defines the conventions every corado-mx repo follows, and ships the shared configs and checks that enforce them.</p>
@@ -316,6 +316,12 @@
 <td>anthropics <code>skill-creator</code> (used as a tool, not copied)</td>
 <td>Scaffold with <code>atelier new</code>, write the eval first, then run <code>doctor</code> and <code>eval</code>.</td>
 </tr>
+<tr>
+<td><code>skill-evals</code></td>
+<td>write, from research (ideas from anthropics <code>skill-creator</code>, superpowers, gstack, t3code; Trail of Bits learn-only)</td>
+<td>How to design, run and read evals: trigger, near-miss, behavior and safety cases; judge-free graders proven on good and bad fixtures; the leak and copy rules; how many runs; activation read apart from behavior; tuning with held-out cases; the benchmark page. Ships <code>check-cases.mjs</code>, <code>prove-graders.mjs</code> and <code>report-html.mjs</code>. <code>author-kit-item</code> sends all eval work here.</td>
+<td></td>
+</tr>
 </tbody></table></div>
 <h3 id="later-waves">Later waves</h3>
 <p>Planned now so the structure fits them. Each is ticketed only when its build step starts.</p>
@@ -328,27 +334,27 @@
 </tr>
 </thead>
 <tbody><tr>
-<td>Server</td>
+<td>Platform: infra (<code>infra/</code> in the platform repo)</td>
 <td><code>infra-ops</code> hub, <code>opentofu</code> (adapt antonbabenko), <code>ansible-change</code>, <code>caddy-route</code>, <code>tailscale-policy</code>, <code>bws-secrets</code>, <code>restore-drill</code>, <code>vps-bootstrap</code> (write), <code>podman-quadlet</code>, <code>restic-backup</code> (reuse), <code>server-hardening</code> (adapt)</td>
 <td>write: no collection covers a single-server stack (<a href="#infrastructure-and-operations">infrastructure</a>)</td>
 </tr>
 <tr>
-<td>Skeleton: services</td>
+<td>Platform: services</td>
 <td><code>hexagonal-architecture</code> (adapt citypaul), <code>composition-root</code>, <code>api-contract</code> (zod → OpenAPI → typed client → oasdiff), <code>drizzle-migrations</code> (add-only rules on top of the vendor skill), <code>python-tool-contract</code>, <code>new-package</code>, <code>new-app</code> (write). <code>new-app</code> starts an app from the platform&#39;s app template, with the full test layout and the release workflow. Every app ships three things: its service; a typed client generated from its API contract and published as a package, so a CLI or other tools can be built on it; and its domain code as an importable library that runs nothing at import. The app&#39;s own CLI is built on its client, never on private internals; <code>api-contract</code> and <code>hexagonal-architecture</code> teach the same split. It points to <code>testing-strategy</code> and <code>release-train</code>. <code>test/formal/</code> is added with the app&#39;s first law</td>
 <td>write: the contract chain is uncovered (<a href="#programming">programming</a>)</td>
 </tr>
 <tr>
-<td>Skeleton: UI</td>
+<td>Platform: UI</td>
 <td><code>penpot-workflow</code> (adapt), <code>penpot-tokens-sync</code> (Penpot export → Style Dictionary with <code>sd-transforms</code>, both stable → <code>:root</code> and <code>.dark</code> OKLCH variables mapped through Tailwind&#39;s <code>@theme inline</code>, with drift and WCAG contrast gates), <code>component-states</code>, <code>theme-check</code> (write), <code>frontend-design</code> (adapt Anthropic), accessibility reference (reuse masuP9 and 84EM)</td>
 <td>write: nothing connects Penpot tokens to Tailwind and stories (<a href="#design-and-ui">design</a>)</td>
 </tr>
 <tr>
-<td>Skeleton: tests</td>
-<td><code>playwright-models</code> (adapt, with our page and component model rules), <code>flaky-triage</code> (adapt voidmatcha), <code>contract-tests</code>, <code>integration-tests</code> (write)</td>
+<td>Platform: tests</td>
+<td><code>playwright-models</code> (adapt, with our page and component model rules; shared models live in <code>@corado-mx/testkit-ui</code>), <code>flaky-triage</code> (adapt voidmatcha), <code>contract-tests</code>, <code>integration-tests</code> (write)</td>
 <td>adapt (<a href="#testing-and-qa">testing</a>)</td>
 </tr>
 <tr>
-<td>Skeleton: release</td>
+<td>Platform: release</td>
 <td>references added to <code>release-train</code> (image promotion with <code>crane tag</code>, breaking-change gates, rollback on one host), plus <code>flags</code> (flagd and flag expiry, write), <code>otel-instrumentation</code> (reuse Dash0) and <code>openfeature</code> (reuse)</td>
 <td>write (<a href="#release-and-observability">release</a>)</td>
 </tr>
@@ -605,7 +611,7 @@ evals/&lt;skill&gt;.&lt;case&gt;/   at the plugin root, where claude plugin eval
 <tr>
 <td><code>platform</code></td>
 <td>in the platform repo</td>
-<td>service skills (ports and adapters, the API contract chain, migrations), <code>bend-verification</code>, observability and flags</td>
+<td>service skills (ports and adapters, the API contract chain, migrations), <code>bend-verification</code>, observability and flags, and the server skills and infrastructure guard, because server setup lives in its <code>infra/</code> folder</td>
 </tr>
 <tr>
 <td><code>app-ts</code></td>
@@ -617,13 +623,8 @@ evals/&lt;skill&gt;.&lt;case&gt;/   at the plugin root, where claude plugin eval
 <td>in Python apps and tools</td>
 <td>the Python tool contract, with Hypothesis in <code>property-testing</code></td>
 </tr>
-<tr>
-<td><code>ops</code></td>
-<td>in the ops repo</td>
-<td>the server skills (OpenTofu, Ansible, Caddy, Tailscale, secrets, backups) and the infrastructure guard</td>
-</tr>
 </tbody></table></div>
-<p>The exact list lives in the kit as data, <code>profiles.json</code> (profile, then skills and guards), and <code>doctor</code> prints it. Core guards are the first-wave hooks; profile guards, such as the infrastructure guard in <code>ops</code>, come only with their profile. When detection finds no type, the repo gets the core only and <code>doctor</code> warns. A monorepo with mixed packages picks its main type and adds the rest with <code>--add</code>.</p>
+<p>The exact list lives in the kit as data, <code>profiles.json</code> (profile, then skills and guards), and <code>doctor</code> prints it. Core guards are the first-wave hooks; profile guards, such as the infrastructure guard in <code>platform</code>, come only with their profile. When detection finds no type, the repo gets the core only and <code>doctor</code> warns. A monorepo with mixed packages picks its main type and adds the rest with <code>--add</code>.</p>
 <p><code>doctor</code> detects the repo type from its files (for example <code>pyproject.toml</code>, an app manifest, or OpenTofu files) and reports when the installed profile does not match. <code>install --profile &lt;name&gt;</code> picks a profile, <code>--add &lt;skill&gt;</code> and <code>--remove &lt;skill&gt;</code> adjust the optional skills, and removing a core skill or a guard is refused. <code>atelier.lock.json</code> records the profile and every addition and removal, so <code>sync</code> keeps the same selection.</p>
 <h3 id="what-goes-into-git">What goes into git</h3>
 <p>Decided: option B. Guards are committed and skills are installed. See <a href="#decision">Decision</a>.</p>
@@ -702,19 +703,21 @@ evals/&lt;skill&gt;.&lt;case&gt;/   at the plugin root, where claude plugin eval
 <li>A repo&#39;s <code>AGENTS.md</code> never imports files outside the repo, because Claude Code asks for approval and silently skips them if declined.</li>
 <li>A Claude Code plugin cannot ship an always-on instruction file, so the kit&#39;s short rule card is injected by a <code>SessionStart</code> hook there, and shipped as an always-on rule in Antigravity.</li>
 </ul>
+<h3 id="public-versus-private">Public versus private</h3>
+<p>Repositories hold how things work: designs, ADRs, C4 diagrams, layout, conventions, and runbooks without secrets. What is wrong or personal stays private: incidents and open security findings live in the issue tracker, never as files in a repo, and personal context stays in each developer&#39;s private instruction file. An incident is a Linear issue labelled <code>type/incident</code>, linked to the pull request that fixes it. <code>repo-conventions</code> teaches this, and <code>check-repo.mjs</code> flags personal paths.</p>
 <h3 id="design-docs">Design docs</h3>
 <p>Each design lives in <code>docs/design/&lt;feature&gt;/</code>, named for the feature, never the repository. The design and its research are one page, <code>DESIGN.html</code>, made with the <code>design-doc</code> skill: the design first, the research below. Only supporting files such as diagram sources, data and mockups sit beside it. ADRs live in <code>docs/adr/</code>.</p>
 <h3 id="folder-layout-for-every-package">Folder layout for every package</h3>
 <figure class="code"><figcaption><span>Text</span><button type="button" class="copy" aria-label="Copy Text code">Copy</button></figcaption><pre><code class="hljs">&lt;package&gt;/
   src/                production code
   test/
-    src/              shared test code: fixtures, builders, fakes, contract suites, page and component models
+    src/              this package's test code: fixtures, builders, fakes, contract suites, page and component models
     unit/             one unit, in-memory adapters, no I/O
     integration/      real adapters (database, file system, HTTP) in containers or temp folders
     functional/       a whole feature through its public interface (CLI command, API) with real wiring and fakes only at the edges
     e2e/              the deployed system, through a browser or HTTP
     formal/           LAWS.bend and PROOF.bend, only in packages that own a costly rule</code></pre></figure>
-<p>Other kinds (contract, performance, probes) get <code>test/&lt;kind&gt;/</code> only when needed. Vitest files end in <code>.test.ts</code>, Playwright files in <code>.spec.ts</code>, shared port contract suites in <code>.contract.ts</code> under <code>test/src</code>. Each kind has its own script (<code>test:unit</code>, …), its own Vitest project or Playwright project, and its own CI lane: unit and integration on every PR, functional on every PR that touches the feature, e2e on previews, nightly and after each deploy.</p>
+<p>Other kinds (contract, performance, probes) get <code>test/&lt;kind&gt;/</code> only when needed. Test code shared across packages lives in the platform&#39;s testkit, as two packages so backend tests never install Playwright: <code>packages/testkit/core</code> (<code>@corado-mx/testkit</code>: fakes, builders, contract suites) and <code>packages/testkit/ui</code> (<code>@corado-mx/testkit-ui</code>: one component or page model per component). Vitest files end in <code>.test.ts</code>, Playwright files in <code>.spec.ts</code>, shared port contract suites in <code>.contract.ts</code> under <code>test/src</code>. Each kind has its own script (<code>test:unit</code>, …), its own Vitest project or Playwright project, and its own CI lane: unit and integration on every PR, functional on every PR that touches the feature, e2e on previews, nightly and after each deploy.</p>
 <p>Enforced by dependency-cruiser: <code>src</code> never imports <code>test</code>, and a test kind imports only <code>src</code> and <code>test/src</code>. <code>doctor</code> checks the folders and scripts.</p>
 <h3 id="property-and-formal-tests">Property and formal tests</h3>
 <p><strong>Property tests</strong> use fast-check with Vitest in TypeScript and Hypothesis with pytest in Python. They live inside <code>test/unit</code> and <code>test/integration</code>, not in a folder of their own. A setup file in <code>test/src</code> sets the lanes:</p>
@@ -980,7 +983,7 @@ Part of &lt;!-- ticket id --&gt;</code></pre></figure>
 </tr>
 </tbody></table></div>
 <p>Evals use the <code>claude plugin eval</code> case format (<code>evals/&lt;skill&gt;.&lt;case&gt;/prompt.md</code> and graders at the plugin root), because it loads the whole plugin including agents and hooks and can fail CI on a threshold. It does not load a project&#39;s <code>.claude/</code> folder, so atelier&#39;s source tree is itself a valid plugin directory. The threshold is set explicitly per suite, and report publishing is turned off, because reports publish by default for some sign-ins. <code>skill-creator</code> stays a tool for tuning a description in a session. Evals that call a model run in an isolated job inside a container, with the model key as its only secret, never on pull requests from forks, and only after a maintainer has read the PR, because the run executes the PR&#39;s hooks and skills.</p>
-<p>A skill with no eval case does not merge. A discipline skill that does not beat the no-skill baseline is cut, as gstack did with its debugging and security skills. An evidence ledger (<code>docs/evidence.md</code>) has one row per skill: helps, no effect, untested (with a plan and a date), or kept for safety.</p>
+<p>A skill with no eval case does not merge. The gate (<code>scripts/eval-gain.mjs</code>) gives each skill one verdict: <strong>helps</strong> when the worst run with the skill beats the best run without it over at least 3 runs per arm (or the gain clears the case&#39;s noise bar), <strong>directional</strong> when the mean gain is above zero without that (a warning), and <strong>no effect</strong> otherwise (CI fails). Runs where the skill never loaded count as trigger failures, not behavior, and fail the case when they pass a set share. Safety cases must pass every run and stay out of the gain. A mean gain above zero alone proves little: with no real effect, a useless skill shows one about half the time. A skill that stays at no effect is cut, as gstack did with its debugging and security skills. Every benchmark is committed as one page, <code>docs/benchmarks/&lt;date&gt;/BENCHMARK.html</code>, rendered by <code>skill-evals</code> from the gate&#39;s own verdicts. An evidence ledger (<code>docs/evidence.md</code>) has one row per skill: helps, directional, no effect, untested (with a plan and a date), or kept for safety.</p>
 <p>Gate policy files (size limits, context budget, allowed hosts) are read from the base branch in CI, so a PR cannot relax its own gate.</p>
 <h2 id="build-order">Build order</h2>
 <p>Each outcome is checkable. The design was approved on 2026-12-06, and each outcome now has one build ticket.</p>
@@ -994,7 +997,7 @@ Part of &lt;!-- ticket id --&gt;</code></pre></figure>
 <li><strong><code>sync</code>, <code>new</code> and <code>eval</code> work,</strong> and the marketplace and <code>skills</code> fallbacks are documented.</li>
 <li><strong>atelier is installed in its own repo and in a second corado-mx repository,</strong> <code>doctor</code> is green, and a real PR has been reviewed through the kit by a different model.</li>
 </ol>
-<p>Later waves follow the server and skeleton steps.</p>
+<p>Step 1 is atelier, core first: guards, install, core skills. Step 2 is the platform, built in slices; each later wave above is ticketed with the slice that needs it.</p>
 <h2 id="decision">Decision</h2>
 <p><strong>What of the installed kit goes into each repository&#39;s git history?</strong></p>
 <p>The current rule says the kit is installed per project and git-excluded. That has a real cost. Guards only run where they are registered, and git-excluded files are not copied into new worktrees. We use one worktree per task, so every new worktree, fresh clone, cloud agent or new machine would run with no guards until someone runs <code>install</code>. gstack tried a per-project install and dropped it because hook paths into worktrees broke. Reviewers also could not see which guards a repo runs.</p>
