@@ -29,9 +29,9 @@ NOTICE.md                    credit for every copied or adapted file
 
 | Check              | Command                                                      |
 | ------------------ | ------------------------------------------------------------ |
-| Skill rules        | `node skills/author-kit-item/scripts/check-skills.mjs`       |
+| Skill rules        | `pnpm check:skills`                                          |
 | Plugin manifest    | `claude plugin validate .`                                   |
-| Script tests       | `node --test 'scripts/tests/*.test.mjs'`                     |
+| Script tests       | `pnpm test:scripts`                                          |
 | Evals, kept local  | `claude plugin eval . --no-publish --json evals-result.json` |
 | Gain over no skill | `node scripts/eval-gain.mjs evals-result.json`               |
 

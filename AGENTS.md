@@ -16,13 +16,15 @@ Public MIT repository (`corado-mx/atelier`) for the shared agent kit used across
 
 ## Commands
 
-| Command                          | What it runs                                   |
-| -------------------------------- | ---------------------------------------------- |
-| `pnpm install --frozen-lockfile` | Install dependencies with strict checks        |
-| `pnpm format`                    | Format files with Prettier                     |
-| `pnpm format:check`              | Check formatting without writing               |
-| `pnpm audit --audit-level=info`  | Fail on any security advisory                  |
-| `pnpm dedupe --check`            | Fail if the lockfile has duplicate resolutions |
+| Command                          | What it runs                                            |
+| -------------------------------- | ------------------------------------------------------- |
+| `pnpm install --frozen-lockfile` | Install dependencies with strict checks                 |
+| `pnpm format`                    | Format files with Prettier                              |
+| `pnpm format:check`              | Check formatting without writing                        |
+| `pnpm audit --audit-level=info`  | Fail on any security advisory                           |
+| `pnpm dedupe --check`            | Fail if the lockfile has duplicate resolutions          |
+| `pnpm check:skills`              | Check every `skills/*/SKILL.md` against the skill rules |
+| `pnpm test:scripts`              | Run the kit script tests                                |
 
 ## Pull requests
 

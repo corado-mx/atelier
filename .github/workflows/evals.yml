@@ -1,11 +1,12 @@
 # Runs the plugin's eval suite against a model, only after a maintainer has read the pull request and
 # added the `run-evals` label. The run executes the PR's skills and hooks, so it never runs for forks,
 # runs inside a container, and gets the model key as its only secret.
-name: evals
+name: Evals
 
 on:
   pull_request:
-    types: [labeled]
+    types:
+      - labeled
 
 permissions: {}
 
@@ -15,37 +16,44 @@ concurrency:
 
 jobs:
   evals:
+    name: Evals
     if: >-
       github.event.label.name == 'run-evals' &&
       github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
       contents: read
     container:
-      # node:24-bookworm-slim
-      image: node@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f
+      # node:26.14.0-bookworm
+      image: node@sha256:9f86aa4ebc43c4d83c6c53ed61ec5b969a5204c6c59af9ff36a1d566b9b6218f
     env:
-      CLAUDE_CODE_VERSION: 2.1.332
+      # Pinned in tools/evals/package.json and its lockfile; no install scripts run.
+      CLAUDE: tools/evals/node_modules/@anthropic-ai/claude-code-linux-x64/claude
       EVAL_MODEL: claude-sonnet-5-5
       JUDGE_MODEL: claude-haiku-5-5
     steps:
-      - name: Check out the pull request
+      - name: Checkout pull request
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Install Claude Code
-        run: npm install --global --ignore-scripts "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup
+
+      - name: Install the pinned Claude Code CLI
+        run: pnpm install --frozen-lockfile --dir tools/evals
 
       - name: Validate the plugin
-        run: claude plugin validate .
+        run: '"$CLAUDE" plugin validate . --strict'
 
+      # The target path `.` loads this repository as the plugin under test, so no --plugin-dir is
+      # needed; each run also gets a no-plugin baseline arm.
       - name: Run the eval suite
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: >-
-          claude plugin eval .
+          "$CLAUDE" plugin eval .
           --trust-plugin
           --no-publish
           --json evals-result.json
