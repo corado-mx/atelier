@@ -45,7 +45,9 @@ jobs:
         run: pnpm install --frozen-lockfile --dir tools/evals
 
       - name: Validate the plugin
-        run: '"$CLAUDE" plugin validate . --strict'
+        # Not --strict: the root CLAUDE.md that AGENTS.md layering needs is also the plugin root,
+        # and the validator warns that a plugin-root CLAUDE.md is not loaded.
+        run: '"$CLAUDE" plugin validate .'
 
       # The target path `.` loads this repository as the plugin under test, so no --plugin-dir is
       # needed; each run also gets a no-plugin baseline arm.
