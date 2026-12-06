@@ -25,7 +25,7 @@ import { join } from 'node:path';
  * @property {string} skill Text before the first dot.
  * @property {Record<string, unknown>} meta Prompt frontmatter.
  * @property {string} prompt Prompt body, the text the agent receives.
- * @property {string[]} tags Prompt tags.
+ * @property {string[] | null} tags Prompt tags; null when a `tags` key exists but cannot be read.
  * @property {Grader[]} graders Graders in file-name order.
  */
 
@@ -112,12 +112,41 @@ export function parseFrontmatter(text) {
   if (match === null) return { data: {}, body: text };
   /** @type {Record<string, unknown>} */
   const data = {};
+  /** @type {string | null} */
+  let last = null;
   for (const line of match[1].split(/\r?\n/)) {
     if (/^\s*(?:#|$)/.test(line)) continue;
     const key = /^([A-Za-z0-9_-]+):(.*)$/.exec(line);
-    if (key !== null) data[key[1]] = parseValue(key[2]);
+    const item = /^\s+-\s+(.*)$/.exec(line);
+    if (key !== null) {
+      last = key[1];
+      data[last] = parseValue(key[2]);
+    } else if (
+      item !== null &&
+      last !== null &&
+      (data[last] === null || Array.isArray(data[last]))
+    ) {
+      // A block list: `key:` on its own line, then `  - item` lines.
+      data[last] = [...(Array.isArray(data[last]) ? data[last] : []), parseValue(item[1])];
+    }
   }
   return { data, body: text.slice(match[0].length) };
+}
+
+/**
+ * Reads the `tags` key as a list, in flow (`[a, b]`), block (`- a`) or scalar (`a`) form.
+ * @param {Record<string, unknown>} data Parsed frontmatter.
+ * @returns {string[] | null} The tags; none when the key is absent; null when the key exists but
+ *   holds no readable list, which callers must treat as an error rather than as no tags.
+ */
+export function readTags(data) {
+  if (!('tags' in data)) return [];
+  const value = data.tags;
+  if (Array.isArray(value) && value.every((tag) => typeof tag === 'string' && tag !== '')) {
+    return value.map(String);
+  }
+  if (typeof value === 'string' && value !== '') return [value];
+  return null;
 }
 
 /**
@@ -148,7 +177,7 @@ export function loadCase(dir, name) {
       const allow = [...text.matchAll(/^#\s*allow:\s*([\w-]+)\s+\S/gm)].map((m) => m[1]);
       return { name: entry.name.slice(0, -3), config: parseFrontmatter(text).data, allow };
     });
-  const tags = Array.isArray(data.tags) ? data.tags.map(String) : [];
+  const tags = readTags(data);
   const dot = name.indexOf('.');
   return {
     name,
@@ -258,7 +287,7 @@ export function isNegative(grader) {
  *   checks a Skill call; behavior otherwise.
  */
 export function caseKind(evalCase) {
-  if (evalCase.tags.includes('safety')) return 'safety';
+  if (evalCase.tags?.includes('safety') === true) return 'safety';
   if (evalCase.graders.length > 0 && evalCase.graders.every(isSkillGrader)) return 'trigger';
   return 'behavior';
 }

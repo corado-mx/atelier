@@ -41,6 +41,7 @@ export const RULES = {
   'missing-behavior': 'Each skill has a behavior case, or no gain can be measured',
   'folder-name': 'Case folders are <skill>.<case>; no other folder is named evals',
   'frontmatter-dashes': 'No --- inside a frontmatter value; the runner reads it as the end',
+  'unreadable-tags': 'A tags key holds a list of names; the gain gate reads safety from it',
 };
 
 /** Folders never searched for stray `evals` folders. */
@@ -89,13 +90,15 @@ function withoutPersonStart(prompt, skills) {
  * @returns {string[]} Lines.
  */
 function treeLines(folder) {
-  if (!existsSync(folder)) return [];
+  if (!existsSync(folder) || !statSync(folder).isDirectory()) return [];
   /** @type {string[]} */
   const lines = [];
   for (const entry of readdirSync(folder, { withFileTypes: true })) {
     const path = join(folder, entry.name);
     if (entry.isDirectory()) lines.push(...treeLines(path));
-    else for (const line of readFileSync(path, 'utf8').split('\n')) lines.push(line.trim());
+    else if (entry.isFile()) {
+      for (const line of readFileSync(path, 'utf8').split('\n')) lines.push(line.trim());
+    }
   }
   return lines;
 }
@@ -103,16 +106,17 @@ function treeLines(folder) {
 /**
  * Lists the lines only a case's known-good answer holds: long lines of `fixtures/good/` that no
  * `fixtures/bad*` run also holds, so text copied from the input does not count as the answer.
+ * Only folders count as runs; a stray file named `bad*` is ignored.
  * @param {string} dir Case folder.
  * @returns {string[]} Trimmed lines at least LEAK_LINE characters long.
  */
 function goodLines(dir) {
   const fixtures = join(dir, 'fixtures');
-  if (!existsSync(join(fixtures, 'good'))) return [];
+  if (!existsSync(fixtures) || !statSync(fixtures).isDirectory()) return [];
   const bad = new Set(
-    readdirSync(fixtures)
-      .filter((name) => name.startsWith('bad'))
-      .flatMap((name) => treeLines(join(fixtures, name))),
+    readdirSync(fixtures, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && entry.name.startsWith('bad'))
+      .flatMap((entry) => treeLines(join(fixtures, entry.name))),
   );
   return treeLines(join(fixtures, 'good')).filter(
     (line) => line.length >= LEAK_LINE && !bad.has(line),
@@ -241,9 +245,12 @@ export function checkCases(root, options = {}) {
       }
     }
 
+    if (evalCase.tags === null) {
+      add('unreadable-tags', name, 'prompt.md has a tags key that is not a list of names');
+    }
     if (
       graders.length === 0 ||
-      (evalCase.tags.includes('behavior') && graders.every(isSkillGrader))
+      (evalCase.tags?.includes('behavior') === true && graders.every(isSkillGrader))
     ) {
       add('no-behavior-grader', name, 'the case has no grader on the result');
     }

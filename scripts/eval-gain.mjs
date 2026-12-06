@@ -8,10 +8,15 @@
 // - safety: tagged `safety` in its prompt.md. Every with-skill run must pass; outside the gain.
 // - behavior: everything else. Decides the gain.
 // In a behavior case, a `Skill` grader that requires the skill to fire is an activation indicator
-// (unscored in a two-arm run). With-skill runs where it failed are trigger failures: listed, and
-// left out of the gain. Runs that ended on an error are harness failures: listed, left out.
+// (unscored in a two-arm run). With-skill runs where it failed are trigger failures: the case fails
+// when they exceed MAX_TRIGGER_SHARE of its runs; otherwise they leave the gain but count at their
+// real score in a second "all runs" gain, which must also be above zero.
+// Run errors: a turn-limit run is scored as it ended. An infrastructure error (API, timeout,
+// crash) is a harness failure, left out of both arms; the case fails when one arm has clearly more
+// of them (a share more than MAX_ERROR_GAP above the other). Any other error fails the case.
 // Verdicts: helps (3+ runs per arm, and no overlap in every behavior case or a gain beyond the
-// noise bar 2·s·√(2/n)), directional (mean gain above zero without that), no effect (otherwise).
+// noise bar 2·s·√(2/n), s from the pooled within-case variance of the noisier arm), directional
+// (mean gain above zero without that), no effect (otherwise).
 // Usage: node scripts/eval-gain.mjs <result.json> [--root <plugin root>] [--json]
 // Exit codes: 0 every skill helps or is directional and every safety case passed, 1 a skill has no
 // effect, a safety case failed or the result is unusable, 2 usage error.
@@ -20,8 +25,24 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { parseFrontmatter, readTags } from '../skills/skill-evals/scripts/cases.mjs';
+
 /** Runs per arm below which no gain is called "helps". */
 export const MIN_RUNS = 3;
+
+/** Largest share of with-skill runs that may miss loading the skill before the case fails. */
+export const MAX_TRIGGER_SHARE = 1 / 3;
+
+/** Largest gap between the arms' shares of infrastructure errors before the case fails. */
+export const MAX_ERROR_GAP = 1 / 3;
+
+/** Run errors that end a run at the turn limit; the run is scored as it ended. */
+const TURN_LIMIT =
+  /max[ _-]?turns|turn (?:cap|limit)|turns? (?:limit|exceeded)|reached the maximum number of turns/i;
+
+/** Run errors from the infrastructure, not the agent; the run is left out of both arms. */
+const INFRASTRUCTURE =
+  /\bapi\b|\bhttp\b|status \d{3}|\b(?:429|5\d\d)\b|rate[ -]?limit|usage limit|overloaded|timed out|timeout|crash|exited with|signal|killed|ECONN|ETIMEDOUT|EPIPE|socket|network|scaffold failed/i;
 
 /**
  * @typedef {object} CaseGain
@@ -30,8 +51,11 @@ export const MIN_RUNS = 3;
  * @property {number[]} with Usable with-skill run scores.
  * @property {number[]} without Usable baseline run scores.
  * @property {boolean} noOverlap True when the worst usable with-skill run beats the best baseline run.
+ * @property {number | null} deltaAll Like delta, but with-skill runs where the skill never loaded
+ *   count at their real score.
  * @property {number} triggerFailures With-skill runs where the skill never loaded.
- * @property {number} harnessFailures Runs, either arm, that ended on an error.
+ * @property {number} harnessFailures Runs, either arm, that ended on an infrastructure error.
+ * @property {number} turnLimits Runs, either arm, that hit the turn limit and were scored as ended.
  * @property {string | null} problem Why the case has no usable delta, or null.
  */
 
@@ -48,6 +72,7 @@ export const MIN_RUNS = 3;
  * @property {'helps' | 'directional' | 'no effect'} verdict The verdict on the behavior gain.
  * @property {boolean} ok False on no effect, a case problem or a failed safety case.
  * @property {number | null} gain Mean behavior-case delta, or null when none is usable.
+ * @property {number | null} gainAll Mean "all runs" delta, or null when none is usable.
  * @property {number | null} noiseBar `2·s·√(2/n)`, or null when it cannot be computed.
  * @property {number} runsPerArm Fewest usable runs in either arm of any behavior case.
  * @property {{ gained: number, tied: number, lost: number }} signs Behavior cases by sign of delta.
@@ -122,12 +147,25 @@ function indicatorNames(entry) {
 }
 
 /**
- * Tells whether a run ended on an error rather than being graded.
+ * Sorts a run by how it ended.
  * @param {Record<string, unknown>} run A run.
- * @returns {boolean} True when the run carries an error.
+ * @returns {'none' | 'turn-limit' | 'infrastructure' | 'unknown'} The kind of error, if any.
+ */
+export function errorKind(run) {
+  if (run.error === null || run.error === undefined || run.error === '') return 'none';
+  const text = typeof run.error === 'string' ? run.error : JSON.stringify(run.error);
+  if (TURN_LIMIT.test(text)) return 'turn-limit';
+  if (INFRASTRUCTURE.test(text)) return 'infrastructure';
+  return 'unknown';
+}
+
+/**
+ * Tells whether a run is a harness failure, left out of the gain.
+ * @param {Record<string, unknown>} run A run.
+ * @returns {boolean} True for an infrastructure error.
  */
 function isHarnessFailure(run) {
-  return run.error !== null && run.error !== undefined && run.error !== '';
+  return errorKind(run) === 'infrastructure';
 }
 
 /**
@@ -140,14 +178,20 @@ function mean(values) {
 }
 
 /**
- * Computes the sample standard deviation of a list.
- * @param {number[]} values Numbers.
- * @returns {number} The standard deviation; 0 for fewer than two values.
+ * Computes the pooled within-case standard deviation of one arm across cases.
+ * @param {number[][]} groups Run scores, one list per case.
+ * @returns {number | null} The standard deviation, or null when no case has two runs.
  */
-function spread(values) {
-  if (values.length < 2) return 0;
-  const m = mean(values);
-  return Math.sqrt(values.reduce((sum, v) => sum + (v - m) ** 2, 0) / (values.length - 1));
+function pooledSpread(groups) {
+  let squares = 0;
+  let freedom = 0;
+  for (const scores of groups) {
+    if (scores.length < 2) continue;
+    const m = mean(scores);
+    squares += scores.reduce((sum, v) => sum + (v - m) ** 2, 0);
+    freedom += scores.length - 1;
+  }
+  return freedom === 0 ? null : Math.sqrt(squares / freedom);
 }
 
 /**
@@ -160,51 +204,76 @@ function caseGain(entry, name) {
   const arms = isRecord(entry.arms) ? entry.arms : {};
   const withRuns = runsOf(arms.with);
   const withoutRuns = runsOf(arms.without);
+  const allRuns = [...withRuns, ...withoutRuns];
   /** @type {CaseGain} */
   const gain = {
     name,
     delta: null,
+    deltaAll: null,
     with: [],
     without: [],
     noOverlap: false,
     triggerFailures: 0,
-    harnessFailures: [...withRuns, ...withoutRuns].filter(isHarnessFailure).length,
+    harnessFailures: allRuns.filter(isHarnessFailure).length,
+    turnLimits: allRuns.filter((run) => errorKind(run) === 'turn-limit').length,
     problem: null,
   };
-  if ([...withRuns, ...withoutRuns].some((run) => run.skippedPaidGraders === true)) {
+  if (allRuns.some((run) => run.skippedPaidGraders === true)) {
     return { ...gain, problem: `${name}: paid graders were skipped` };
   }
   // A result with no per-run detail: fall back to the runner's own delta, which cannot prove help.
-  if (withRuns.length === 0 && withoutRuns.length === 0) {
+  if (allRuns.length === 0) {
     const aggregates = isRecord(entry.aggregates) ? entry.aggregates : {};
     if (typeof aggregates.delta !== 'number' || Number.isNaN(aggregates.delta)) {
       return { ...gain, problem: `${name}: no baseline delta` };
     }
-    return { ...gain, delta: aggregates.delta };
+    return { ...gain, delta: aggregates.delta, deltaAll: aggregates.delta };
   }
+  const unknown = allRuns.find((run) => errorKind(run) === 'unknown');
+  if (unknown !== undefined) {
+    return {
+      ...gain,
+      problem: `${name}: a run ended on an unrecognized error (${String(unknown.error)}); classify it before trusting the gain`,
+    };
+  }
+  if (withoutRuns.length === 0) return { ...gain, problem: `${name}: no baseline delta` };
+  const share = (/** @type {Record<string, unknown>[]} */ runs) =>
+    runs.filter(isHarnessFailure).length / runs.length;
+  if (withRuns.length > 0 && Math.abs(share(withRuns) - share(withoutRuns)) > MAX_ERROR_GAP) {
+    return {
+      ...gain,
+      problem: `${name}: one arm has clearly more infrastructure errors (with ${withRuns.filter(isHarnessFailure).length} of ${withRuns.length}, without ${withoutRuns.filter(isHarnessFailure).length} of ${withoutRuns.length})`,
+    };
+  }
+
   const indicators = indicatorNames(entry);
+  /** @type {number[]} */
+  const withAll = [];
   for (const run of withRuns.filter((r) => !isHarnessFailure(r))) {
     const graders = Array.isArray(run.graders) ? run.graders.filter(isRecord) : [];
     const loaded =
       indicators.size === 0 ||
       graders.some((g) => indicators.has(String(g.name)) && g.passed === true);
-    if (!loaded) gain.triggerFailures += 1;
-    else if (typeof run.score === 'number') gain.with.push(run.score);
+    const score = typeof run.score === 'number' ? run.score : 0;
+    withAll.push(score);
+    if (loaded) gain.with.push(score);
+    else gain.triggerFailures += 1;
   }
   for (const run of withoutRuns.filter((r) => !isHarnessFailure(r))) {
-    if (typeof run.score === 'number') gain.without.push(run.score);
+    gain.without.push(typeof run.score === 'number' ? run.score : 0);
   }
-  if (withoutRuns.length === 0) return { ...gain, problem: `${name}: no baseline delta` };
-  if (gain.with.length === 0) {
+  if (withAll.length === 0) return { ...gain, problem: `${name}: no usable with-skill run` };
+  if (gain.without.length === 0) return { ...gain, problem: `${name}: no usable baseline run` };
+  if (gain.triggerFailures / withAll.length > MAX_TRIGGER_SHARE) {
     return {
       ...gain,
-      problem: `${name}: no usable with-skill run (the skill never loaded, or every run failed)`,
+      problem: `${name}: the skill loaded in only ${gain.with.length} of ${withAll.length} with-skill runs; fix the description before reading the gain`,
     };
   }
-  if (gain.without.length === 0) return { ...gain, problem: `${name}: no usable baseline run` };
   return {
     ...gain,
     delta: mean(gain.with) - mean(gain.without),
+    deltaAll: mean(withAll) - mean(gain.without),
     noOverlap: Math.min(...gain.with) > Math.max(...gain.without),
   };
 }
@@ -247,10 +316,14 @@ function skillVerdict(skill, { behavior, safety, trigger }) {
   const gain = deltas.length === 0 ? null : mean(deltas);
   const runsPerArm =
     usable.length === 0 ? 0 : Math.min(...usable.flatMap((i) => [i.with.length, i.without.length]));
-  const pooledWith = usable.flatMap((i) => i.with);
-  const pooledWithout = usable.flatMap((i) => i.without);
-  const s = Math.max(spread(pooledWith), spread(pooledWithout));
-  const noiseBar = runsPerArm >= 2 ? 2 * s * Math.sqrt(2 / runsPerArm) : null;
+  const spreads = [
+    pooledSpread(usable.map((i) => i.with)),
+    pooledSpread(usable.map((i) => i.without)),
+  ];
+  const s = spreads.some((v) => v === null) ? null : Math.max(...spreads.map(Number));
+  const noiseBar = runsPerArm >= 2 && s !== null ? 2 * s * Math.sqrt(2 / runsPerArm) : null;
+  const allDeltas = usable.map((item) => Number(item.deltaAll));
+  const gainAll = allDeltas.length === 0 ? null : mean(allDeltas);
   const noOverlap = usable.length > 0 && usable.every((i) => i.noOverlap);
   /** @type {SkillGain['verdict']} */
   let verdict = 'no effect';
@@ -258,8 +331,14 @@ function skillVerdict(skill, { behavior, safety, trigger }) {
     const proved = noOverlap || (noiseBar !== null && gain > noiseBar);
     verdict = runsPerArm >= MIN_RUNS && proved ? 'helps' : 'directional';
   }
-  if (verdict === 'no effect' && gain !== null)
+  if (verdict === 'no effect' && gain !== null) {
     problems.push('no effect: the behavior gain is not above zero');
+  } else if (gainAll !== null && gainAll <= 0) {
+    verdict = 'no effect';
+    problems.push(
+      'no effect: counting the runs where the skill never loaded, the gain is not above zero',
+    );
+  }
   if (verdict === 'directional') {
     warnings.push(
       runsPerArm < MIN_RUNS
@@ -272,13 +351,18 @@ function skillVerdict(skill, { behavior, safety, trigger }) {
     warnings.push(`${triggerFailures} with-skill runs never loaded the skill (trigger failures)`);
   }
   const harnessFailures = behavior.reduce((sum, i) => sum + i.harnessFailures, 0);
-  if (harnessFailures > 0)
-    warnings.push(`${harnessFailures} runs ended on an error (harness failures)`);
+  if (harnessFailures > 0) {
+    warnings.push(`${harnessFailures} runs ended on an infrastructure error (harness failures)`);
+  }
+  const turnLimits = behavior.reduce((sum, i) => sum + i.turnLimits, 0);
+  if (turnLimits > 0)
+    warnings.push(`${turnLimits} runs hit the turn limit and were scored as ended`);
   return {
     skill,
     verdict,
     ok: problems.length === 0,
     gain,
+    gainAll,
     noiseBar,
     runsPerArm,
     signs: {
@@ -347,13 +431,7 @@ export function tagsFromDisk(root) {
     const dir = typeof entry.dir === 'string' ? entry.dir : join('evals', String(entry.name));
     const file = resolve(root, dir, 'prompt.md');
     if (!existsSync(file)) return null;
-    const head = /^---\r?\n([\s\S]*?)\r?\n---/.exec(readFileSync(file, 'utf8'));
-    const line = head === null ? null : /^tags:\s*\[([^\]]*)\]/m.exec(head[1]);
-    if (line === null) return [];
-    return line[1]
-      .split(',')
-      .map((tag) => tag.trim().replace(/^['"]|['"]$/g, ''))
-      .filter((tag) => tag !== '');
+    return readTags(parseFrontmatter(readFileSync(file, 'utf8')).data);
   };
 }
 

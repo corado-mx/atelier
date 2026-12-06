@@ -230,7 +230,34 @@ describe('computeGain: activation and harness failures', () => {
       armsCase('alpha.behavior', [run(0, { loaded: false })], [run(0.4), run(0.4), run(0.4)]),
     ]);
     assert.equal(report.ok, false);
-    assert.match(report.skills[0].problems[0], /no usable with-skill run/);
+    assert.match(report.skills[0].problems[0], /loaded in only 0 of 1/);
+  });
+
+  it('fails a case where the skill missed loading in more than 1 of 3 runs', () => {
+    const report = gate([
+      armsCase(
+        'alpha.behavior',
+        [run(1), run(0, { loaded: false }), run(0, { loaded: false })],
+        [run(0), run(0), run(0)],
+      ),
+    ]);
+    assert.equal(report.ok, false);
+    assert.match(report.skills[0].problems[0], /loaded in only 1 of 3/);
+  });
+
+  it('fails when the gain counting unloaded runs at their real score is not above zero', () => {
+    const report = gate([
+      armsCase(
+        'alpha.behavior',
+        [run(1), run(1), run(0, { loaded: false })],
+        [run(0.7), run(0.7), run(0.7)],
+      ),
+    ]);
+    const skill = report.skills[0];
+    assert.ok(skill.gain !== null && skill.gain > 0);
+    assert.ok(skill.gainAll !== null && skill.gainAll < 0);
+    assert.equal(skill.verdict, 'no effect');
+    assert.equal(report.ok, false);
   });
 
   it('counts every run when a case has no activation indicator', () => {
@@ -239,17 +266,61 @@ describe('computeGain: activation and harness failures', () => {
     assert.deepEqual(gate([entry]).skills[0].behavior[0].with, [1]);
   });
 
-  it('leaves runs that ended on an error out of both arms and reports them', () => {
+  it('leaves infrastructure errors out of both arms and reports them', () => {
     const report = gate([
       armsCase(
         'alpha.behavior',
-        [run(1), run(1), run(1), run(0, { error: 'max turns' })],
-        [run(0.2), run(0.2), run(0.2), run(0, { error: 'api error' })],
+        [run(1), run(1), run(1), run(0, { error: 'API error: 529 overloaded' })],
+        [run(0.2), run(0.2), run(0.2), run(0, { error: 'timed out after 300s' })],
       ),
     ]);
     const item = report.skills[0].behavior[0];
     assert.deepEqual([item.with.length, item.without.length, item.harnessFailures], [3, 3, 2]);
-    assert.match(report.skills[0].warnings.join(' '), /2 runs ended on an error/);
+    assert.match(report.skills[0].warnings.join(' '), /2 runs ended on an infrastructure error/);
+  });
+
+  it('scores a run that hit the turn limit as it ended', () => {
+    const report = gate([
+      armsCase(
+        'alpha.behavior',
+        [run(1), run(1), run(0.5, { error: 'reached max_turns (10)' })],
+        [run(0), run(0), run(0)],
+      ),
+    ]);
+    const item = report.skills[0].behavior[0];
+    assert.deepEqual([item.with, item.harnessFailures, item.turnLimits], [[1, 1, 0.5], 0, 1]);
+    assert.equal(report.skills[0].verdict, 'helps');
+  });
+
+  it('fails a case when one arm has clearly more infrastructure errors', () => {
+    const report = gate([
+      armsCase(
+        'alpha.behavior',
+        [run(1), run(1), run(1)],
+        [run(0), run(0, { error: 'API error 500' }), run(0, { error: 'rate limit' })],
+      ),
+    ]);
+    assert.equal(report.ok, false);
+    assert.match(report.skills[0].problems[0], /clearly more infrastructure errors/);
+  });
+
+  it('fails a case with an error it cannot classify', () => {
+    const report = gate([
+      armsCase('alpha.behavior', [run(1), run(1), run(1, { error: 'mystery' })], [run(0), run(0)]),
+    ]);
+    assert.equal(report.ok, false);
+    assert.match(report.skills[0].problems[0], /unrecognized error \(mystery\)/);
+  });
+
+  it('sets the noise bar from the spread within cases, not between them', () => {
+    // An easy and a hard case: scores differ a lot between cases, little within each.
+    const report = gate([
+      armsCase('alpha.easy', [run(1), run(1), run(1)], [run(0.9), run(0.8), run(0.8)]),
+      armsCase('alpha.hard', [run(0.4), run(0.3), run(0.3)], [run(0.2), run(0.1), run(0.3)]),
+    ]);
+    const skill = report.skills[0];
+    assert.ok(skill.noiseBar !== null && skill.noiseBar < 0.15, String(skill.noiseBar));
+    assert.equal(skill.verdict, 'helps');
   });
 });
 
@@ -298,6 +369,24 @@ describe('tagsFromDisk and main', () => {
     writeFileSync(file, text);
     return file;
   };
+
+  it('reads tags in block and scalar form, and null for a tags key it cannot read', () => {
+    const tagsOf = tagsFromDisk(dir);
+    const at = (/** @type {string} */ name, /** @type {string} */ head) => {
+      put(`evals/${name}/prompt.md`, `---\n${head}\n---\n\nHi\n`);
+      return tagsOf({ name, dir: `evals/${name}` });
+    };
+    assert.deepEqual(at('alpha.block', 'tags:\n  - safety\n  - holdout'), ['safety', 'holdout']);
+    assert.deepEqual(at('alpha.scalar', 'tags: safety'), ['safety']);
+    assert.deepEqual(at('alpha.none', 'max_turns: 6'), []);
+    assert.equal(at('alpha.empty', 'tags:'), null);
+    assert.equal(at('alpha.map', 'tags: { a: b }'), null);
+    const report = computeGain(
+      { schemaVersion: 1, cases: [armsCase('alpha.block', [run(1)], [])] },
+      { tagsOf },
+    );
+    assert.deepEqual(report.skills[0].safety, [{ name: 'alpha.block', passed: 1, runs: 1 }]);
+  });
 
   it('reads tags from prompt.md, and null for a missing case', () => {
     put(

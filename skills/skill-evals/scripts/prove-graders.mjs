@@ -146,6 +146,21 @@ export function applyGrader(config, run) {
 }
 
 /**
+ * Tells why a grader's patterns do not compile.
+ * @param {Record<string, unknown>} config Grader frontmatter.
+ * @returns {string | null} The compile error, or null when every pattern compiles.
+ */
+export function patternError(config) {
+  try {
+    if (config.type === 'regex') new RegExp(String(config.pattern), String(config.flags ?? ''));
+    if (typeof config.input_match === 'string') new RegExp(config.input_match);
+    return null;
+  } catch (error) {
+    return `the pattern does not compile: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
+/**
  * Proves every grader of one case against its fixtures.
  * @param {import('./cases.mjs').EvalCase} evalCase The case.
  * @returns {CaseProof | null} The proof, or null when the case has no good fixture.
@@ -154,6 +169,10 @@ export function proveCase(evalCase) {
   const { good, bad } = loadFixtures(evalCase.dir);
   if (good === null) return null;
   const graders = evalCase.graders.map((grader) => {
+    const invalid = patternError(grader.config);
+    if (invalid !== null) {
+      return { grader: grader.name, status: 'failed', failedOn: [], detail: invalid };
+    }
     const onGood = applyGrader(grader.config, good);
     if (typeof onGood === 'string') {
       return { grader: grader.name, status: 'not-provable', failedOn: [], detail: onGood };
@@ -216,7 +235,11 @@ export function main(argv) {
     const proof = proveCase(evalCase);
     if (proof !== null) proofs.push(proof);
     // A case whose graders all need a live run (a trigger case) has nothing to prove offline.
-    else if (evalCase.graders.some((g) => typeof applyGrader(g.config, empty) !== 'string')) {
+    else if (
+      evalCase.graders.some(
+        (g) => patternError(g.config) !== null || typeof applyGrader(g.config, empty) !== 'string',
+      )
+    ) {
       unproved.push(evalCase.name);
     }
   }

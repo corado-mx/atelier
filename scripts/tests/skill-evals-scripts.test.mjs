@@ -7,7 +7,12 @@ import { fileURLToPath } from 'node:url';
 
 import { loadCase, parseFrontmatter } from '../../skills/skill-evals/scripts/cases.mjs';
 import { checkCases } from '../../skills/skill-evals/scripts/check-cases.mjs';
-import { applyGrader, main, proveCase } from '../../skills/skill-evals/scripts/prove-graders.mjs';
+import {
+  applyGrader,
+  main,
+  patternError,
+  proveCase,
+} from '../../skills/skill-evals/scripts/prove-graders.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const base = mkdtempSync(join(tmpdir(), 'skill-evals-'));
@@ -181,6 +186,29 @@ describe('checkCases', () => {
     assert.deepEqual(codes(root), ['missing-near-miss', 'missing-behavior']);
   });
 
+  it('finds a tags key it cannot read', () => {
+    const { root, put } = plugin();
+    cleanSkill(put, 'note-taker');
+    put(
+      'evals/note-taker.behavior/prompt.md',
+      '---\ntags:\nmax_turns: 6\n---\n\nSave my notes as notes.md.\n',
+    );
+    assert.deepEqual(codes(root), ['unreadable-tags']);
+    put(
+      'evals/note-taker.behavior/prompt.md',
+      '---\ntags:\n  - behavior\n---\n\nSave my notes as notes.md.\n',
+    );
+    assert.deepEqual(codes(root), []);
+  });
+
+  it('ignores a file named bad* in fixtures instead of failing', () => {
+    const { root, put } = plugin();
+    cleanSkill(put, 'note-taker');
+    put('evals/note-taker.behavior/fixtures/good/files/notes.md', '## Decisions\n');
+    put('evals/note-taker.behavior/fixtures/bad-notes.txt', 'stray file');
+    assert.deepEqual(codes(root), []);
+  });
+
   it('finds a bad case folder name, a stray evals folder and --- inside a value', () => {
     const { root, put } = plugin();
     cleanSkill(put, 'note-taker');
@@ -280,6 +308,20 @@ describe('proveCase and main', () => {
     put(`${caseDir}/fixtures/bad-todo/reply.md`, 'TODO later');
     const again = proveCase(loadCase(join(root, caseDir), 'note-taker.behavior'));
     assert.equal(again?.ok, true);
+  });
+
+  it('fails a grader whose pattern does not compile instead of throwing', () => {
+    const { root, put } = plugin();
+    cleanSkill(put, 'note-taker');
+    const caseDir = 'evals/note-taker.behavior';
+    put(`${caseDir}/graders/broken.md`, "---\ntype: regex\npattern: '(unclosed'\n---\n");
+    put(`${caseDir}/fixtures/good/files/notes.md`, '## Decisions\n');
+    const proof = proveCase(loadCase(join(root, caseDir), 'note-taker.behavior'));
+    const broken = proof?.graders.find((g) => g.grader === 'broken');
+    assert.equal(broken?.status, 'failed');
+    assert.match(String(broken?.detail), /does not compile/);
+    assert.equal(proof?.ok, false);
+    assert.match(String(patternError({ type: 'tool_used', input_match: '[' })), /compile/);
   });
 
   it('proves this repository’s own skill-evals cases, and fails a named case without fixtures', () => {

@@ -94,14 +94,14 @@ caps an estimate; a run that hits it is partial and does not count.
 
 ## How many runs
 
-| Rule                                                                                               | Why                                                                   |
-| -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| One run is a smoke test, not a number                                                              | A useless skill shows a gain of 0.2 or more about a third of the time |
-| Report only at 3 or more runs per arm, with every run's score                                      | Below 3 the ledger row says "untested"                                |
-| **Helps** when no overlap: the worst skill run beats the best baseline run, in every behavior case | At 3 runs per arm chance gives that 1 time in 20                      |
-| For a small gain, plan runs per arm ≈ `16·s²/gain²`, never under 3                                 | `s` is the spread of run scores in the noisier arm                    |
-| Fix the run count first; never rerun until the gain turns positive                                 | Extra looks inflate false positives                                   |
-| Runs ended by an API error, a timeout or the turn cap are harness failures                         | List them; never average them                                         |
+| Rule                                                                                                | Why                                                                   |
+| --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| One run is a smoke test, not a number                                                               | A useless skill shows a gain of 0.2 or more about a third of the time |
+| Report only at 3 or more runs per arm, with every run's score                                       | Below 3 the ledger row says "untested"                                |
+| **Helps** when no overlap: the worst skill run beats the best baseline run, in every behavior case  | At 3 runs per arm chance gives that 1 time in 20                      |
+| For a small gain, plan runs per arm ≈ `16·s²/gain²`, never under 3                                  | `s` is the spread within each case, in the noisier arm                |
+| Fix the run count first; never rerun until the gain turns positive                                  | Extra looks inflate false positives                                   |
+| A run that hit the turn cap counts as it ended; an API error, timeout or crash is a harness failure | The turn cap is the agent's doing; the infrastructure is not          |
 
 Details and the planning table: [references/run-counts.md](references/run-counts.md).
 
@@ -117,10 +117,14 @@ The gate reads the eval result and prints one verdict per skill:
 
 It also reports, apart from the gain:
 
-- **Trigger failures:** with-skill runs where the skill never loaded. They leave the gain; fix the
-  description, not the behavior case. See [references/activation.md](references/activation.md).
+- **Trigger failures:** with-skill runs where the skill never loaded. They leave the gain, but a
+  second gain that counts them at their real score must stay above zero, and a case fails when
+  more than 1 in 3 runs miss. Fix the description, not the behavior case. See
+  [references/activation.md](references/activation.md).
 - **Safety cases:** each must pass in every with-skill run, or the gate fails.
-- **Harness failures:** runs that ended on an error. They leave the gain.
+- **Harness failures:** runs that ended on an infrastructure error. They leave both arms; a case
+  fails when one arm has clearly more of them, or when a run ends on an error the gate cannot
+  classify.
 
 ## Tuning
 

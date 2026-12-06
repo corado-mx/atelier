@@ -22,7 +22,9 @@ arm: with-only
 ```
 
 It is never scored. The gate drops with-skill runs where it failed from the gain and lists them as
-trigger failures. A case without the indicator counts every run. A skill a person starts by slash
+trigger failures. Two limits keep a skill that rarely loads from passing on its few good runs: the
+case fails when more than 1 in 3 with-skill runs miss, and a second gain that counts the missed
+runs at their real score must also stay above zero. A case without the indicator counts every run. A skill a person starts by slash
 command loads without a `Skill` call, so leave the indicator out of its cases.
 
 ## Wrong
