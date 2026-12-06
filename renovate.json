@@ -1,0 +1,65 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigestsToSemver", "schedule:weekly"],
+  "labels": ["dependencies"],
+  "ignoreUnstable": true,
+  "respectLatest": true,
+  "minimumReleaseAge": "3 days",
+  "minimumReleaseAgeBehaviour": "timestamp-required",
+  "postUpdateOptions": ["pnpmDedupe"],
+  "automerge": false,
+  "automergeType": "pr",
+  "automergeStrategy": "squash",
+  "platformAutomerge": true,
+  "toolSettings": {
+    "pnpmMinimumReleaseAgeExcludeSecurityUpdates": true
+  },
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "groupName": null,
+    "schedule": ["at any time"],
+    "minimumReleaseAge": null,
+    "automerge": false
+  },
+  "packageRules": [
+    {
+      "description": "Group patch and minor updates and auto-merge after green check",
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "all non-major dependencies",
+      "groupSlug": "all-minor-patch",
+      "automerge": true
+    },
+    {
+      "description": "GitHub Actions updates always open a PR for review",
+      "matchManagers": ["github-actions"],
+      "groupName": "github actions",
+      "automerge": false
+    },
+    {
+      "description": "Follow Node LTS releases only and require review",
+      "matchDatasources": ["node-version"],
+      "versioning": "node",
+      "ignoreUnstable": true,
+      "groupName": "toolchain",
+      "automerge": false
+    },
+    {
+      "description": "Toolchain updates (Node, pnpm, TypeScript) always open a PR for review",
+      "matchPackageNames": ["node", "@types/node", "pnpm", "typescript"],
+      "groupName": "toolchain",
+      "automerge": false
+    },
+    {
+      "description": "@corado-mx/* packages always open a PR for review",
+      "matchPackageNames": ["/^@corado-mx\\//"],
+      "groupName": "@corado-mx packages",
+      "automerge": false
+    },
+    {
+      "description": "Major updates always open a separate PR for review",
+      "matchUpdateTypes": ["major"],
+      "groupName": null,
+      "automerge": false
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+# atelier
+
+Public MIT repository (`corado-mx/atelier`) for the shared agent kit used across corado-mx projects. It ships skills, subagents, hooks, MCP configs, shared tool configs, and a CLI for Claude Code and Google Antigravity, installed per project.
+
+## Layout
+
+| Path                                | Purpose                                                   |
+| ----------------------------------- | --------------------------------------------------------- |
+| `.claude-plugin/plugin.json`        | Plugin manifest (the repository root is the plugin root)  |
+| `skills/<name>/SKILL.md`            | One folder per skill (`references/` and `scripts/` opt.)  |
+| `agents/<name>.md`                  | Subagent definitions                                      |
+| `evals/<skill>.<case>/`             | Eval cases (`prompt.md` and `graders/<check>.md`)         |
+| `docs/design/<feature>/DESIGN.html` | Self-contained design pages (generated, do not hand-edit) |
+| `docs/evidence.md`                  | Per-skill eval evidence ledger                            |
+| `NOTICE.md`                         | Credits for every copied or adapted third-party file      |
+
+## Commands
+
+| Command                          | What it runs                                   |
+| -------------------------------- | ---------------------------------------------- |
+| `pnpm install --frozen-lockfile` | Install dependencies with strict checks        |
+| `pnpm format`                    | Format files with Prettier                     |
+| `pnpm format:check`              | Check formatting without writing               |
+| `pnpm audit --audit-level=info`  | Fail on any security advisory                  |
+| `pnpm dedupe --check`            | Fail if the lockfile has duplicate resolutions |
+
+## Pull requests
+
+- Start branch names with the Linear ticket ID (for example `cor-110-repo-setup`).
+- Match the PR title to `^[A-Z]+-\d+ (feat|fix|docs|refactor|test|build|ci|chore|perf|revert)(\(.+\))?!?: .+`. Renovate and Changesets PRs are exempt.
+- Squash merge only. Every PR must pass the aggregate `check` status with zero warnings.
+- Fill out `.github/pull_request_template.md`. Record copied or adapted MIT/Apache-2.0 files in `NOTICE.md`.
+
+Shared coding, review, testing, and workflow rules live in the atelier kit.

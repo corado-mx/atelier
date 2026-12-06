@@ -1,0 +1,307 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request: {}
+  schedule:
+    - cron: '0 12 * * *'
+  workflow_dispatch: {}
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  install:
+    name: Install
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: package.json
+          cache: pnpm
+
+      - name: Install dependencies (zero warnings)
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$(mktemp)"
+          trap 'rm -f "$log"' EXIT
+          pnpm install --frozen-lockfile 2>&1 | tee "$log"
+          if grep -q 'WARN' "$log"; then
+            echo "::error::pnpm install emitted a WARN"
+            exit 1
+          fi
+
+  format:
+    name: Format
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: package.json
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check formatting
+        run: pnpm format:check
+
+  audit:
+    name: Audit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: package.json
+          cache: pnpm
+
+      - name: Audit advisories
+        run: pnpm audit --audit-level=info
+
+      - name: Audit deprecations
+        run: pnpm audit deprecations
+
+      - name: Check duplicate dependencies
+        run: pnpm dedupe --check
+
+  workflows:
+    name: Workflows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run actionlint
+        shell: bash
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          archive="$tmp/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" \
+            -o "$archive"
+          echo "${ACTIONLINT_SHA256}  ${archive}" | sha256sum -c -
+          tar -xzf "$archive" -C "$tmp" actionlint
+          "$tmp/actionlint"
+
+      - name: Run zizmor
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          inputs: .github/workflows/
+          version: 1.33.1
+          strict-collection: true
+          advanced-security: false
+
+  gitleaks:
+    name: Gitleaks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Scan git history with gitleaks
+        shell: bash
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          archive="$tmp/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            -o "$archive"
+          echo "${GITLEAKS_SHA256}  ${archive}" | sha256sum -c -
+          tar -xzf "$archive" -C "$tmp" gitleaks
+          "$tmp/gitleaks" git --verbose --redact --no-banner
+
+  pr-title:
+    name: PR title
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Validate PR title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          node --input-type=module -e '
+            const title = process.env.PR_TITLE ?? "";
+            const author = process.env.PR_AUTHOR ?? "";
+            const headRef = process.env.HEAD_REF ?? "";
+            const isExempt =
+              author === "renovate[bot]" ||
+              author === "changesets[bot]" ||
+              (author === "github-actions[bot]" && headRef.startsWith("changeset-release/"));
+            if (isExempt) {
+              console.log(`Exempt bot PR by ${author} (${headRef}).`);
+              process.exit(0);
+            }
+            const pattern = /^[A-Z]+-\d+ (feat|fix|docs|refactor|test|build|ci|chore|perf|revert)(\(.+\))?!?: .+/;
+            if (!pattern.test(title)) {
+              console.error(`::error::PR title does not match required format: ${title}`);
+              console.error("Expected: <TICKET-ID> <type>[(scope)][!]: <summary>");
+              process.exit(1);
+            }
+            console.log(`Valid PR title: ${title}`);
+          '
+
+  check:
+    name: check
+    if: always()
+    needs:
+      - install
+      - format
+      - audit
+      - workflows
+      - gitleaks
+      - pr-title
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read # list jobs in this workflow run
+      checks: read # read warning annotations for each job
+    steps:
+      - name: Verify required jobs and zero warning annotations
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+          GITHUB_API_URL: ${{ github.api_url }}
+        run: |
+          node --input-type=module -e '
+            const needs = JSON.parse(process.env.NEEDS_JSON);
+            const eventName = process.env.EVENT_NAME;
+            const failures = [];
+
+            for (const [job, info] of Object.entries(needs)) {
+              const allowed =
+                job === "pr-title" && eventName !== "pull_request"
+                  ? ["skipped", "success"]
+                  : ["success"];
+              if (!allowed.includes(info.result)) {
+                failures.push(`${job}: ${info.result} (expected ${allowed.join(" or ")})`);
+              }
+            }
+
+            if (failures.length > 0) {
+              for (const msg of failures) {
+                console.error(`::error::Required job check failed: ${msg}`);
+              }
+              process.exit(1);
+            }
+
+            const api = process.env.GITHUB_API_URL;
+            const repo = process.env.GITHUB_REPOSITORY;
+            const runId = process.env.GITHUB_RUN_ID;
+            const runAttempt = process.env.GITHUB_RUN_ATTEMPT;
+            const headers = {
+              Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
+              Accept: "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28",
+            };
+
+            async function fetchAll(url, extract) {
+              const items = [];
+              let nextUrl = url;
+              while (nextUrl) {
+                const res = await fetch(nextUrl, { headers });
+                if (!res.ok) {
+                  throw new Error(`GitHub API ${res.status} for ${nextUrl}: ${await res.text()}`);
+                }
+                const data = await res.json();
+                items.push(...extract(data));
+                const link = res.headers.get("link") ?? "";
+                const match = link.match(/<([^>]+)>;\s*rel="next"/);
+                nextUrl = match ? match[1] : null;
+              }
+              return items;
+            }
+
+            const jobs = await fetchAll(
+              `${api}/repos/${repo}/actions/runs/${runId}/attempts/${runAttempt}/jobs?per_page=100`,
+              (d) => d.jobs ?? [],
+            );
+
+            const warnings = [];
+            let checked = 0;
+            for (const job of jobs) {
+              if (job.name === "check" || job.status !== "completed") continue;
+              checked += 1;
+              const annotations = await fetchAll(
+                `${api}/repos/${repo}/check-runs/${job.id}/annotations?per_page=100`,
+                (d) => (Array.isArray(d) ? d : []),
+              );
+              for (const a of annotations) {
+                if (a.annotation_level === "warning" || a.annotation_level === "failure") {
+                  warnings.push(`${job.name} (${a.path}:${a.start_line}) [${a.annotation_level}]: ${a.message}`);
+                }
+              }
+            }
+
+            if (warnings.length > 0) {
+              for (const w of warnings) {
+                console.error(`::error::Annotation gate failed: ${w}`);
+              }
+              process.exit(1);
+            }
+
+            console.log(`All ${Object.keys(needs).length} jobs passed; checked ${checked} completed jobs with 0 warning annotations.`);
+          '
