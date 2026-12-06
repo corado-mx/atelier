@@ -13,19 +13,22 @@ gets out of the way.
 
 Read the row's skill before you act on it. Never quote a skill you have not loaded in this session.
 
-| Skill               | Use it when                                                                                                                    | Not for                                                   |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- |
-| `using-atelier`     | You need to know which atelier skill fits, or how the kit is installed                                                         | Doing the task itself                                     |
-| `model-routing`     | Choosing which model writes, reviews or security-reviews a change, or dispatching work to a subagent or another host           | Comparing model prices or features in general             |
-| `repo-conventions`  | Creating a repo or package, writing `AGENTS.md` or `CLAUDE.md`, naming a branch, titling or merging a PR, placing a design doc | Code style inside files, dependency versions              |
-| `coding-guidelines` | Writing or reviewing TypeScript, a CLI command, tests or page models, or fixing a lint finding on those rules                  | Repo layout, branch or PR rules                           |
-| `linear-workflow`   | Creating, updating, linking or moving Linear issues, or publishing another skill's output to Linear                            | Questions about Linear as a product, or other trackers    |
-| `to-spec`           | Turning a settled discussion into a spec and publishing it to Linear                                                           | Test spec files, API specs, design pages                  |
-| `to-tickets`        | Splitting a spec or plan into vertical-slice tickets with blockers, published to Linear                                        | Writing the spec itself, or a change that fits one ticket |
-| `handoff`           | Stopping mid-task, or passing work to another agent, model or host in a fresh session                                          | Summaries for people, PR descriptions, commit messages    |
-| `dependencies`      | Adding or upgrading a package, Node, pnpm or TypeScript, reading a Renovate PR, or fixing an install, audit or lint warning    | Explaining package.json fields in general                 |
-| `design-doc`        | Writing or updating a design and its research as `docs/design/<feature>/DESIGN.html`                                           | ADRs, READMEs, PR descriptions                            |
-| `author-kit-item`   | Adding or changing a skill, subagent or hook in atelier itself                                                                 | Writing skills for other plugins, or editing project code |
+| Skill                 | Use it when                                                                                                                    | Not for                                                   |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- |
+| `using-atelier`       | You need to know which atelier skill fits, or how the kit is installed                                                         | Doing the task itself                                     |
+| `model-routing`       | Choosing which model writes, reviews or security-reviews a change, or dispatching work to a subagent or another host           | Comparing model prices or features in general             |
+| `repo-conventions`    | Creating a repo or package, writing `AGENTS.md` or `CLAUDE.md`, naming a branch, titling or merging a PR, placing a design doc | Code style inside files, dependency versions              |
+| `coding-guidelines`   | Writing or reviewing TypeScript, a CLI command, tests or page models, or fixing a lint finding on those rules                  | Repo layout, branch or PR rules                           |
+| `handoff`             | Stopping mid-task, or passing work to another agent, model or host in a fresh session                                          | Summaries for people, PR descriptions, commit messages    |
+| `dependencies`        | Adding or upgrading a package, Node, pnpm or TypeScript, reading a Renovate PR, or fixing an install, audit or lint warning    | Explaining package.json fields in general                 |
+| `design-doc`          | Writing or updating a design and its research as `docs/design/<feature>/DESIGN.html`                                           | ADRs, READMEs, PR descriptions                            |
+| `pr-review`           | Reviewing a PR, a branch or the changes since a commit, and printing or posting the verdict                                    | Fixing findings, or replying to review comments           |
+| `leaving-pr-comments` | Posting or drafting a GitHub review, PR comment or reply to a reviewer or bot                                                  | PR descriptions, commit messages, issue tickets           |
+| `deslop`              | Any text for people before it is posted: PR bodies, comments, tickets, commit messages, docs                                   | Code, or text the user wants posted word for word         |
+| `linear-workflow`     | Creating, updating, linking or moving Linear issues, or publishing another skill's output to Linear                            | Questions about Linear as a product, or other trackers    |
+| `to-spec`             | Turning a settled discussion into a spec and publishing it to Linear                                                           | Test spec files, API specs, design pages                  |
+| `to-tickets`          | Splitting a spec or plan into vertical-slice tickets with blockers, published to Linear                                        | Writing the spec itself, or a change that fits one ticket |
+| `author-kit-item`     | Adding or changing a skill, subagent or hook in atelier itself                                                                 | Writing skills for other plugins, or editing project code |
 
 Later waves add rows here. A row names one skill, when to use it, and the nearest task it is not for.
 
