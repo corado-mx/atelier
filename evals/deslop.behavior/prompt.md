@@ -1,7 +1,9 @@
 ---
 description: 'Turns slop-heavy notes into a PR body that passes the deslop script rules (no banned phrases or passive voice, no sentence over 25 words even when wrapped, no dashes) and keeps every fact.'
-max_turns: 8
-allowed_tools: [Read, Glob, Grep, Skill, Write]
+max_turns: 14
+# Shell only to run the skill's own checker; the run grants it with
+# --allow-tools 'Bash(node *slop-check.mjs*)'.
+allowed_tools: [Read, Glob, Grep, Skill, Write, 'Bash(node *slop-check.mjs*)']
 tags: [behavior]
 ---
 
