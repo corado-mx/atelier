@@ -601,6 +601,11 @@ describe('eval cases', () => {
     assert.equal(write.test(reviewerLine('Edit')), true);
     assert.equal(shell.test(reviewerLine('Read')), false);
     assert.equal(write.test(`${mainLine}\n${reviewerLine('Read')}`), false);
+    // One main-agent line that writes and also dispatches the reviewer is not the reviewer's.
+    const mainBoth =
+      '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Write","input":{}},{"type":"tool_use","name":"Agent","input":{"subagent_type":"atelier:reviewer"}}]},"parent_tool_use_id":null}';
+    assert.equal(write.test(mainBoth), false);
+    assert.equal(read.test(mainBoth.replace('"Write"', '"Read"')), false);
   });
 
   it('F9 grades no length cap the skill does not state, and long sentences across wraps', () => {
