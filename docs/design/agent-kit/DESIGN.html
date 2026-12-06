@@ -120,7 +120,7 @@
   <p class="eyebrow">corado-mx/atelier · design</p>
   <h1>atelier agent kit</h1>
   <p class="lede">One kit of skills, subagents, hooks and MCP configs for Claude Code and Google Antigravity, installed per project, plus the conventions and checks every corado-mx repository follows. The design comes first; the research behind it follows.</p>
-  <ul class="meta"><li class="warn"><span>Status</span> Draft, waiting for approval</li><li><span>Install decision</span> B: guards committed</li><li><span>Hosts</span> Claude Code, Antigravity</li><li><span>First wave</span> 17 skills, 10 hooks</li><li><span>Updated</span> 2026-12-06</li></ul>
+  <ul class="meta"><li><span>Status</span> Approved 2026-12-06</li><li><span>Install decision</span> B: guards committed</li><li><span>Hosts</span> Claude Code, Antigravity</li><li><span>First wave</span> 17 skills, 10 hooks</li><li><span>Updated</span> 2026-12-06</li></ul>
 </header>
 <article id="design">
 <p>atelier is the agent kit for the corado-mx repositories. It gives Claude Code and Google Antigravity the same skills, subagents, hooks, commands and MCP server configs. It installs into each project, never into a user&#39;s global folders. It also defines the conventions every corado-mx repo follows, and ships the shared configs and checks that enforce them.</p>
@@ -846,7 +846,7 @@ Part of &lt;!-- ticket id --&gt;</code></pre></figure>
 <p>A skill with no eval case does not merge. A discipline skill that does not beat the no-skill baseline is cut, as gstack did with its debugging and security skills. An evidence ledger (<code>docs/evidence.md</code>) has one row per skill: helps, no effect, untested (with a plan and a date), or kept for safety.</p>
 <p>Gate policy files (size limits, context budget, allowed hosts) are read from the base branch in CI, so a PR cannot relax its own gate.</p>
 <h2 id="build-order">Build order</h2>
-<p>Each outcome is checkable. No build tickets exist yet; one ticket per outcome is created from this list once the design is approved.</p>
+<p>Each outcome is checkable. The design was approved on 2026-12-06, and each outcome now has one build ticket.</p>
 <ol>
 <li><strong>Loading is proven on both hosts.</strong> A spike shows, in a fresh clone, a new worktree, a monorepo subfolder session, a non-interactive run and a cloud session, that a plugin folder in <code>.claude/skills/</code> and <code>.agents/plugins/</code> loads skills, agents and hooks; that the Antigravity hook names and its <code>SessionStart</code> event fire; whether <code>.agents/plugins.json</code> can point at the Claude folder without leaking files between hosts; how long a guarded call takes; whether Antigravity asks for trust before running <code>.agents/hooks.json</code> and which folder its hooks run in; and what each host does when it first opens a repo that carries hook files.</li>
 <li><strong>atelier has its own <code>AGENTS.md</code> and one-line <code>CLAUDE.md</code>,</strong> <code>NOTICE.md</code>, Renovate, and a CI with the static checks, gitleaks and every zero-warning check, green with zero warnings.</li>
