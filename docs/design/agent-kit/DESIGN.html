@@ -112,7 +112,7 @@
   <p class="brand">atelier</p><p class="path">docs/design/agent-kit/DESIGN.html</p>
   <nav>
 <p class="nav-group">Design</p><ol><li><a href="#goals-and-limits">Goals and limits</a></li><li><a href="#what-the-kit-contains">What the kit contains</a></li><li><a href="#the-skills">The skills</a></li><li><a href="#agents-hooks-and-commands">Agents, hooks and commands</a></li><li><a href="#skill-structure">Skill structure</a></li><li><a href="#how-atelier-installs">How atelier installs</a></li><li><a href="#the-atelier-cli">The atelier CLI</a></li><li><a href="#repo-conventions">Repo conventions</a></li><li><a href="#testing-the-kit">Testing the kit</a></li><li><a href="#build-order">Build order</a></li><li><a href="#decision">Decision</a></li></ol>
-<p class="nav-group">Research</p><ol><li><a href="#research">Overview</a></li><li><a href="#planning-and-agent-workflow">Planning and agent workflow</a></li><li><a href="#design-and-ui">Design and UI/UX</a></li><li><a href="#programming">Programming</a></li><li><a href="#testing-and-qa">Testing and QA</a></li><li><a href="#infrastructure-and-operations">Infrastructure and operations</a></li><li><a href="#release-and-observability">Release and observability</a></li><li><a href="#agent-kit-formats-and-guardrails">Agent kit formats and guardrails</a></li><li><a href="#distribution-and-cli">Distribution and CLI tooling</a></li><li><a href="#large-typescript-projects">Large open-source TypeScript projects</a></li></ol></nav>
+<p class="nav-group">Research</p><ol><li><a href="#research">Overview</a></li><li><a href="#planning-and-agent-workflow">Planning and agent workflow</a></li><li><a href="#design-and-ui">Design and UI/UX</a></li><li><a href="#programming">Programming</a></li><li><a href="#testing-and-qa">Testing and QA</a></li><li><a href="#infrastructure-and-operations">Infrastructure and operations</a></li><li><a href="#release-and-observability">Release and observability</a></li><li><a href="#agent-kit-formats-and-guardrails">Agent kit formats and guardrails</a></li><li><a href="#distribution-and-cli">Distribution and CLI tooling</a></li><li><a href="#large-typescript-projects">Large open-source TypeScript projects</a></li><li><a href="#property-and-formal-testing">Property and formal testing</a></li></ol></nav>
   </details>
 </aside>
 <main class="doc">
@@ -120,7 +120,7 @@
   <p class="eyebrow">corado-mx/atelier · design</p>
   <h1>atelier agent kit</h1>
   <p class="lede">One kit of skills, subagents, hooks and MCP configs for Claude Code and Google Antigravity, installed per project, plus the conventions and checks every corado-mx repository follows. The design comes first; the research behind it follows.</p>
-  <ul class="meta"><li><span>Status</span> Approved 2026-12-06</li><li><span>Install decision</span> B: guards committed</li><li><span>Hosts</span> Claude Code, Antigravity</li><li><span>First wave</span> 17 skills, 10 hooks</li><li><span>Updated</span> 2026-12-06</li></ul>
+  <ul class="meta"><li class="warn"><span>Status</span> Approved 2026-12-06; update in review</li><li><span>Install decision</span> B: guards committed</li><li><span>Hosts</span> Claude Code, Antigravity</li><li><span>First wave</span> 19 skills, 10 hooks</li><li><span>Updated</span> 2026-12-06</li></ul>
 </header>
 <article id="design">
 <p>atelier is the agent kit for the corado-mx repositories. It gives Claude Code and Google Antigravity the same skills, subagents, hooks, commands and MCP server configs. It installs into each project, never into a user&#39;s global folders. It also defines the conventions every corado-mx repo follows, and ships the shared configs and checks that enforce them.</p>
@@ -254,7 +254,19 @@
 <td><code>testing-strategy</code></td>
 <td>write, with reused references</td>
 <td>Remy349 testing strategy (MIT), voidmatcha failure rules (Apache-2.0)</td>
-<td>Our test kinds and folders, one fake per port kept honest by a shared contract suite, tag policy per pipeline stage.</td>
+<td>The whole test stack: our test kinds and folders, property tests inside the unit and integration layers, formal laws in <code>test/formal/</code>, one fake per port kept honest by a shared contract suite, and which lane runs what.</td>
+</tr>
+<tr>
+<td><code>property-testing</code></td>
+<td>write, with adapted references</td>
+<td>nyxandro <code>property-testing</code> (MIT: the function-shape-to-property table, triage), the Hypothesis team&#39;s <code>/hypothesis</code> steps (MPL-2.0, ideas only), fast-check&#39;s own skill as an optional vendor install</td>
+<td>fast-check with Vitest and Hypothesis with pytest: where properties live, the setup file for the pull-request and nightly lanes, stateful recipes for both libraries, replaying a failure, and the <code>law:&lt;name&gt;</code> title rule. Trail of Bits&#39; skill is the best we read, but it is CC BY-SA 4.0, so we learn from it and copy nothing.</td>
+</tr>
+<tr>
+<td><code>bend-verification</code></td>
+<td>write</td>
+<td>pstack&#39;s formal-verification pair (MIT: true to the code, able to fail, honest scope), holy-trinity-testing (MIT: a broken twin per model), <code>bend guide</code> as the language reference</td>
+<td>When a rule deserves a law, how to keep the Bend model pure, the people-own-<code>LAWS.bend</code> rule, the pinned install and CI commands, and the pairing with a <code>law:&lt;name&gt;</code> property. Its first lines state the limit: a proof covers the model, and only the paired property ties the model to the TypeScript. In the <code>platform</code> and <code>app-ts</code> profiles, not the core.</td>
 </tr>
 <tr>
 <td><code>tdd</code></td>
@@ -322,7 +334,7 @@
 </tr>
 <tr>
 <td>Skeleton: services</td>
-<td><code>hexagonal-architecture</code> (adapt citypaul), <code>composition-root</code>, <code>api-contract</code> (zod → OpenAPI → typed client → oasdiff), <code>drizzle-migrations</code> (add-only rules on top of the vendor skill), <code>python-tool-contract</code>, <code>new-package</code> (write)</td>
+<td><code>hexagonal-architecture</code> (adapt citypaul), <code>composition-root</code>, <code>api-contract</code> (zod → OpenAPI → typed client → oasdiff), <code>drizzle-migrations</code> (add-only rules on top of the vendor skill), <code>python-tool-contract</code>, <code>new-package</code>, <code>new-app</code> (write). <code>new-app</code> starts an app from the platform&#39;s app template, with the full test layout and the release workflow. It points to <code>testing-strategy</code> and <code>release-train</code>. <code>test/formal/</code> is added with the app&#39;s first law</td>
 <td>write: the contract chain is uncovered (<a href="#programming">programming</a>)</td>
 </tr>
 <tr>
@@ -342,7 +354,7 @@
 </tr>
 <tr>
 <td>Install from vendors</td>
-<td>Storybook, shadcn/ui, Playwright (<code>playwright-cli</code>), Drizzle (its skill ships only in a release candidate today, so we wait for a stable release), Turborepo, Sentry</td>
+<td>Storybook, shadcn/ui, Playwright (<code>playwright-cli</code>), fast-check (<code>javascript-testing-expert</code>, optional), Drizzle (its skill ships only in a release candidate today, so we wait for a stable release), Turborepo, Sentry</td>
 <td><code>atelier doctor</code> detects them and says how to install. We never copy them.</td>
 </tr>
 </tbody></table></div>
@@ -397,7 +409,7 @@
 <tr>
 <td>Guard self-protection</td>
 <td><code>PreToolUse</code> on edit, write and shell tools</td>
-<td>deny changes to <code>.claude/settings*.json</code>, <code>.agents/hooks.json</code>, <code>.agents/plugins/</code>, <code>.claude/skills/atelier/</code>, <code>.atelier/</code>, <code>atelier.lock.json</code> and <code>.mcp.json</code> except through <code>atelier install</code> or <code>sync</code>. A changed settings file reloads mid-session, so this rule protects every other one</td>
+<td>deny changes to <code>.claude/settings*.json</code> (at the root and in every package), <code>.agents/hooks.json</code>, <code>.agents/plugins/</code>, <code>.claude/skills/atelier/</code>, <code>.atelier/</code>, <code>atelier.lock.json</code> and <code>.mcp.json</code> except through <code>atelier install</code> or <code>sync</code>. A changed settings file reloads mid-session, so this rule protects every other one</td>
 <td>first</td>
 </tr>
 <tr>
@@ -505,15 +517,15 @@ evals/&lt;skill&gt;.&lt;case&gt;/   at the plugin root, where claude plugin eval
 </thead>
 <tbody><tr>
 <td><code>.claude/skills/atelier/</code></td>
-<td>the kit as a Claude Code plugin folder, with <code>.claude-plugin/plugin.json</code>. Claude Code loads it as <code>atelier@skills-dir</code> after the workspace trust prompt, with no marketplace step.</td>
+<td>the kit as a Claude Code plugin folder, with <code>.claude-plugin/plugin.json</code>. Claude Code is expected to load it as <code>atelier@skills-dir</code> only in a folder someone trusted in an interactive session (interactive runs are not yet tested). Headless runs (<code>claude -p</code>, CI, evals) and untrusted clones or worktrees skip it, so they pass <code>--plugin-dir .claude/skills/atelier</code> or set <code>CLAUDE_CODE_PLUGIN_DIRS</code>; the CI template does this, and <code>doctor</code> reports it. Guards do not depend on this folder.</td>
 </tr>
 <tr>
 <td><code>.agents/plugins/atelier/</code></td>
-<td>the same kit as an Antigravity workspace plugin. The CLI renders a separate tree per host, because files at a shared plugin root (<code>hooks.json</code>, <code>rules/</code>) are picked up by the wrong host</td>
+<td>the same kit as an Antigravity workspace plugin. The CLI renders a separate tree per host, because the formats differ: an Antigravity agent&#39;s <code>tools:</code> must be a YAML list (a string makes it skip the agent), <code>hooks.json</code> uses named groups, and <code>SessionStart</code> takes a flat list of handlers that return <code>injectSteps</code>. One shared folder through <code>.agents/plugins.json</code> does not work: Antigravity&#39;s validator rejects a Claude plugin folder.</td>
 </tr>
 <tr>
 <td><code>.claude/settings.json</code>, <code>.agents/hooks.json</code></td>
-<td>hook registrations, merged into existing files, never replacing them. Hooks live in settings because plugin-folder hooks do not load in every mode. Hook commands use each host&#39;s own way of finding the project folder (<code>$CLAUDE_PROJECT_DIR</code> in Claude Code; Antigravity&#39;s equivalent, confirmed in build outcome 1), never absolute paths, so they keep working in every git worktree.</td>
+<td>hook registrations, merged into existing files, never replacing them. Hooks live in settings because settings hooks run in every mode, headless included, with no trust prompt. Claude Code reads <code>.claude/settings.json</code> only from the folder a session starts in, and <code>$CLAUDE_PROJECT_DIR</code> is that folder, so a session started inside a monorepo package would run no guards. <code>install</code> therefore also writes <code>&lt;package&gt;/.claude/settings.json</code> in every workspace package (from <code>pnpm-workspace.yaml</code>, or each folder below the root with a <code>package.json</code> or <code>pyproject.toml</code>). It registers the same guard through a path relative to the package, written at install time (<code>node &quot;$CLAUDE_PROJECT_DIR/../../.atelier/guard.mjs&quot;</code>), and the guard confirms the root with <code>git rev-parse --show-toplevel</code>. Claude Code runs hook commands in bash on every platform, Git Bash on Windows. Antigravity&#39;s behavior in a package folder is still untested. Hook commands never use absolute paths, so they work in every git worktree.</td>
 </tr>
 <tr>
 <td><code>.atelier/guard.mjs</code></td>
@@ -529,13 +541,90 @@ evals/&lt;skill&gt;.&lt;case&gt;/   at the plugin root, where claude plugin eval
 </tr>
 <tr>
 <td><code>atelier.lock.json</code></td>
-<td>kit version, a content hash for every file the kit owns, and, for shared files such as <code>.claude/settings.json</code>, the exact entries it merged with a hash of each</td>
+<td>kit version, the chosen profile with every added and removed skill, a content hash for every file the kit owns, and, for shared files such as every <code>.claude/settings.json</code>, the exact entries it merged with a hash of each</td>
 </tr>
 </tbody></table></div>
 <p>It never writes to <code>~/.claude</code>, <code>~/.gemini</code> or any other user folder, and <code>doctor</code> warns when it finds atelier there.</p>
 <p>Two other routes work as fallbacks, at no extra cost: the repo keeps a <code>skills</code>-compatible layout, so <code>npx skills add corado-mx/atelier</code> installs the skills only; and it ships a Claude Code marketplace manifest, always documented with <code>--scope project</code>. We do not ship a clone-and-setup script, home-folder links or <code>agy plugin install</code> instructions, because all three install globally.</p>
 <h3 id="updates">Updates</h3>
 <p><code>sync</code> compares hashes with the lock. Kit-owned files are compared whole. In shared files it compares only the entries atelier merged, so a user&#39;s own settings never cause a conflict. Anything unchanged is updated; anything someone edited is reported as a conflict and left alone; anything the kit did not create is never touched. <code>--dry-run --json</code> prints the plan first. <code>sync</code> never moves to a kit version younger than the 3-day minimum release age. This follows the <code>skills</code> CLI lock file and shadcn&#39;s dry-run plan.</p>
+<h3 id="what-the-loading-spike-showed">What the loading spike showed</h3>
+<p>A spike in Claude Code 2.1.337 checked the install layout before any CLI work.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Finding</th>
+<th>Effect on the design</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Settings hooks run headless, untrusted and with no prompt, from the session folder</td>
+<td>Guards live in settings (confirmed)</td>
+</tr>
+<tr>
+<td>The guard adds about 27 ms per call (median of 12, range 22 to 32 ms)</td>
+<td>A committed bundled guard is fast enough (confirmed)</td>
+</tr>
+<tr>
+<td><code>SessionStart</code> context reaches the model, and nothing from <code>.agents/</code> leaks into Claude Code</td>
+<td>The rule card works in Claude Code (confirmed); the Antigravity tree has passed only Antigravity&#39;s validator</td>
+</tr>
+<tr>
+<td>Headless runs and untrusted clones skip the <code>@skills-dir</code> plugin</td>
+<td>CI and evals pass <code>--plugin-dir</code> or <code>CLAUDE_CODE_PLUGIN_DIRS</code></td>
+</tr>
+<tr>
+<td>A session started in a monorepo package reads no root settings</td>
+<td>Per-package settings that register the root guard</td>
+</tr>
+<tr>
+<td>Antigravity&#39;s agent and hook formats differ from Claude Code&#39;s</td>
+<td>The generator writes each host&#39;s format</td>
+</tr>
+<tr>
+<td>Antigravity rejects a shared Claude plugin folder</td>
+<td>No <code>.agents/plugins.json</code> route</td>
+</tr>
+</tbody></table></div>
+<p>Still untested, with written steps for a person: Antigravity sessions (its CLI must be signed in), interactive Claude Code sessions after the trust prompt, and cloud sessions on both hosts.</p>
+<h3 id="choosing-skills">Choosing skills</h3>
+<p>Not every repo needs every skill. A repo gets the core plus one profile for its type:</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Set</th>
+<th>Installed</th>
+<th>Contents</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Core</td>
+<td>always, in every corado-mx repo; cannot be removed</td>
+<td>the guards, and the skills for conventions, review and writing, planning and Linear, testing (<code>testing-strategy</code>, <code>tdd</code>, <code>property-testing</code>) and release</td>
+</tr>
+<tr>
+<td><code>platform</code></td>
+<td>in the platform repo</td>
+<td>service skills (ports and adapters, the API contract chain, migrations), <code>bend-verification</code>, observability and flags</td>
+</tr>
+<tr>
+<td><code>app-ts</code></td>
+<td>in TypeScript apps</td>
+<td>UI skills (Penpot, components, Playwright models), the API contract chain, migrations, <code>bend-verification</code></td>
+</tr>
+<tr>
+<td><code>app-python</code></td>
+<td>in Python apps and tools</td>
+<td>the Python tool contract, with Hypothesis in <code>property-testing</code></td>
+</tr>
+<tr>
+<td><code>ops</code></td>
+<td>in the ops repo</td>
+<td>the server skills (OpenTofu, Ansible, Caddy, Tailscale, secrets, backups) and the infrastructure guard</td>
+</tr>
+</tbody></table></div>
+<p>The exact list lives in the kit as data, <code>profiles.json</code> (profile, then skills and guards), and <code>doctor</code> prints it. Core guards are the first-wave hooks; profile guards, such as the infrastructure guard in <code>ops</code>, come only with their profile. When detection finds no type, the repo gets the core only and <code>doctor</code> warns. A monorepo with mixed packages picks its main type and adds the rest with <code>--add</code>.</p>
+<p><code>doctor</code> detects the repo type from its files (for example <code>pyproject.toml</code>, an app manifest, or OpenTofu files) and reports when the installed profile does not match. <code>install --profile &lt;name&gt;</code> picks a profile, <code>--add &lt;skill&gt;</code> and <code>--remove &lt;skill&gt;</code> adjust the optional skills, and removing a core skill or a guard is refused. <code>atelier.lock.json</code> records the profile and every addition and removal, so <code>sync</code> keeps the same selection.</p>
 <h3 id="what-goes-into-git">What goes into git</h3>
 <p>Decided: option B. Guards are committed and skills are installed. See <a href="#decision">Decision</a>.</p>
 <h2 id="the-atelier-cli">The atelier CLI</h2>
@@ -549,11 +638,11 @@ evals/&lt;skill&gt;.&lt;case&gt;/   at the plugin root, where claude plugin eval
 </thead>
 <tbody><tr>
 <td><code>install</code></td>
-<td>writes the kit into this repo for both hosts, merges hook registrations, writes the lock</td>
+<td>writes the kit into this repo for both hosts, merges hook registrations, writes the lock; <code>--profile</code>, <code>--add</code> and <code>--remove</code> choose the skills</td>
 </tr>
 <tr>
 <td><code>doctor</code></td>
-<td>checks what is installed, versions, hashes, hooks registered, folder layout, shared configs, vendor skills, anything installed globally</td>
+<td>checks what is installed, versions, hashes, hooks registered (in every monorepo package too), the repo type against the installed profile, folder layout, shared configs, vendor skills, anything installed globally</td>
 </tr>
 <tr>
 <td><code>new skill|agent|hook|command &lt;name&gt;</code></td>
@@ -623,9 +712,56 @@ evals/&lt;skill&gt;.&lt;case&gt;/   at the plugin root, where claude plugin eval
     unit/             one unit, in-memory adapters, no I/O
     integration/      real adapters (database, file system, HTTP) in containers or temp folders
     functional/       a whole feature through its public interface (CLI command, API) with real wiring and fakes only at the edges
-    e2e/              the deployed system, through a browser or HTTP</code></pre></figure>
+    e2e/              the deployed system, through a browser or HTTP
+    formal/           LAWS.bend and PROOF.bend, only in packages that own a costly rule</code></pre></figure>
 <p>Other kinds (contract, performance, probes) get <code>test/&lt;kind&gt;/</code> only when needed. Vitest files end in <code>.test.ts</code>, Playwright files in <code>.spec.ts</code>, shared port contract suites in <code>.contract.ts</code> under <code>test/src</code>. Each kind has its own script (<code>test:unit</code>, …), its own Vitest project or Playwright project, and its own CI lane: unit and integration on every PR, functional on every PR that touches the feature, e2e on previews, nightly and after each deploy.</p>
 <p>Enforced by dependency-cruiser: <code>src</code> never imports <code>test</code>, and a test kind imports only <code>src</code> and <code>test/src</code>. <code>doctor</code> checks the folders and scripts.</p>
+<h3 id="property-and-formal-tests">Property and formal tests</h3>
+<p><strong>Property tests</strong> use fast-check with Vitest in TypeScript and Hypothesis with pytest in Python. They live inside <code>test/unit</code> and <code>test/integration</code>, not in a folder of their own. A setup file in <code>test/src</code> sets the lanes:</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Lane</th>
+<th>fast-check</th>
+<th>Hypothesis</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Pull request</td>
+<td>a fixed seed, 100 runs</td>
+<td>the built-in <code>ci</code> profile: derandomized, no deadline, no example database</td>
+</tr>
+<tr>
+<td>Nightly</td>
+<td>a new seed each night, printed in the log, 10,000 runs with a time limit</td>
+<td>a <code>nightly</code> profile with 5,000 examples, not derandomized</td>
+</tr>
+</tbody></table></div>
+<p>A fixed seed repeats the same cases on every pull request, so the nightly seed must change. A failure prints its seed and path; the fix PR replays it in one test, then removes the replay. Stateful tests (fast-check commands, Hypothesis rule-based state machines) cover lifecycles: random sequences of install, upgrade, rollback, restart and restore, with the rules checked after every step.</p>
+<p><strong>Formal laws</strong> use Bend 2, only for rules where a bug is costly:</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Laws</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>App lifecycle</td>
+<td>install, upgrade, rollback and restore never lose data and never leave nothing running</td>
+</tr>
+<tr>
+<td>Grants</td>
+<td>no app reads data without a grant; dependencies never form a cycle</td>
+</tr>
+<tr>
+<td>Release gate</td>
+<td>an image reaches stable only after passing every earlier gate</td>
+</tr>
+</tbody></table></div>
+<p>People own <code>test/formal/LAWS.bend</code>: one <code>law &lt;name&gt;:</code> per rule. CODEOWNERS covers it, and the guard asks before an agent edits it. Agents write <code>PROOF.bend</code>, which proves each law with a definition of the same name. The model they prove is a pure Bend rewrite of the TypeScript rule, kept in its own files. Each model has a deliberately broken twin in <code>test/formal/broken/</code>, and CI expects the check to fail on every twin, so a check that stops failing is caught.</p>
+<p>A proof covers the model, not the TypeScript. So each law has a fast-check property titled <code>law:&lt;name&gt;</code> that tests the real code against a TypeScript reference written to follow the model. <code>check-laws.mjs</code> (Node, no dependencies, shipped in the <code>property-testing</code> skill&#39;s <code>scripts/</code> folder) reads the laws and the Vitest JSON report of the run that just finished, and fails when a law has no passing property, a <code>law:</code> test names no law, a name repeats, or no laws were found. It reads the report, not the source, because static listing can miss the curried <code>test.prop(...)(&#39;law:&lt;name&gt;&#39;)</code> form. That <code>test.prop</code> titles reach the JSON report unchanged is expected but not yet confirmed; the <code>property-testing</code> evals confirm it first. Matching names do not prove matching meaning, so reviewers compare the two statements. Importing the compiled model (<code>bend -o model.mjs</code>) as the reference is a later, test-only option.</p>
+<p><strong>CI.</strong> Every pull request runs <code>BEND_NO_TELEMETRY=1 bend test/formal/PROOF.bend --check-only</code>, which exits 0 with <code>ALL PROOFS CHECK</code> or 1 with <code>SOME PROOFS FAIL</code>; without the variable, Bend checks for updates and prints a notice our warning rule would catch. Nightly adds <code>--verdict</code>, which checks again with a kernel proven in Lean (it needs Lean 4.34.0, also pinned). None of this has run yet: before any repo depends on it, a CI spike runs the pinned archive on GitHub&#39;s runners, confirms the exit codes and CPU support, and times <code>--verdict</code>, which stays off until then. Bend&#39;s documented installer cannot pin a version, so CI downloads the release archive and checks a committed SHA-256, like the other tools.</p>
 <h3 id="coding-guidelines">Coding guidelines</h3>
 <div class="table"><table>
 <thead>
@@ -709,6 +845,7 @@ evals/&lt;skill&gt;.&lt;case&gt;/   at the plugin root, where claude plugin eval
 <p><strong>Workflows.</strong> Top-level <code>permissions: {}</code>, with each job granting only what it needs. Every action, including GitHub&#39;s own, is pinned to a full commit SHA (zizmor&#39;s default policy; some published hardening guides exempt <code>actions/*</code>, and we do not). Node 24 action majors only, since GitHub removed Node 20 from its runners. No PR code checked out in <code>pull_request_target</code> or <code>workflow_run</code>.</p>
 <p><strong>Publishing.</strong> npm packages (the CLI and shared configs) are versioned with Changesets and published with npm trusted publishing (OIDC, with provenance) from a separate job that only receives the built tarballs, as t3code and tRPC do. No npm token exists, and each package&#39;s npm settings disallow token publishing, so a leaked token could not publish either. Container images for the platform are built once and promoted by retagging the same digest with <code>crane tag</code>, which keeps the digest unchanged.</p>
 <p><strong>LTS safe.</strong> Runtimes and toolchains use LTS lines only: the latest Node LTS (<code>.node-version</code> and <code>engines</code>), never the Current line, and the LTS or stable channel of anything else that has one. Dependencies, pnpm (<code>packageManager</code> field) and TypeScript use their latest stable release, never a pre-release, beta or release candidate. GitHub Actions are pinned to the full commit SHA of their latest release, with the version in a comment.</p>
+<p><strong>One noted exception: Bend 2.</strong> It is under three months old, with 41 versions in seven weeks, no LTS line, and a checker its own README calls unproven. We use it for verification only, never at runtime, pinned to one exact version and archive hash (Lean, for the nightly <code>--verdict</code>, too), and updated by hand after reading the changelog. Quint is the fallback if proofs cost too much.</p>
 <p><strong>Renovate keeps it current.</strong> It follows Node&#39;s LTS line only, ignores unstable versions, and waits a <code>minimumReleaseAge</code> of 3 days before adopting a new version, and only counts that age from a published release timestamp. A release that is pulled within days for being malicious or broken is then much less likely to land. Updates are grouped. Patch and minor updates merge automatically when CI is green, except GitHub Actions, the toolchain (Node, pnpm, TypeScript), <code>@corado-mx/*</code> packages including the kit, and vendor skills; those, and every major, open a PR for review. Security fixes skip the waiting period but are never auto-merged.</p>
 <p><strong>CI fails on any warning.</strong></p>
 <div class="table"><table>
@@ -785,7 +922,7 @@ Say what you could not check. &quot;Tests pass&quot; is not enough; CI shows tha
 
 Part of &lt;!-- ticket id --&gt;</code></pre></figure>
 <p> Security-sensitive changes, including any hook, get an extra review from the security reviewer role.</p>
-<p>CODEOWNERS requires a human for <code>.github/</code>, the agent configuration paths (<code>.claude/</code>, <code>.agents/</code>, <code>.atelier/</code>, <code>atelier.lock.json</code>, <code>.mcp.json</code>) and the gate policy files. GitHub runs a pull request&#39;s own workflow files, so this review, not the workflow, is what stops a PR from weakening its own gate.</p>
+<p>CODEOWNERS requires a human for <code>.github/</code>, the agent configuration paths (<code>**/.claude/</code>, <code>.agents/</code>, <code>.atelier/</code>, <code>atelier.lock.json</code>, <code>.mcp.json</code>), every <code>test/formal/LAWS.bend</code> and the gate policy files. GitHub runs a pull request&#39;s own workflow files, so this review, not the workflow, is what stops a PR from weakening its own gate.</p>
 <p>Bot pull requests follow their own rule. Renovate and the Changesets release PR are exempt from the ticket-id rules for branches and titles and from the model-record rule. Renovate patch and minor updates merge on a green <code>check</code> with no review; majors, and any bot PR that touches workflows or hooks, wait for a human.</p>
 <h2 id="testing-the-kit">Testing the kit</h2>
 <div class="table"><table>
@@ -848,7 +985,7 @@ Part of &lt;!-- ticket id --&gt;</code></pre></figure>
 <h2 id="build-order">Build order</h2>
 <p>Each outcome is checkable. The design was approved on 2026-12-06, and each outcome now has one build ticket.</p>
 <ol>
-<li><strong>Loading is proven on both hosts.</strong> A spike shows, in a fresh clone, a new worktree, a monorepo subfolder session, a non-interactive run and a cloud session, that a plugin folder in <code>.claude/skills/</code> and <code>.agents/plugins/</code> loads skills, agents and hooks; that the Antigravity hook names and its <code>SessionStart</code> event fire; whether <code>.agents/plugins.json</code> can point at the Claude folder without leaking files between hosts; how long a guarded call takes; whether Antigravity asks for trust before running <code>.agents/hooks.json</code> and which folder its hooks run in; and what each host does when it first opens a repo that carries hook files.</li>
+<li><strong>Loading is proven on both hosts.</strong> Claude Code&#39;s headless runs, clones, worktrees and monorepo packages are done (see &quot;What the loading spike showed&quot;). Still open: Antigravity sessions, interactive Claude Code after the trust prompt, and cloud sessions on both hosts.</li>
 <li><strong>atelier has its own <code>AGENTS.md</code> and one-line <code>CLAUDE.md</code>,</strong> <code>NOTICE.md</code>, Renovate, and a CI with the static checks, gitleaks and every zero-warning check, green with zero warnings.</li>
 <li><strong>The shared configs and CI template are published,</strong> with a test per rule that proves the rule fails on a violation.</li>
 <li><strong>The CLI installs per project:</strong> <code>install</code>, <code>doctor</code> and <code>uninstall</code>, with <code>--json</code>, <code>--dry-run</code>, the lock file and fakes for every port, published to npm.</li>
@@ -877,7 +1014,7 @@ Part of &lt;!-- ticket id --&gt;</code></pre></figure>
 </tr>
 <tr>
 <td>B. Guards committed, skills installed (chosen)</td>
-<td><code>atelier.lock.json</code>, the hook registrations in <code>.claude/settings.json</code> and <code>.agents/hooks.json</code>, and the bundled guard <code>.atelier/guard.mjs</code></td>
+<td><code>atelier.lock.json</code>, the hook registrations in <code>.claude/settings.json</code> (at the root and in every package) and <code>.agents/hooks.json</code>, and the bundled guard <code>.atelier/guard.mjs</code></td>
 <td>Guards work in every worktree and clone, offline, with no npm call per tool use. CI checks that the committed guard and registrations match, byte for byte, the files in the published package version named in the lock, so they cannot drift or be edited by hand. CODEOWNERS sends any change to those paths to a human, and Renovate never auto-merges kit updates. Skills and agents stay git-excluded: in repos with a <code>package.json</code>, <code>@corado-mx/atelier</code> is a pinned devDependency and a <code>prepare</code> script runs <code>atelier install</code> after <code>pnpm install</code>; elsewhere the <code>SessionStart</code> card tells the agent to run the pinned <code>npx</code> install. <code>doctor</code> reports a lock with missing skill files as &quot;not installed&quot;, not as an error.</td>
 </tr>
 <tr>
@@ -955,6 +1092,11 @@ Part of &lt;!-- ticket id --&gt;</code></pre></figure>
 <td>Large open-source TypeScript projects</td>
 <td><a href="#large-typescript-projects">Large open-source TypeScript projects</a></td>
 <td>Big projects turn review comments into lint rules and cap the size of always-loaded agent text. Some deny lint warnings, but none fails CI on every kind of warning (install, audit, annotations), though pnpm and GitHub now make it possible.</td>
+</tr>
+<tr>
+<td>Property and formal testing</td>
+<td><a href="#property-and-formal-testing">Property and formal testing</a></td>
+<td>fast-check and Hypothesis support a fixed-seed pull-request lane and a longer nightly lane. Bend 2 works as a one-command CI gate but is under three months old and proves facts about Bend models only. No public skill covers Bend 2.</td>
 </tr>
 </tbody></table></div>
 <h3 id="research-the-starting-collections-compared">The starting collections compared</h3>
@@ -4390,6 +4532,391 @@ Do not use <code>docker buildx imagetools create</code>: it wraps a single-platf
 </ul>
 <p>Also cited, at the commits linked above: gstack <code>CONTRIBUTING.md</code>, yargs <code>docs/release-policy.md</code>, Playwright&#39;s TypeScript guide, and the Rocket.Chat and Mattermost end-to-end model folders.</p>
 <p>Vendor documentation: <a rel="noopener" href="https://pnpm.io/settings">pnpm settings</a>, <a rel="noopener" href="https://pnpm.io/settings/dependency-resolution">dependency resolution</a>, <a rel="noopener" href="https://pnpm.io/cli/audit">pnpm audit</a>, <a rel="noopener" href="https://github.com/pnpm/pnpm/tree/2e2b00bcd6c175f4d16cc0106726dc3e2d3343ec">pnpm v12.24.0, tagged commit</a>, <a rel="noopener" href="https://docs.github.com/en/rest/actions/workflow-jobs">workflow jobs API</a>, <a rel="noopener" href="https://docs.github.com/en/rest/checks/runs">checks API</a>.</p>
+</div>
+</details>
+<details class="area" id="property-and-formal-testing">
+<summary><span>Property and formal testing</span></summary>
+<div class="area-body">
+<p>We read the Bend 2 source and its release archive, the fast-check, Hypothesis and Quint repositories, and the public agent skills for property-based testing and formal methods, all on 2026-12-06. Bend 2 is real, Apache-2.0, and works as a CI gate with one command. It is under three months old, and it proves facts about Bend code only, never TypeScript. fast-check and Hypothesis both support a deterministic pull-request run and a longer nightly run. No public skill covers Bend 2 the way we need it.</p>
+<h3 id="property-and-formal-testing-sources">Sources</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Source</th>
+<th>Version, commit</th>
+<th>License</th>
+<th>What we read</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><a rel="noopener" href="https://github.com/bendlang/bend/tree/624dd9f4607cd29b0871a9b96d413bfb11e92f52">bendlang/bend</a></td>
+<td>2.0.40 (tag); main at <a rel="noopener" href="https://github.com/bendlang/bend/tree/7ac3ae514b9b3f7caf9ba579e3a3fab012072554"><code>7ac3ae5</code></a></td>
+<td>Apache-2.0</td>
+<td>README, guide, changelog, <code>main.ts</code>, demos, <code>tools/</code>, the install script, the Linux archive listing</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/bendlang/checker-eval/tree/854bdd852670a79f0fe40d665b0ca35e892125cc">bendlang/checker-eval</a></td>
+<td><code>854bdd8</code></td>
+<td>none</td>
+<td>README only</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/dubzzz/fast-check/tree/60d68efc639aba994f489bd0dedeceba2be4cf51">dubzzz/fast-check</a></td>
+<td>4.11.0 (tag); main at <a rel="noopener" href="https://github.com/dubzzz/fast-check/tree/177c3cdd563576653aab8bef8ef0e06c9b8afe74"><code>177c3cd</code></a></td>
+<td>MIT</td>
+<td>Docs, <code>Parameters.ts</code>, the Vitest package README, the bundled skill</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/HypothesisWorks/hypothesis/tree/4667e406e2370db04d307f569294e02ed985a59b">HypothesisWorks/hypothesis</a></td>
+<td>6.170.29</td>
+<td>MPL-2.0</td>
+<td><code>_settings.py</code>, stateful docs, pytest plugin, the <code>/hypothesis</code> command</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/quint-co/quint/tree/18a709556058137f54f94033e0580757aa9138a8">quint-co/quint</a></td>
+<td>0.35.0</td>
+<td>Apache-2.0</td>
+<td>README, plugin manifest, three skills (frontmatter and outline)</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/trailofbits/skills/tree/149d7b21f4067765b82e67029730b42d228ef4b4">trailofbits/skills</a></td>
+<td><code>149d7b2</code></td>
+<td>CC BY-SA 4.0</td>
+<td><code>property-based-testing</code> in full; <code>writing-lean-proofs</code> outline</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/cursor/plugins/tree/ab87fbc2134ca71833bfb23e44ac4cb398960053">cursor/plugins</a> (pstack)</td>
+<td><code>ab87fbc</code></td>
+<td>MIT</td>
+<td>Both formal-verification skills in full</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/nyxandro/property-testing-skill/tree/3f60a2cb75723bfbb34980b5b76899fe35f7d778">nyxandro/property-testing-skill</a></td>
+<td><code>3f60a2c</code></td>
+<td>MIT</td>
+<td>First 60 lines and the tooling lines</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/Eris-Margeta/holy-trinity-testing/tree/ffa1eb8c64445d3110d5fc1df7191b72533bbf8a">Eris-Margeta/holy-trinity-testing</a></td>
+<td><code>ffa1eb8</code></td>
+<td>MIT</td>
+<td>Skill template and <code>docs/ci.md</code>, Bend lines only</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/vitest-dev/vitest/tree/fa8530230d0b7845c71b148954c171e1fd03cc85">vitest-dev/vitest</a></td>
+<td><code>fa85302</code></td>
+<td>MIT</td>
+<td>CLI and reporter docs</td>
+</tr>
+</tbody></table></div>
+<p>Found by search and not read: <a rel="noopener" href="https://github.com/hao-ai-lab/vstack/tree/c1398e2668e30472699f1cce08dd367135b7bde7">hao-ai-lab/vstack</a> (TLA+, MIT), <a rel="noopener" href="https://github.com/younes-io/agent-skills/tree/928ac54d1dc16b3f55965fae640905f7f06a93a8">younes-io/agent-skills</a> (TLA+, MIT), <a rel="noopener" href="https://github.com/cameronfreer/lean4-skills/tree/3f913c66251b8712bb58e6ce83a453fa96e3f94f">cameronfreer/lean4-skills</a> (Lean, MIT), <a rel="noopener" href="https://github.com/AswinSreenivas/formal-verify-skill/tree/f164563629326334ef71f631233182f1a20a45e0">AswinSreenivas/formal-verify-skill</a> (Dafny, MIT).</p>
+<h3 id="property-and-formal-testing-1-bend-2-facts">1. Bend 2 facts</h3>
+<p><strong>Repository and license.</strong> <code>bendlang/bend</code> is the real repository: Apache-2.0, about 26,000 stars. It dates from 2023 and held Bend 1. The README says &quot;Bend 1 programs and HVM do not carry over&quot;.</p>
+<p><strong>Versions.</strong> 2.0.0 shipped on 2026-09-17 and 2.0.40 on 2026-11-05: 41 versions in seven weeks. Nothing has shipped since, and main is 69 commits ahead of the tag. There is no LTS line. The <a rel="noopener" href="https://github.com/bendlang/bend/blob/624dd9f4607cd29b0871a9b96d413bfb11e92f52/README.md">README</a> says the compiler &quot;is 99% AI-written and not yet fully audited&quot; and &quot;The checker has no proof and may have bugs&quot;. This is why the exact pin is needed.</p>
+<p><strong>How the two files work</strong> (<a rel="noopener" href="https://github.com/bendlang/bend/blob/624dd9f4607cd29b0871a9b96d413bfb11e92f52/guide/GUIDE.md">guide</a>, &quot;Laws and Proofs&quot;):</p>
+<ul>
+<li><code>LAWS.bend</code> imports the code and states each rule as <code>law name:</code>, then <code>for x: T</code> lines, then a claim. People own this file.</li>
+<li><code>PROOF.bend</code> imports <code>LAWS.bend</code>, for example <code>as Laws</code>, and proves each law with a def of the same name: <code>def Laws.name(...)</code>. The agent writes it.</li>
+<li>A law with no def is an open claim, and the check fails.</li>
+<li>There are no tactics and no proof search; a proof is a program. Proofs get long: the demo&#39;s two laws need a 485-line <a rel="noopener" href="https://github.com/bendlang/bend/blob/624dd9f4607cd29b0871a9b96d413bfb11e92f52/demos/app_win_is_bug_2d/PROOF.bend"><code>PROOF.bend</code></a>.</li>
+<li>The check fails if anything <code>PROOF.bend</code> imports uses <code>@unsafe</code> or foreign code, even when no law touches it. Keep the model pure and in its own files.</li>
+<li>The files can live in <code>test/formal/</code>. The command takes a path, and Bend&#39;s own tests import with <code>../</code>.</li>
+</ul>
+<p><strong>The command.</strong> <code>bend test/formal/PROOF.bend --check-only</code>. From <a rel="noopener" href="https://github.com/bendlang/bend/blob/624dd9f4607cd29b0871a9b96d413bfb11e92f52/bend2/main.ts#L929-L952"><code>cli_verdict</code></a>:</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Result</th>
+<th>Exit code</th>
+<th>Output</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Every law proven</td>
+<td>0</td>
+<td><code>ALL PROOFS CHECK</code> on stdout</td>
+</tr>
+<tr>
+<td>Open law, false proof, type error, unsafe dependency, bad option</td>
+<td>1</td>
+<td><code>SOME PROOFS FAIL</code> and the reason on stderr</td>
+</tr>
+</tbody></table></div>
+<p>There are no other codes. The README&#39;s <code>bend PROOF.bend</code> gives the same verdict but runs <code>main</code> if one exists; <code>--check-only</code> runs nothing. <code>--verdict</code> checks again with a small kernel proven in Lean. It needs Lean 4.34.0, so it fits the nightly run.</p>
+<p><strong>A pinned install.</strong> The documented installer (<code>curl … | sh</code>) always installs the version written into the served script, so it cannot pin. Download the release archive and check a hash we commit:</p>
+<figure class="code"><figcaption><span>Shell</span><button type="button" class="copy" aria-label="Copy Shell code">Copy</button></figcaption><pre><code class="hljs">curl --proto <span class="hljs-string">&#x27;=https&#x27;</span> --tlsv1.2 -fsSL -o bend.tgz \
+  https://github.com/bendlang/bend/releases/download/v2.0.40/bend-2.0.40-linux-x64.tar.gz
+<span class="hljs-built_in">echo</span> <span class="hljs-string">&quot;c9ff8d67bd903fb6ad9a26b43d8a62c01021de82a44d55ce4a3dcd4732113d6b  bend.tgz&quot;</span> | <span class="hljs-built_in">sha256sum</span> -c -
+tar -xzf bend.tgz -C <span class="hljs-string">&quot;<span class="hljs-variable">$RUNNER_TEMP</span>&quot;</span>
+BEND_NO_TELEMETRY=1 <span class="hljs-string">&quot;<span class="hljs-variable">$RUNNER_TEMP</span>/bend/bin/bend&quot;</span> <span class="hljs-built_in">test</span>/formal/PROOF.bend --check-only</code></pre></figure>
+<p>We downloaded the archive, and its hash matches both the install script and GitHub&#39;s asset digest. It holds <code>bin/bend</code> (one 95 MB executable), <code>bend2/</code> and <code>guide/</code>. GitHub does not mark the release immutable, so the committed hash is the pin. Without <code>BEND_NO_TELEMETRY=1</code> the command asks bend-lang.com for the latest version once a day and prints a notice on stderr, which our fail-on-warning rule would catch. No setup action exists for Bend 2. Renovate can watch the releases with a custom manager.</p>
+<p><strong>JavaScript.</strong> Yes. <code>-o file.js</code> emits JavaScript, and <code>-o file.mjs</code> emits an ES module of the pure defs for JavaScript to import. We use neither at runtime.</p>
+<p><strong>Limits.</strong></p>
+<ul>
+<li>Bend cannot read TypeScript. A law is proven about a Bend model that someone rewrote from the TypeScript, and the model can drift from the code.</li>
+<li>Numbers are <code>Nat</code>, <code>U32</code> and <code>F32</code> only, and nothing about floats can be proven. There is no JSON or regex.</li>
+<li>Recursion must terminate and cannot be mutual.</li>
+<li>Linux and macOS only; errors are terse.</li>
+<li>The checker is unproven. <code>--verdict</code> uses a proven kernel, but &quot;the parser and translation into the kernel are not proven&quot;.</li>
+<li>Agents need the checker: Bend&#39;s own <a rel="noopener" href="https://github.com/bendlang/checker-eval/blob/854bdd852670a79f0fe40d665b0ca35e892125cc/README.md">eval</a> reports 20 of 20 proof tasks solved when the agent could run <code>bend</code>, and 0 of 20 when it could not.</li>
+</ul>
+<h3 id="property-and-formal-testing-2-public-skills">2. Public skills</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Skill</th>
+<th>License</th>
+<th>How it is built</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><a rel="noopener" href="https://github.com/trailofbits/skills/tree/149d7b21f4067765b82e67029730b42d228ef4b4/plugins/property-based-testing"><code>property-based-testing</code></a> (Trail of Bits)</td>
+<td>CC BY-SA 4.0</td>
+<td>A 68-line <code>SKILL.md</code> with a property catalog and &quot;the two ways a property test asserts nothing&quot;; five references loaded by task; eval cases that must not trigger</td>
+<td>Learn only. Share-alike text cannot go into an MIT repository</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/dubzzz/fast-check/blob/60d68efc639aba994f489bd0dedeceba2be4cf51/skills/javascript-testing-expert/SKILL.md"><code>javascript-testing-expert</code></a> (fast-check&#39;s author)</td>
+<td>MIT</td>
+<td>One 406-line file of do and don&#39;t rules for Vitest and fast-check</td>
+<td>Install from the vendor, optional. It prefers <code>.spec.ts</code> beside the source when a project has no layout; ours wins</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/HypothesisWorks/hypothesis/blob/4667e406e2370db04d307f569294e02ed985a59b/.claude/commands/hypothesis.md"><code>/hypothesis</code></a> (Hypothesis team)</td>
+<td>MPL-2.0</td>
+<td>A 96-line command: find properties, read how the code is called, write tests, run and reflect</td>
+<td>Take the four steps, write our own text</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/nyxandro/property-testing-skill/blob/3f60a2cb75723bfbb34980b5b76899fe35f7d778/property-testing/SKILL.md"><code>property-testing</code></a> (nyxandro)</td>
+<td>MIT</td>
+<td>One 21 KB file plus three references; both our libraries; a table from function shape to property</td>
+<td>Adapt with credit. It is over our 20,000-byte limit, and has 4 stars</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/cursor/plugins/blob/ab87fbc2134ca71833bfb23e44ac4cb398960053/pstack/skills/create-formal-verification-skill/SKILL.md"><code>create-formal-verification-skill</code></a>, <a rel="noopener" href="https://github.com/cursor/plugins/blob/ab87fbc2134ca71833bfb23e44ac4cb398960053/pstack/skills/maintain-formal-verification-skill/SKILL.md"><code>maintain-…</code></a> (pstack)</td>
+<td>MIT</td>
+<td>Tool-neutral rules: true to the code, able to fail, findings stay findings, honest scope, a recorded sync commit</td>
+<td>Adapt with credit</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/quint-co/quint/tree/18a709556058137f54f94033e0580757aa9138a8/skills">Three Quint skills</a></td>
+<td>Apache-2.0</td>
+<td>A Claude Code plugin in the tool&#39;s own repository</td>
+<td>Not needed with Bend</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/Eris-Margeta/holy-trinity-testing/blob/ffa1eb8c64445d3110d5fc1df7191b72533bbf8a/docs/ci.md">holy-trinity-testing</a></td>
+<td>MIT</td>
+<td>TLA+, Lean and Bend 2. Each model has a <code>_Broken</code> twin with an expected result, so a check that stops failing is caught</td>
+<td>Adapt the broken-twin idea</td>
+</tr>
+<tr>
+<td><strong>Bend.</strong> Bend ships no skill. It ships <code>bend guide</code>, which prints the guide for the installed version, and four lines to paste into <code>AGENTS.md</code>. The large collections we cloned (Anthropic&#39;s two, superpowers, awesome-copilot, citypaul, gstack) contain nothing for Bend, Quint, TLA+ or Dafny.</td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+</tbody></table></div>
+<p><strong>TLA+, Lean, Dafny.</strong> Community skills exist for TLA+ and Lean; the largest we found is <code>lean4-skills</code> at 515 stars. For Dafny we found only repositories with two stars or fewer.</p>
+<h3 id="property-and-formal-testing-3-fast-check-and-hypothesis">3. fast-check and Hypothesis</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th></th>
+<th>fast-check</th>
+<th>Hypothesis</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Latest stable</td>
+<td>4.11.0 (2026-11-21). <code>@fast-check/vitest</code> 0.6.1 (2026-12-01), for Vitest 4.1 or 5</td>
+<td>6.170.29 (2026-12-05)</td>
+</tr>
+<tr>
+<td>Passes our 3-day rule today</td>
+<td>both</td>
+<td>6.170.27 (2026-11-30). Hypothesis releases almost daily</td>
+</tr>
+<tr>
+<td>License</td>
+<td>MIT</td>
+<td>MPL-2.0. Fine as a test dependency; we copy no code</td>
+</tr>
+<tr>
+<td>Pre-release to avoid</td>
+<td>5.0.0-beta on the <code>next</code> tag</td>
+<td>none</td>
+</tr>
+<tr>
+<td>Default runs</td>
+<td>100 (<code>numRuns</code>)</td>
+<td>100 (<code>max_examples</code>)</td>
+</tr>
+</tbody></table></div>
+<p><strong>fast-check settings</strong> (<a rel="noopener" href="https://github.com/dubzzz/fast-check/blob/60d68efc639aba994f489bd0dedeceba2be4cf51/website/docs/configuration/global-settings.md">global settings</a>, <a rel="noopener" href="https://github.com/dubzzz/fast-check/blob/60d68efc639aba994f489bd0dedeceba2be4cf51/packages/fast-check/src/check/runner/configuration/Parameters.ts"><code>Parameters.ts</code></a>). Call <code>fc.configureGlobal</code> in a Vitest setup file under <code>test/src</code>:</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Lane</th>
+<th>Settings</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Pull request</td>
+<td><code>{ seed: &lt;constant&gt;, numRuns: 100 }</code></td>
+</tr>
+<tr>
+<td>Nightly</td>
+<td><code>{ seed: &lt;new each run, printed in the log&gt;, numRuns: 10000, interruptAfterTimeLimit: &lt;ms&gt; }</code></td>
+</tr>
+</tbody></table></div>
+<ul>
+<li><code>configureGlobal</code> replaces all earlier global settings.</li>
+<li>A fixed seed means the pull-request lane checks the same 100 cases every time, so the nightly seed must change.</li>
+<li>A failure prints <code>seed</code> and <code>path</code>. Pass them to the one test to replay it, then remove them.</li>
+<li>Version 5 moves the time limits to plugins and folds <code>fc.asyncProperty</code> into <code>fc.property</code>.</li>
+</ul>
+<p><strong>Hypothesis settings</strong> (<a rel="noopener" href="https://github.com/HypothesisWorks/hypothesis/blob/4667e406e2370db04d307f569294e02ed985a59b/hypothesis/src/hypothesis/_settings.py#L603-L655"><code>_settings.py</code></a>). A built-in <code>ci</code> profile loads by itself when the <code>CI</code> variable is set: <code>derandomize=True</code>, <code>deadline=None</code>, <code>database=None</code>, <code>print_blob=True</code>. <code>derandomize</code> takes the seed from a hash of the test function, so each test repeats the same examples until its code changes. For nightly, register a profile in <code>conftest.py</code>, such as <code>settings(max_examples=5000, derandomize=False, deadline=None, print_blob=True)</code>, and run <code>pytest --hypothesis-profile=nightly</code>. Replay with <code>--hypothesis-seed=&lt;n&gt;</code> or the printed <code>@reproduce_failure</code> line.</p>
+<p><strong>Stateful testing.</strong></p>
+<div class="table"><table>
+<thead>
+<tr>
+<th></th>
+<th>fast-check</th>
+<th>Hypothesis</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Parts</td>
+<td>A command has <code>check(model)</code>, <code>run(model, real)</code> and <code>toString()</code></td>
+<td>A <code>RuleBasedStateMachine</code> class with <code>@rule</code>, <code>@precondition</code>, <code>@invariant</code>, <code>@initialize</code>, and <code>Bundle</code> for values that flow between rules</td>
+</tr>
+<tr>
+<td>Run</td>
+<td><code>fc.commands([...])</code>, then <code>fc.modelRun</code> or <code>fc.asyncModelRun</code></td>
+<td><code>TestX = Machine.TestCase</code></td>
+</tr>
+<tr>
+<td>Length</td>
+<td><code>maxCommands</code></td>
+<td><code>stateful_step_count</code>, default 50</td>
+</tr>
+<tr>
+<td>Replay</td>
+<td><code>seed</code>, <code>path</code>, and <code>replayPath</code> passed to <code>fc.commands</code></td>
+<td>the same seed or blob</td>
+</tr>
+</tbody></table></div>
+<p>fast-check also has <code>fc.scheduler()</code>, which reorders promise resolution to find races.</p>
+<p><strong>Property patterns</strong>, weakest to strongest:</p>
+<ol>
+<li><strong>Invariant.</strong> A fact that holds after any operation: no sequence of lifecycle commands leaves a process running after <code>stop</code>.</li>
+<li><strong>Idempotence.</strong> Applying twice equals applying once.</li>
+<li><strong>Round-trip.</strong> <code>parse(print(x))</code> equals <code>x</code>.</li>
+<li><strong>Model comparison.</strong> The real code agrees with a simple reference after every step. This is the natural pair for a Bend law, because the reference can follow the Bend model line by line.</li>
+</ol>
+<p>A property is worthless when it restates the implementation or when its filters reject nearly every input. Put constraints in the generator, and do not cap sizes unless the code requires it. Classify a failure before fixing anything: wrong property, undecided behavior, or a real bug.</p>
+<h3 id="property-and-formal-testing-4-check-that-every-law-has-its-property">4. Check that every law has its property</h3>
+<p>One Node script with no dependencies, <code>scripts/check-laws.mjs</code>, run in CI after the unit and integration lanes:</p>
+<ol>
+<li><strong>Read the laws.</strong> Match <code>^law\s+([A-Za-z_][\w.]*)\s*:</code> on each line of <code>test/formal/LAWS.bend</code>. Laws start at column 0, so one regular expression is enough.</li>
+<li><strong>Read the properties.</strong> A law&#39;s property is a Vitest test whose title is exactly <code>law:&lt;name&gt;</code>, for example <code>test.prop([moves])(&#39;law:stop_leaves_nothing_running&#39;, …)</code>. Take titles and statuses from the JSON report of the run that just finished (<code>vitest run --reporter=json --outputFile=…</code>), not from the source.</li>
+<li><strong>Compare.</strong> Fail when a law has no property, a <code>law:</code> test names no law, a name appears twice, a matching test did not pass (skipped counts as missing), or zero laws were found.</li>
+<li><strong>Prove the check.</strong> Its own tests feed it a missing property, an orphan and a skipped test, and expect each to fail.</li>
+</ol>
+<p>The report also proves the property ran and passed. Since Vitest 5, <code>vitest list</code> parses files statically (<a rel="noopener" href="https://github.com/vitest-dev/vitest/blob/fa8530230d0b7845c71b148954c171e1fd03cc85/docs/guide/cli.md">CLI docs</a>) and may not see the curried <code>test.prop(...)(&#39;title&#39;)</code> form.</p>
+<p>A matching name does not prove that the property tests the same rule; reviewers must compare the two statements. A stronger link exists at test time only: compile the Bend model with <code>-o model.mjs</code> and use it as the reference in a model comparison. That needs <code>bend</code> in the test lane and is the owner&#39;s call.</p>
+<h3 id="property-and-formal-testing-5-quint-as-the-alternative">5. Quint as the alternative</h3>
+<p><a rel="noopener" href="https://github.com/quint-co/quint/tree/18a709556058137f54f94033e0580757aa9138a8">Quint</a> (Apache-2.0, 0.35.0, an npm package) is a specification language for state machines with a simulator and a model checker. For a rule like &quot;nothing reaches stable without passing every gate&quot; it explores the states and returns a counterexample trace, with no proof to write, and its repository ships three skills. But a pass covers only the explored bounds, and replaying its traces against TypeScript is manual, since its test framework targets Rust. Bend proves a law for every input, but each proof must be written, in a language under three months old. The owner chose Bend; Quint is the fallback if proofs cost too much.</p>
+<h3 id="property-and-formal-testing-reuse-adapt-write">Reuse, adapt, write</h3>
+<h4 id="property-and-formal-testing-property-testing"><code>property-testing</code></h4>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Label</th>
+<th>What</th>
+<th>From</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Install</td>
+<td><code>javascript-testing-expert</code>, optional, hash-locked like other vendor skills</td>
+<td>fast-check, MIT</td>
+</tr>
+<tr>
+<td>Adapt</td>
+<td>The table from function shape to property, the tooling notes, the triage reference</td>
+<td>nyxandro, MIT, with credit in <code>NOTICE.md</code></td>
+</tr>
+<tr>
+<td>Adapt</td>
+<td>The four steps: find properties, read call sites, write, run and reflect</td>
+<td>Hypothesis command, MPL-2.0; ideas only, our own text</td>
+</tr>
+<tr>
+<td>Learn only</td>
+<td>The catalog, the review severities, evals that must not trigger</td>
+<td>Trail of Bits, CC BY-SA 4.0; do not copy text</td>
+</tr>
+<tr>
+<td>Write</td>
+<td>Where properties live, the setup file with the pull-request and nightly settings, the <code>law:&lt;name&gt;</code> title rule, the stateful recipes for both libraries, the replay steps</td>
+<td></td>
+</tr>
+<tr>
+<td>Write</td>
+<td><code>scripts/check-laws.mjs</code> and its tests</td>
+<td></td>
+</tr>
+</tbody></table></div>
+<p>Its eval: trigger cases with near misses (fuzzing, mutation testing), and a behavior case where only a property finds a planted bug.</p>
+<h4 id="property-and-formal-testing-bend-verification"><code>bend-verification</code></h4>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Label</th>
+<th>What</th>
+<th>From</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Reuse</td>
+<td><code>bend guide</code> as the language reference; the skill tells the agent to run it and never restates syntax</td>
+<td>Bend, Apache-2.0</td>
+</tr>
+<tr>
+<td>Adapt</td>
+<td>True to the code, able to fail, findings stay findings, honest scope, a sync commit per law</td>
+<td>pstack, MIT, with credit</td>
+</tr>
+<tr>
+<td>Adapt</td>
+<td>A deliberately broken model per law that must fail the check</td>
+<td>holy-trinity-testing, MIT, with credit</td>
+</tr>
+<tr>
+<td>Write</td>
+<td>The <code>test/formal/</code> layout, the rule that people own <code>LAWS.bend</code>, the pinned install with its hash, <code>BEND_NO_TELEMETRY=1</code>, <code>--check-only</code> on every PR and <code>--verdict</code> nightly</td>
+<td></td>
+</tr>
+<tr>
+<td>Write</td>
+<td>Which rules deserve a law, how to keep the model pure, the pairing with a <code>law:&lt;name&gt;</code> property, and the LTS exception text</td>
+<td></td>
+</tr>
+</tbody></table></div>
+<p>The skill states the limit in its first lines: a Bend proof covers the model, and only the paired property ties the model to the TypeScript.</p>
+<h3 id="property-and-formal-testing-not-confirmed">Not confirmed</h3>
+<ul>
+<li><strong>We never ran <code>bend</code>.</strong> Exit codes and output come from reading <code>main.ts</code> at the 2.0.40 tag. That the archive runs in place from <code>$RUNNER_TEMP</code> is inferred from the install script&#39;s layout.</li>
+<li><strong>The prebuilt binary on CI runners.</strong> holy-trinity-testing reports that it &quot;required CPU features the build machine lacked&quot; and built from source with Bun. We did not test GitHub&#39;s runners.</li>
+<li><strong><code>--verdict</code> in CI.</strong> We did not install Lean or time the kernel build.</li>
+<li><strong><code>@fast-check/vitest</code> titles in the JSON report.</strong> We expect <code>test.prop</code> to report a normal test with the given title, and did not run it.</li>
+<li><strong>Renovate for Bend.</strong> The custom manager is untested.</li>
+<li><strong>Four skills found by search</strong>, named under the sources table, were not read.</li>
+</ul>
 </div>
 </details>
 </div>
