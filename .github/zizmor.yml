@@ -1,0 +1,5 @@
+rules:
+  self-repository:
+    # This audit asks for the `$/...` syntax for local actions, but actionlint 1.7.12
+    # (the latest release) rejects it. Turn the audit back on when actionlint supports it.
+    disable: true
