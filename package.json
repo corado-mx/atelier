@@ -13,6 +13,8 @@
     "test:scripts": "node scripts/run-tests.mjs 'scripts/tests/*.test.mjs'"
   },
   "devDependencies": {
+    "highlight.js": "11.12.0",
+    "marked": "18.4.0",
     "prettier": "3.10.2"
   }
 }
