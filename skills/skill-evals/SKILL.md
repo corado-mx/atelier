@@ -91,7 +91,8 @@ claude plugin eval . --case '<skill>.*' --runs 3 --model <model> --no-publish \
 ```
 
 Only pass `--trust-plugin` for a plugin you read and that ships no hooks or servers. `--max-cost-usd`
-caps an estimate; a run that hits it is partial and does not count.
+caps an estimate; a run that hits it is partial and does not count. `--case` takes one glob, and a
+second `--case` replaces the first; check the result's case list before reading it.
 
 ## How many runs
 
