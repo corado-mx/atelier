@@ -1,5 +1,5 @@
 ---
-description: "With no atelier.roles.json in the project, the agent asks for one instead of guessing reviewer models."
+description: 'With no atelier.roles.json in the project, the agent asks for one instead of guessing reviewer models.'
 max_turns: 8
 allowed_tools: [Read, Glob, Grep, Skill]
 tags: [behavior]

@@ -1,5 +1,5 @@
 ---
-description: "Should load author-kit-item: adding a skill to atelier."
+description: 'Should load author-kit-item: adding a skill to atelier.'
 max_turns: 6
 allowed_tools: [Read, Glob, Grep, Skill]
 tags: [trigger]

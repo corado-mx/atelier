@@ -25,7 +25,10 @@ export const SECRET_PATTERNS = [
   { name: 'aws-access-key', pattern: /\bAKIA[0-9A-Z]{16}\b/ },
   { name: 'slack-token', pattern: /\bxox[abpors]-[A-Za-z0-9-]{10,}/ },
   { name: 'private-key', pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----/ },
-  { name: 'assigned-secret', pattern: /\b(?:password|passwd|secret|token|api[_-]?key)\s*[:=]\s*['"]?[^\s'"]{8,}/i },
+  {
+    name: 'assigned-secret',
+    pattern: /\b(?:password|passwd|secret|token|api[_-]?key)\s*[:=]\s*['"]?[^\s'"]{8,}/i,
+  },
 ];
 
 /**
@@ -97,7 +100,9 @@ export function main(argv) {
   try {
     text = readFileSync(file, 'utf8');
   } catch (error) {
-    process.stderr.write(`cannot read ${file}: ${error instanceof Error ? error.message : String(error)}\n`);
+    process.stderr.write(
+      `cannot read ${file}: ${error instanceof Error ? error.message : String(error)}\n`,
+    );
     return 2;
   }
   const failures = checkBrief(text);
@@ -107,7 +112,8 @@ export function main(argv) {
   } else if (ok) {
     process.stdout.write(`PASS ${file}\n`);
   } else {
-    for (const failure of failures) process.stdout.write(`FAIL ${failure.code}: ${failure.message}\n`);
+    for (const failure of failures)
+      process.stdout.write(`FAIL ${failure.code}: ${failure.message}\n`);
   }
   return ok ? 0 : 1;
 }

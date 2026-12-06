@@ -1,5 +1,5 @@
 ---
-description: "Should load using-atelier: a question about what the kit provides and how to check it."
+description: 'Should load using-atelier: a question about what the kit provides and how to check it.'
 max_turns: 6
 allowed_tools: [Read, Glob, Grep, Skill]
 tags: [trigger]

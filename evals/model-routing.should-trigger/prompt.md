@@ -1,5 +1,5 @@
 ---
-description: "Should load model-routing: choosing a reviewer model for a change."
+description: 'Should load model-routing: choosing a reviewer model for a change.'
 max_turns: 6
 allowed_tools: [Read, Glob, Grep, Skill]
 tags: [trigger]

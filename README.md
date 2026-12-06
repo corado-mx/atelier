@@ -5,12 +5,12 @@ Google Antigravity, installed per project at a pinned version. The repository ro
 
 ## Skills
 
-| Skill | What it does |
-|---|---|
-| `using-atelier` | Routes a task to the right atelier skill, and explains install, `doctor` and `sync` |
-| `model-routing` | Decides which model writes, reviews and security-reviews each change, from the project's `atelier.roles.json`; reports a missing model instead of substituting one |
-| `handoff` | Writes a self-contained brief to a file so another agent can continue the work on either host |
-| `author-kit-item` | Adds a skill, subagent or hook rule to atelier: eval first, then the checks |
+| Skill             | What it does                                                                                                                                                       |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `using-atelier`   | Routes a task to the right atelier skill, and explains install, `doctor` and `sync`                                                                                |
+| `model-routing`   | Decides which model writes, reviews and security-reviews each change, from the project's `atelier.roles.json`; reports a missing model instead of substituting one |
+| `handoff`         | Writes a self-contained brief to a file so another agent can continue the work on either host                                                                      |
+| `author-kit-item` | Adds a skill, subagent or hook rule to atelier: eval first, then the checks                                                                                        |
 
 ## Layout
 
@@ -27,13 +27,13 @@ NOTICE.md                    credit for every copied or adapted file
 
 ## Checks
 
-| Check | Command |
-|---|---|
-| Skill rules | `node skills/author-kit-item/scripts/check-skills.mjs` |
-| Plugin manifest | `claude plugin validate .` |
-| Script tests | `node --test 'scripts/tests/*.test.mjs'` |
-| Evals, kept local | `claude plugin eval . --no-publish --json evals-result.json` |
-| Gain over no skill | `node scripts/eval-gain.mjs evals-result.json` |
+| Check              | Command                                                      |
+| ------------------ | ------------------------------------------------------------ |
+| Skill rules        | `node skills/author-kit-item/scripts/check-skills.mjs`       |
+| Plugin manifest    | `claude plugin validate .`                                   |
+| Script tests       | `node --test 'scripts/tests/*.test.mjs'`                     |
+| Evals, kept local  | `claude plugin eval . --no-publish --json evals-result.json` |
+| Gain over no skill | `node scripts/eval-gain.mjs evals-result.json`               |
 
 Evals call a model. In CI they run only after a maintainer adds the `run-evals` label to a pull
 request, never for forks.

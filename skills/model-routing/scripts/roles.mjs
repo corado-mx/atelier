@@ -122,7 +122,7 @@ export function resolveRole({ role, file, available }) {
     return {
       ...found,
       code: 'reviewer-same-as-writer',
-      message: `writer and reviewer both use ${entry.model}; the model that writes never reviews.`,
+      message: `writer and reviewer both use ${roles.writer.model}; the model that writes never reviews.`,
     };
   }
   if (available !== null && !available.includes(entry.model)) {
@@ -179,7 +179,9 @@ export function main(argv) {
     return 2;
   }
   if (options.role === null) {
-    process.stderr.write('usage: roles.mjs <role> [--file <path>] [--available <id,id>] [--json]\n');
+    process.stderr.write(
+      'usage: roles.mjs <role> [--file <path>] [--available <id,id>] [--json]\n',
+    );
     return 2;
   }
   const file = options.file ?? findRolesFile(process.cwd());

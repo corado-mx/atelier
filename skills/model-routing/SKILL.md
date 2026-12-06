@@ -12,10 +12,10 @@ project can change models without editing this skill.
 
 Read `atelier.roles.json` at the repository root. Each role names one model and the host that runs it:
 
-| Role | Does |
-|---|---|
-| `writer` | Writes the change, its design note and its interfaces |
-| `reviewer` | Reviews every change the writer made, adversarially |
+| Role                | Does                                                                     |
+| ------------------- | ------------------------------------------------------------------------ |
+| `writer`            | Writes the change, its design note and its interfaces                    |
+| `reviewer`          | Reviews every change the writer made, adversarially                      |
 | `security-reviewer` | Extra review for the changes listed under "Always get a security review" |
 
 [references/atelier.roles.example.json](references/atelier.roles.example.json) shows the format. If the
@@ -48,13 +48,13 @@ the reviewer equals the writer, or the model is not in `--available`.
 
 ## Which role does what
 
-| Work | Writes it | Reviews it |
-|---|---|---|
-| Architecture, design notes, interfaces between components, release and infrastructure scripts | `writer` | `reviewer`, plus `security-reviewer` where listed below |
-| Small, well-defined pieces: one adapter, one use case, one screen | `writer` or `reviewer`, whichever the owner assigns | the other one |
-| UI test code (page and component models, specs) | whichever model did not write the feature | the automated checks in CI |
-| Research and fact-checking before a design is final | one subagent per independent question | `writer` combines the results |
-| Broad searches across a codebase | a search subagent | nobody (it only reports what it found) |
+| Work                                                                                          | Writes it                                           | Reviews it                                              |
+| --------------------------------------------------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------- |
+| Architecture, design notes, interfaces between components, release and infrastructure scripts | `writer`                                            | `reviewer`, plus `security-reviewer` where listed below |
+| Small, well-defined pieces: one adapter, one use case, one screen                             | `writer` or `reviewer`, whichever the owner assigns | the other one                                           |
+| UI test code (page and component models, specs)                                               | whichever model did not write the feature           | the automated checks in CI                              |
+| Research and fact-checking before a design is final                                           | one subagent per independent question               | `writer` combines the results                           |
+| Broad searches across a codebase                                                              | a search subagent                                   | nobody (it only reports what it found)                  |
 
 ## Always get a security review
 

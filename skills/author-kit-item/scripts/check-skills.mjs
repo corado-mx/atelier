@@ -22,6 +22,23 @@ export const PATH_PATTERNS = [
   { name: 'Windows drive', pattern: /(^|[^\w])[A-Za-z]:\\/m },
 ];
 
+/** Claude Code tool names, flagged when written as code or as "the <name> tool". */
+const CLAUDE_TOOLS =
+  'Read|Write|Edit|MultiEdit|Bash|PowerShell|Grep|Glob|WebFetch|WebSearch|Agent|Task|TodoWrite|NotebookEdit';
+
+/** Tool names that tie skill text to one host; skills name actions instead. */
+export const HOST_TOOL_PATTERNS = [
+  {
+    name: 'Claude Code',
+    pattern: new RegExp(`\`(?:${CLAUDE_TOOLS})\`|\\b(?:${CLAUDE_TOOLS}) tool\\b`),
+  },
+  {
+    name: 'Antigravity',
+    pattern:
+      /\b(?:read_file|write_file|edit_file|view_file|write_to_file|run_command|invoke_subagent|call_mcp_tool|read_url)\b/,
+  },
+];
+
 /**
  * @typedef {object} Failure
  * @property {string} skill Skill folder name.
@@ -68,7 +85,19 @@ export function parseFrontmatter(block) {
       i += 1;
       continuation.push(lines[i].trim());
     }
-    if (raw === '' || raw.startsWith('>') || raw.startsWith('|')) {
+    if (raw === '') {
+      if (continuation.length > 0 && continuation.every((item) => item.startsWith('- '))) {
+        values.set(key, continuation.map((item) => item.slice(2).trim()).join(', '));
+      } else if (continuation.length > 0) {
+        problems.push(
+          `key "${key}": nested values are not supported; keep frontmatter flat or use a "- " list`,
+        );
+      } else {
+        values.set(key, '');
+      }
+      continue;
+    }
+    if (raw.startsWith('>') || raw.startsWith('|')) {
       values.set(key, continuation.join(raw.startsWith('|') ? '\n' : ' '));
       continue;
     }
@@ -90,6 +119,11 @@ export function parseFrontmatter(block) {
       continue;
     }
     if (raw.startsWith('[') || raw.startsWith('{')) {
+      const close = raw.startsWith('[') ? ']' : '}';
+      if (!raw.endsWith(close)) {
+        problems.push(`key "${key}": the "${raw[0]}" value is not closed with "${close}"`);
+        continue;
+      }
       values.set(key, raw);
       continue;
     }
@@ -162,13 +196,34 @@ function checkMarkdown(root, skillDir, skill) {
     const rel = relative(root, file);
     for (const { name, pattern } of PATH_PATTERNS) {
       if (pattern.test(text)) {
-        failures.push({ skill, file: rel, code: 'personal-path', message: `contains a ${name} path` });
+        failures.push({
+          skill,
+          file: rel,
+          code: 'personal-path',
+          message: `contains a ${name} path`,
+        });
+      }
+    }
+    for (const { name, pattern } of HOST_TOOL_PATTERNS) {
+      const found = pattern.exec(text);
+      if (found !== null) {
+        failures.push({
+          skill,
+          file: rel,
+          code: 'host-tool-name',
+          message: `names the ${name} tool ${found[0]}; name the action instead ("read the file")`,
+        });
       }
     }
     for (const target of findLinks(text)) {
       if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith('#')) continue;
       if (target.startsWith('/') || target.startsWith('\\')) {
-        failures.push({ skill, file: rel, code: 'link-absolute', message: `link "${target}" is absolute` });
+        failures.push({
+          skill,
+          file: rel,
+          code: 'link-absolute',
+          message: `link "${target}" is absolute`,
+        });
         continue;
       }
       let path = target.split('#')[0].split('?')[0];
@@ -187,7 +242,12 @@ function checkMarkdown(root, skillDir, skill) {
           message: `link "${target}" leaves the skill folder; name other skills instead of linking them`,
         });
       } else if (!existsSync(resolved)) {
-        failures.push({ skill, file: rel, code: 'link-broken', message: `link "${target}" does not resolve` });
+        failures.push({
+          skill,
+          file: rel,
+          code: 'link-broken',
+          message: `link "${target}" does not resolve`,
+        });
       }
     }
   }
@@ -222,21 +282,40 @@ function checkSkill(root, skill) {
   const text = readFileSync(file, 'utf8');
   const bytes = Buffer.byteLength(text, 'utf8');
   const lines = text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
-  if (lines > LIMITS.maxLines) fail('too-many-lines', `${lines} lines; the limit is ${LIMITS.maxLines}`);
-  if (bytes > LIMITS.maxBytes) fail('too-many-bytes', `${bytes} bytes; the limit is ${LIMITS.maxBytes}`);
+  if (lines > LIMITS.maxLines)
+    fail('too-many-lines', `${lines} lines; the limit is ${LIMITS.maxLines}`);
+  if (bytes > LIMITS.maxBytes)
+    fail('too-many-bytes', `${bytes} bytes; the limit is ${LIMITS.maxBytes}`);
 
   const match = /^---\r?\n([\s\S]*?)\r?\n---\r?(?:\n|$)/.exec(text);
   if (match === null) {
     fail('frontmatter-missing', 'SKILL.md must start with a --- frontmatter block');
   } else {
+    const body = text.slice(match[0].length);
+    if (body.trim() === '') fail('body-empty', 'SKILL.md has frontmatter but no instructions');
+    else {
+      const headings = [...stripCode(body).matchAll(/^##\s+(.+?)\s*$/gm)].map(
+        (heading) => heading[1],
+      );
+      if (headings.length === 0 || !/^check\b/i.test(headings[headings.length - 1])) {
+        fail(
+          'check-section-missing',
+          'the last "## " section must be "## Check", a check that can fail',
+        );
+      }
+    }
     const { values, problems } = parseFrontmatter(match[1]);
     for (const problem of problems) fail('frontmatter-yaml', problem);
     const name = values.get('name');
     if (name === undefined || name === '') fail('name-missing', 'frontmatter has no "name"');
     else {
-      if (name !== skill) fail('name-mismatch', `name "${name}" does not match the folder "${skill}"`);
+      if (name !== skill)
+        fail('name-mismatch', `name "${name}" does not match the folder "${skill}"`);
       if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || name.length > LIMITS.maxName) {
-        fail('name-format', `name "${name}" must be kebab-case and at most ${LIMITS.maxName} characters`);
+        fail(
+          'name-format',
+          `name "${name}" must be kebab-case and at most ${LIMITS.maxName} characters`,
+        );
       }
     }
     const description = values.get('description');
@@ -247,7 +326,10 @@ function checkSkill(root, skill) {
         fail('description-too-long', `${description.length} characters; it must be under 1,024`);
       }
       if (/^(?:I|I'm|You|We|My|Our)\b/.test(description.trim())) {
-        fail('description-person', 'write the description in the third person ("Writes ...", "Checks ...")');
+        fail(
+          'description-person',
+          'write the description in the third person ("Writes ...", "Checks ...")',
+        );
       }
     }
   }
@@ -287,13 +369,33 @@ function checkCrossLinks(root, skills) {
           existsSync(join(evalsDir, entry.name, 'case.yaml'))),
     );
     for (const skill of skills) {
-      if (!cases.some((entry) => entry.name.startsWith(`${skill}.`))) {
+      const own = cases.filter((entry) => entry.name.startsWith(`${skill}.`));
+      if (own.length === 0) {
         failures.push({
           skill,
           file: 'evals',
           code: 'eval-missing',
           message: `no eval case in evals/${skill}.<case>/`,
         });
+      }
+      for (const entry of own) {
+        const caseDir = join(evalsDir, entry.name);
+        const gradersDir = join(caseDir, 'graders');
+        const graderFiles =
+          existsSync(gradersDir) && statSync(gradersDir).isDirectory()
+            ? readdirSync(gradersDir).filter((name) => name.endsWith('.md'))
+            : [];
+        const caseYaml = join(caseDir, 'case.yaml');
+        const yamlGraders =
+          existsSync(caseYaml) && /^graders:/m.test(readFileSync(caseYaml, 'utf8'));
+        if (graderFiles.length === 0 && !yamlGraders) {
+          failures.push({
+            skill,
+            file: relative(root, caseDir),
+            code: 'eval-graders-missing',
+            message: 'the case has no graders/<check>.md and no graders in case.yaml',
+          });
+        }
       }
     }
   }
@@ -314,7 +416,12 @@ export function checkSkills(root) {
   const failures = skills.flatMap((skill) => checkSkill(root, skill));
   failures.push(...checkCrossLinks(root, skills));
   if (skills.length === 0) {
-    failures.push({ skill: '', file: 'skills', code: 'no-skills', message: 'no skill folders found' });
+    failures.push({
+      skill: '',
+      file: 'skills',
+      code: 'no-skills',
+      message: 'no skill folders found',
+    });
   }
   return { ok: failures.length === 0, skills, failures };
 }
@@ -347,11 +454,15 @@ export function main(argv) {
       const own = result.failures.filter((failure) => failure.skill === skill);
       if (own.length === 0) process.stdout.write(`PASS ${skill}\n`);
       for (const failure of own) {
-        process.stdout.write(`FAIL ${skill} ${failure.code} (${failure.file}): ${failure.message}\n`);
+        process.stdout.write(
+          `FAIL ${skill} ${failure.code} (${failure.file}): ${failure.message}\n`,
+        );
       }
     }
     const count = result.failures.length;
-    process.stdout.write(`${result.skills.length} skills checked, ${count} failure${count === 1 ? '' : 's'}\n`);
+    process.stdout.write(
+      `${result.skills.length} skills checked, ${count} failure${count === 1 ? '' : 's'}\n`,
+    );
   }
   return result.ok ? 0 : 1;
 }

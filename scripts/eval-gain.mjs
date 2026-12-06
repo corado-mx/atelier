@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // Reads a `claude plugin eval` result (aggregate-result.json or --json output) and fails when any
-// skill's gain over the no-plugin baseline is not positive. The eval command's own exit code
-// ignores that gain, so CI runs this after it.
-// Cases are named `<skill>.<case>`; a skill's gain is the mean delta of its cases that ran both arms.
+// skill's behavior gain over the no-plugin baseline is not positive. The eval command's own exit
+// code ignores that gain, so CI runs this after it.
+// Cases are named `<skill>.<case>`. A trigger case is one whose graders are all `tool_used` on
+// `Skill`; every other case is a behavior case. Only behavior cases count toward the gain, because
+// a skill that fires always beats a baseline where it cannot exist.
 // Usage: node scripts/eval-gain.mjs <result.json> [--json]
 // Exit codes: 0 every skill gains, 1 a skill does not gain or the result is unusable, 2 usage error.
 
@@ -10,12 +12,20 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 /**
+ * @typedef {object} CaseGain
+ * @property {string} name Case name.
+ * @property {number | null} delta With-arm minus without-arm score, or null when not comparable.
+ * @property {string | null} problem Why the case has no usable delta, or null.
+ */
+
+/**
  * @typedef {object} SkillGain
  * @property {string} skill Skill name, the case name before the first dot.
- * @property {boolean} ok True when the gain is above zero.
- * @property {number | null} gain Mean delta across compared cases, or null when none compared.
- * @property {number} compared Cases with a delta.
- * @property {string[]} skipped Cases left out, with the reason.
+ * @property {boolean} ok True when every behavior case has a baseline and the mean gain is above zero.
+ * @property {number | null} gain Mean behavior-case delta, or null when none is usable.
+ * @property {CaseGain[]} behavior Behavior cases, which decide the gain.
+ * @property {string[]} trigger Trigger case names, reported but not gated here.
+ * @property {string[]} problems Why the skill fails, empty when it passes.
  */
 
 /**
@@ -40,50 +50,92 @@ function isRecord(value) {
  * @returns {boolean} True when a run skipped paid graders.
  */
 function skippedPaid(runs) {
-  return Array.isArray(runs) && runs.some((run) => isRecord(run) && run.skippedPaidGraders === true);
+  return (
+    Array.isArray(runs) && runs.some((run) => isRecord(run) && run.skippedPaidGraders === true)
+  );
 }
 
 /**
- * Computes each skill's gain from an eval result document.
+ * Tells whether a case only checks whether a skill fired.
+ * @param {Record<string, unknown>} entry A case from the result.
+ * @returns {boolean} True when every grader is `tool_used` on `Skill`.
+ */
+export function isTriggerCase(entry) {
+  const graders = Array.isArray(entry.graders) ? entry.graders : [];
+  return (
+    graders.length > 0 &&
+    graders.every(
+      (grader) =>
+        isRecord(grader) &&
+        grader.type === 'tool_used' &&
+        isRecord(grader.config) &&
+        grader.config.tool === 'Skill',
+    )
+  );
+}
+
+/**
+ * Reads one behavior case's delta.
+ * @param {Record<string, unknown>} entry A case from the result.
+ * @param {string} name The case name.
+ * @returns {CaseGain} The case's delta, or the reason it has none.
+ */
+function caseGain(entry, name) {
+  const aggregates = isRecord(entry.aggregates) ? entry.aggregates : {};
+  const arms = isRecord(entry.arms) ? entry.arms : {};
+  if (skippedPaid(arms.with) || skippedPaid(arms.without)) {
+    return { name, delta: null, problem: `${name}: paid graders were skipped` };
+  }
+  if (typeof aggregates.delta !== 'number' || Number.isNaN(aggregates.delta)) {
+    return { name, delta: null, problem: `${name}: no baseline delta` };
+  }
+  return { name, delta: aggregates.delta, problem: null };
+}
+
+/**
+ * Computes each skill's behavior gain from an eval result document.
  * @param {unknown} result Parsed eval result.
  * @returns {GainReport} The report.
  */
 export function computeGain(result) {
   /** @type {string[]} */
   const problems = [];
-  if (!isRecord(result)) return { ok: false, problems: ['the result is not a JSON object'], skills: [] };
-  if (result.schemaVersion !== 1) problems.push(`unsupported schemaVersion ${String(result.schemaVersion)}`);
+  if (!isRecord(result)) {
+    return { ok: false, problems: ['the result is not a JSON object'], skills: [] };
+  }
+  if (result.schemaVersion !== 1) {
+    problems.push(`unsupported schemaVersion ${String(result.schemaVersion)}`);
+  }
   if (result.partial === true) {
     problems.push(`the run is partial (${String(result.partialReason ?? 'no reason given')})`);
   }
-  const cases = Array.isArray(result.cases) ? result.cases : [];
-  if (cases.length === 0) problems.push('the result has no cases');
 
-  /** @type {Map<string, { deltas: number[], skipped: string[] }>} */
+  /** @type {Map<string, { behavior: CaseGain[], trigger: string[] }>} */
   const bySkill = new Map();
-  for (const entry of cases) {
+  for (const entry of Array.isArray(result.cases) ? result.cases : []) {
     if (!isRecord(entry) || typeof entry.name !== 'string') continue;
     const name = entry.name;
     const skill = name.includes('.') ? name.slice(0, name.indexOf('.')) : name;
-    const bucket = bySkill.get(skill) ?? { deltas: [], skipped: [] };
+    const bucket = bySkill.get(skill) ?? { behavior: [], trigger: [] };
     bySkill.set(skill, bucket);
-    const aggregates = isRecord(entry.aggregates) ? entry.aggregates : {};
-    const arms = isRecord(entry.arms) ? entry.arms : {};
-    if (skippedPaid(arms.with) || skippedPaid(arms.without)) {
-      bucket.skipped.push(`${name}: paid graders skipped`);
-    } else if (typeof aggregates.delta !== 'number' || Number.isNaN(aggregates.delta)) {
-      bucket.skipped.push(`${name}: no baseline delta`);
-    } else {
-      bucket.deltas.push(aggregates.delta);
-    }
+    if (isTriggerCase(entry)) bucket.trigger.push(name);
+    else bucket.behavior.push(caseGain(entry, name));
   }
+  if (bySkill.size === 0) problems.push('the result has no cases');
 
   /** @type {SkillGain[]} */
   const skills = [...bySkill.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([skill, { deltas, skipped }]) => {
-      const gain = deltas.length === 0 ? null : deltas.reduce((sum, d) => sum + d, 0) / deltas.length;
-      return { skill, ok: gain !== null && gain > 0, gain, compared: deltas.length, skipped };
+    .map(([skill, { behavior, trigger }]) => {
+      /** @type {string[]} */
+      const own = [];
+      if (behavior.length === 0) own.push('no behavior case, so no gain can be measured');
+      for (const item of behavior) if (item.problem !== null) own.push(item.problem);
+      const deltas = behavior.flatMap((item) => (item.delta === null ? [] : [item.delta]));
+      const gain =
+        deltas.length === 0 ? null : deltas.reduce((sum, d) => sum + d, 0) / deltas.length;
+      if (gain !== null && gain <= 0) own.push('the behavior gain is not above zero');
+      return { skill, ok: own.length === 0, gain, behavior, trigger, problems: own };
     });
   return { ok: problems.length === 0 && skills.every((s) => s.ok), problems, skills };
 }
@@ -115,7 +167,8 @@ export function main(argv) {
   try {
     result = JSON.parse(readFileSync(files[0], 'utf8'));
   } catch (error) {
-    process.stderr.write(`cannot read ${files[0]}: ${error instanceof Error ? error.message : String(error)}\n`);
+    const reason = error instanceof Error ? error.message : String(error);
+    process.stderr.write(`cannot read ${files[0]}: ${reason}\n`);
     return 2;
   }
   const report = computeGain(result);
@@ -124,9 +177,10 @@ export function main(argv) {
   } else {
     for (const problem of report.problems) process.stdout.write(`FAIL result: ${problem}\n`);
     for (const skill of report.skills) {
-      const note = skill.skipped.length > 0 ? `; skipped ${skill.skipped.join(', ')}` : '';
+      const cases = skill.behavior.map((item) => `${item.name} ${formatGain(item.delta)}`);
+      const detail = skill.problems.length > 0 ? `; ${skill.problems.join('; ')}` : '';
       process.stdout.write(
-        `${skill.ok ? 'PASS' : 'FAIL'} ${skill.skill} gain ${formatGain(skill.gain)} over ${skill.compared} case(s)${note}\n`,
+        `${skill.ok ? 'PASS' : 'FAIL'} ${skill.skill} behavior gain ${formatGain(skill.gain)} (${cases.join(', ') || 'no behavior cases'})${detail}\n`,
       );
     }
   }

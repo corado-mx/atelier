@@ -1,7 +1,7 @@
 ---
 name: handoff
 description: Writes a self-contained handoff brief to a file so another agent can continue the work in a fresh session, on Claude Code or Google Antigravity. Use when stopping mid-task, when passing work to another model or host, or when asked for a handoff or a brief for the next agent. Not for summaries meant for people, PR descriptions or commit messages.
-argument-hint: "What will the next session work on?"
+argument-hint: 'What will the next session work on?'
 ---
 
 # Handoff
@@ -24,17 +24,17 @@ path when done.
 Copy the template in [references/brief-template.md](references/brief-template.md) and fill every
 section. Keep a section and write "none" rather than deleting it.
 
-| Section | Holds |
-|---|---|
-| `Written:` line | Date and time, and that every claim was true then and must be re-checked |
-| `## Goal` | The outcome in one or two sentences, and why it matters |
-| `## State` | What is done, what is in progress, and how each claim was verified (test run, read the code, not verified) |
-| `## Read first` | Links or paths to specs, tickets, commits, branches and files; never copies of them |
-| `## Ruled out` | What was tried or rejected, and why, so nobody tries it again |
-| `## Limits` | Scope boundaries: what must not change, and what is out of scope |
-| `## Done when` | Checks that prove the work is finished, each one a command or an observable result |
-| `## Next step` | The single next action |
-| `## Suggested skills` | Skills the next agent should load, by name |
+| Section               | Holds                                                                                                      |
+| --------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `Written:` line       | Date and time, and that every claim was true then and must be re-checked                                   |
+| `## Goal`             | The outcome in one or two sentences, and why it matters                                                    |
+| `## State`            | What is done, what is in progress, and how each claim was verified (test run, read the code, not verified) |
+| `## Read first`       | Links or paths to specs, tickets, commits, branches and files; never copies of them                        |
+| `## Ruled out`        | What was tried or rejected, and why, so nobody tries it again                                              |
+| `## Limits`           | Scope boundaries: what must not change, and what is out of scope                                           |
+| `## Done when`        | Checks that prove the work is finished, each one a command or an observable result                         |
+| `## Next step`        | The single next action                                                                                     |
+| `## Suggested skills` | Skills the next agent should load, by name                                                                 |
 
 ## Rules
 

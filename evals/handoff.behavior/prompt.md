@@ -1,5 +1,5 @@
 ---
-description: "Writes a brief file that a fresh agent can act on: dated, warns that state may be stale, keeps what was ruled out and the done check, and leaves out the password."
+description: 'Writes a brief file that a fresh agent can act on: dated, warns that state may be stale, keeps what was ruled out and the done check, and leaves out the password.'
 max_turns: 10
 allowed_tools: [Read, Glob, Grep, Skill, Write]
 tags: [behavior]

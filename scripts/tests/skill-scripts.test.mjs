@@ -32,13 +32,21 @@ const validRoles = {
 
 describe('resolveRole', () => {
   it('returns the role model when it is available', () => {
-    const verdict = resolveRole({ role: 'reviewer', file: rolesFile(validRoles), available: ['model-b'] });
+    const verdict = resolveRole({
+      role: 'reviewer',
+      file: rolesFile(validRoles),
+      available: ['model-b'],
+    });
     assert.equal(verdict.code, 'ok');
     assert.equal(verdict.model, 'model-b');
   });
 
   it('reports a missing model and never substitutes', () => {
-    const verdict = resolveRole({ role: 'reviewer', file: rolesFile(validRoles), available: ['model-a'] });
+    const verdict = resolveRole({
+      role: 'reviewer',
+      file: rolesFile(validRoles),
+      available: ['model-a'],
+    });
     assert.equal(verdict.ok, false);
     assert.equal(verdict.code, 'model-unavailable');
     assert.equal(verdict.model, 'model-b');
@@ -47,13 +55,36 @@ describe('resolveRole', () => {
   it('refuses a reviewer that equals the writer', () => {
     const same = structuredClone(validRoles);
     same.roles.reviewer.model = 'model-a';
-    assert.equal(resolveRole({ role: 'writer', file: rolesFile(same), available: null }).code, 'reviewer-same-as-writer');
+    assert.equal(
+      resolveRole({ role: 'writer', file: rolesFile(same), available: null }).code,
+      'reviewer-same-as-writer',
+    );
+  });
+
+  it('names the shared writer model, not the requested role model, when writer equals reviewer', () => {
+    const same = structuredClone(validRoles);
+    same.roles.reviewer.model = 'model-a';
+    const verdict = resolveRole({
+      role: 'security-reviewer',
+      file: rolesFile(same),
+      available: null,
+    });
+    assert.match(verdict.message, /both use model-a/);
   });
 
   it('reports a missing file, an invalid file and an unknown role', () => {
-    assert.equal(resolveRole({ role: 'writer', file: null, available: null }).code, 'roles-file-missing');
-    assert.equal(resolveRole({ role: 'writer', file: rolesFile({ version: 1 }), available: null }).code, 'roles-file-invalid');
-    assert.equal(resolveRole({ role: 'tester', file: rolesFile(validRoles), available: null }).code, 'role-missing');
+    assert.equal(
+      resolveRole({ role: 'writer', file: null, available: null }).code,
+      'roles-file-missing',
+    );
+    assert.equal(
+      resolveRole({ role: 'writer', file: rolesFile({ version: 1 }), available: null }).code,
+      'roles-file-invalid',
+    );
+    assert.equal(
+      resolveRole({ role: 'tester', file: rolesFile(validRoles), available: null }).code,
+      'role-missing',
+    );
   });
 });
 

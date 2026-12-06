@@ -1,5 +1,5 @@
 ---
-description: "Should load handoff: stopping mid-task for another agent on another host."
+description: 'Should load handoff: stopping mid-task for another agent on another host.'
 max_turns: 6
 allowed_tools: [Read, Glob, Grep, Skill]
 tags: [trigger]

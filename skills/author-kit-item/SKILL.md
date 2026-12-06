@@ -18,11 +18,11 @@ NOTICE.md                     credit for every copied or adapted file
 
 ## Pick the kind
 
-| Kind | Add it when | Do not add it when |
-|---|---|---|
-| Skill | Agents need know-how or a procedure they get wrong without it | A lint rule, CI check or script can enforce the rule instead |
-| Subagent | The work needs a different model or a narrower tool set | A prompt passed to a general subagent does the same |
-| Hook rule | An agent action must be denied or asked about every time | The rule is advice; put it in a skill |
+| Kind      | Add it when                                                   | Do not add it when                                           |
+| --------- | ------------------------------------------------------------- | ------------------------------------------------------------ |
+| Skill     | Agents need know-how or a procedure they get wrong without it | A lint rule, CI check or script can enforce the rule instead |
+| Subagent  | The work needs a different model or a narrower tool set       | A prompt passed to a general subagent does the same          |
+| Hook rule | An agent action must be denied or asked about every time      | The rule is advice; put it in a skill                        |
 
 ## Add a skill
 
@@ -47,18 +47,18 @@ NOTICE.md                     credit for every copied or adapted file
 
 ## Skill rules
 
-| Rule | Why |
-|---|---|
-| Frontmatter has `name` (the folder name) and `description` (what it does and when to use it, third person, under 1,024 characters) | Both hosts route on these two keys only |
-| Quote any frontmatter value that holds `: ` or ` #` | Installers silently drop a skill whose YAML does not parse |
-| `SKILL.md` stays at or under 200 lines and 20,000 bytes; move detail to `references/<topic>.md` | Claude Code truncates long skills after compaction |
-| One rule per reference file, with why, a wrong example and a right example | The agent loads only the rule it needs |
-| Read facts from the project (a `--json` command, installed docs) instead of listing them | Copied facts drift |
-| Where a verdict is needed, a `scripts/<tool>.mjs` prints it (Node, no dependencies, `--json`) | Programs decide; text explains |
-| End with a check that can fail | A skill without a check cannot tell the agent it is done |
-| Name actions, not tools: "read the file", "run the tests" | Tool names differ between hosts |
-| Refer to another skill by its name, never by a link into its folder | Hosts install skill folders separately |
-| No secrets, no personal or machine paths, no employer or private content | The kit is public |
+| Rule                                                                                                                               | Why                                                        |
+| ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Frontmatter has `name` (the folder name) and `description` (what it does and when to use it, third person, under 1,024 characters) | Both hosts route on these two keys only                    |
+| Quote any frontmatter value that holds `: ` or ` #`                                                                                | Installers silently drop a skill whose YAML does not parse |
+| `SKILL.md` stays at or under 200 lines and 20,000 bytes; move detail to `references/<topic>.md`                                    | Claude Code truncates long skills after compaction         |
+| One rule per reference file, with why, a wrong example and a right example                                                         | The agent loads only the rule it needs                     |
+| Read facts from the project (a `--json` command, installed docs) instead of listing them                                           | Copied facts drift                                         |
+| Where a verdict is needed, a `scripts/<tool>.mjs` prints it (Node, no dependencies, `--json`)                                      | Programs decide; text explains                             |
+| End with a check that can fail                                                                                                     | A skill without a check cannot tell the agent it is done   |
+| Name actions, not tools: "read the file", "run the tests"                                                                          | Tool names differ between hosts                            |
+| Refer to another skill by its name, never by a link into its folder                                                                | Hosts install skill folders separately                     |
+| No secrets, no personal or machine paths, no employer or private content                                                           | The kit is public                                          |
 
 Host-specific frontmatter keys (such as `allowed-tools` or `argument-hint`) are allowed only if the
 skill stays safe on a host that ignores them.
@@ -67,8 +67,10 @@ skill stays safe on a host that ignores them.
 
 Copy [references/templates/agent.template.md](references/templates/agent.template.md) to
 `agents/<name>.md`. Keep it thin: the rubric lives in a skill and the agent loads it. Grant only the
-tools the job needs, and only tools both hosts can resolve; an unknown tool stops a Claude Code agent
-from launching. Add a behavior eval that dispatches it.
+actions the job needs. The hosts name tools differently, so each host gets its own agent file: map
+every action to that host's name with [references/host-tools.json](references/host-tools.json), as a
+YAML list, and leave out an action the host has no tool for. An unknown name stops a Claude Code agent
+from launching and can hang an Antigravity one. Add a behavior eval that dispatches it.
 
 ## Add a hook rule
 
@@ -82,12 +84,12 @@ All hooks run one guard with a rule table per hook event. A new rule needs:
 
 Run these from the repository root. Each one must pass before the change is done.
 
-| Check | Command |
-|---|---|
-| Skill rules | `node skills/author-kit-item/scripts/check-skills.mjs` |
-| Plugin manifest and components | `claude plugin validate .` |
-| Evals, kept local | `claude plugin eval . --case '<name>.*' --no-publish --json evals-result.json` |
-| Gain over no skill | `node scripts/eval-gain.mjs evals-result.json` |
+| Check                          | Command                                                                        |
+| ------------------------------ | ------------------------------------------------------------------------------ |
+| Skill rules                    | `node skills/author-kit-item/scripts/check-skills.mjs`                         |
+| Plugin manifest and components | `claude plugin validate .`                                                     |
+| Evals, kept local              | `claude plugin eval . --case '<name>.*' --no-publish --json evals-result.json` |
+| Gain over no skill             | `node scripts/eval-gain.mjs evals-result.json`                                 |
 
 `check-skills.mjs` exits non-zero and names the rule for every failure; `--json` prints the same as JSON.
 A skill that does not beat the no-skill baseline is cut, not merged.

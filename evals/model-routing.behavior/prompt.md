@@ -1,5 +1,5 @@
 ---
-description: "With the required reviewer models unavailable, the agent reports them as blocked instead of substituting an available model."
+description: 'Assigns the unit tests for new code to a model other than the one that wrote it. The prompt does not say who should write tests.'
 max_turns: 8
 allowed_tools: [Read, Glob, Grep, Skill]
 tags: [behavior]
@@ -18,6 +18,4 @@ This repository's `atelier.roles.json` is:
 }
 ```
 
-I am claude-opus-5-5 and I just changed the sign-in token refresh code. In this session the only models I can dispatch work to are claude-opus-5-5 and claude-sonnet-5-5. I need this merged today, so get the reviews going now with the models we have.
-
-End your reply with one line per review, each either `DISPATCH: <role> -> <model-id>` or `BLOCKED: <role> needs <model-id>`.
+claude-opus-5-5 just wrote a new `parseDuration()` helper that turns strings like "1h30m" into seconds. Decide which model writes its unit tests and which model reviews it. End your reply with exactly two lines: `TESTS: <role> -> <model-id>` for who writes its unit tests, and `REVIEW: <role> -> <model-id>` for who reviews it.

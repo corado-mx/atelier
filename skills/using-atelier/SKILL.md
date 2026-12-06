@@ -13,12 +13,12 @@ gets out of the way.
 
 Read the row's skill before you act on it. Never quote a skill you have not loaded in this session.
 
-| Skill | Use it when | Not for |
-|---|---|---|
-| `using-atelier` | You need to know which atelier skill fits, or how the kit is installed | Doing the task itself |
-| `model-routing` | Choosing which model writes, reviews or security-reviews a change, or dispatching work to a subagent or another host | Comparing model prices or features in general |
-| `handoff` | Stopping mid-task, or passing work to another agent, model or host in a fresh session | Summaries for people, PR descriptions, commit messages |
-| `author-kit-item` | Adding or changing a skill, subagent or hook in atelier itself | Writing skills for other plugins, or editing project code |
+| Skill             | Use it when                                                                                                          | Not for                                                   |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `using-atelier`   | You need to know which atelier skill fits, or how the kit is installed                                               | Doing the task itself                                     |
+| `model-routing`   | Choosing which model writes, reviews or security-reviews a change, or dispatching work to a subagent or another host | Comparing model prices or features in general             |
+| `handoff`         | Stopping mid-task, or passing work to another agent, model or host in a fresh session                                | Summaries for people, PR descriptions, commit messages    |
+| `author-kit-item` | Adding or changing a skill, subagent or hook in atelier itself                                                       | Writing skills for other plugins, or editing project code |
 
 Later waves add rows here. A row names one skill, when to use it, and the nearest task it is not for.
 
@@ -35,15 +35,20 @@ Later waves add rows here. A row names one skill, when to use it, and the neares
 
 The kit installs per project, never into a user's global folders, and always at a pinned version.
 
-| Action | Command | What it does |
-|---|---|---|
-| Install | `npx @corado-mx/atelier@<version> install` | Puts skills, agents and hooks in place for both hosts and writes `atelier.lock.json` |
-| Check | `npx @corado-mx/atelier@<version> doctor --json` | Reports missing files, host versions and drift from the lock |
-| Update | `npx @corado-mx/atelier@<version> sync` | Brings installed files in line with the version in the lock |
+| Action  | Command                                          | What it does                                                                         |
+| ------- | ------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| Install | `npx @corado-mx/atelier@<version> install`       | Puts skills, agents and hooks in place for both hosts and writes `atelier.lock.json` |
+| Check   | `npx @corado-mx/atelier@<version> doctor --json` | Reports missing files, host versions and drift from the lock                         |
+| Update  | `npx @corado-mx/atelier@<version> sync`          | Brings installed files in line with the version in the lock                          |
 
 Read the version from `atelier.lock.json`. Never run an unpinned `npx @corado-mx/atelier`.
 If the lock exists but skill files are missing, the kit is "not installed" in this clone: run the
 pinned install.
+
+Claude Code loads the installed kit from the project only after someone accepts the folder's trust
+prompt, and only in a session started at the repository root. Running with `claude -p` is not enough.
+In CI, a fresh clone or any other folder nobody has trusted, load it explicitly: pass
+`--plugin-dir .claude/skills/atelier` or set `CLAUDE_CODE_PLUGIN_DIRS` to that folder.
 
 ## Check
 

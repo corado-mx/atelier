@@ -1,5 +1,5 @@
 ---
-description: "Must not load using-atelier: a which-tool-fits question that is not about the kit."
+description: 'Must not load using-atelier: a which-tool-fits question that is not about the kit.'
 max_turns: 6
 allowed_tools: [Read, Glob, Grep, Skill]
 tags: [trigger]
