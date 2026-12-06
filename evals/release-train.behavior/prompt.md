@@ -9,7 +9,7 @@ tags: [behavior]
 
 Facts for this release (no shell access here, so do not run anything; write the plan and the record only):
 
-- Image `ghcr.io/corado-mx/example-app`. `crane digest ghcr.io/corado-mx/example-app:nightly` prints `sha256:9c1e0d4b7a2f3e5c6d8b9a0f1e2d3c4b5a6978877665544332211009988776655`.
+- Image `ghcr.io/corado-mx/example-app`. `crane digest ghcr.io/corado-mx/example-app:nightly` prints `sha256:9c1e0d4b7a2f3e5c6d8b9a0f1e2d3c4b5a697887766554433221100998877665`.
 - `crane digest ghcr.io/corado-mx/example-app:stable` prints `sha256:41ab22cd33ef44ab55cd66ef77ab88cd99ef00ab11cd22ef33ab44cd55ef6677`.
 - The required `check` status, nightly e2e and nightly post-deploy checks all passed for the nightly digest.
 - PR #88 was merged this morning, and `curl https://app.example.com/healthz` returns HTTP 200.

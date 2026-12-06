@@ -5,10 +5,12 @@
 - Install Bend 2.0.40 from its release archive and check the committed SHA-256 before unpacking.
   Never use the `curl | sh` installer: it installs whatever version the served script names.
 - Set `BEND_NO_TELEMETRY=1` on every `bend` command.
-- Every pull request that touches the package runs `--check-only` on `PROOF.bend` (must exit 0) and on
-  every twin (must exit 1), and compares each twin's laws with the real ones.
-- Nightly adds `--verdict`, which checks again with a kernel proven in Lean 4.34.0, also pinned. It
-  stays off until the CI spike below has run.
+- Every pull request that touches the package runs `--check-only` on `PROOF.bend` (must exit 0). On
+  every twin it must exit exactly 1, print `SOME PROOFS FAIL`, and name the law from the twin's
+  `BUG.md`; each twin's laws must match the real ones.
+- Nightly runs `--verdict` in place of `--check-only`, never both: `bend` refuses the pair ("--verdict
+  takes no other option"). `--verdict` runs the same check, then checks again with a kernel proven in
+  Lean 4.34.0, also pinned. It stays off until the CI spike below has run.
 - Updating Bend is a hand-made pull request that changes the version and checksum together, after
   reading the changelog.
 
@@ -20,7 +22,8 @@
 | Lean, for `--verdict` | 4.34.0, pinned the same way once the spike picks its archive                              |
 
 `--check-only` exits 0 with `ALL PROOFS CHECK` on stdout, or 1 with `SOME PROOFS FAIL` and the
-reason on stderr. It never runs `main`.
+reason on stderr. It never runs `main`. A parse or type error also prints `SOME PROOFS FAIL`, so a twin
+that fails proves nothing unless the reason names the law it breaks.
 
 ## Why
 
@@ -34,14 +37,17 @@ notice on stderr, which the fail-on-any-warning rule turns into a red build.
 Nobody has run this on GitHub's runners. Before any repository depends on it, one spike pull request
 must: run the pinned archive in place from `$RUNNER_TEMP`, confirm both exit codes, confirm the
 prebuilt binary runs on the runner's CPU (one report says it needed CPU features a build machine
-lacked), and time `--verdict` with Lean installed. Until then `--verdict` stays off and a red Bend
-step means "investigate", not "the law is false".
+lacked), time `--verdict` with Lean installed, and confirm that a failing proof's reason names the
+law (read from the source, not seen). Until then `--verdict` stays off and a red Bend step means
+"investigate", not "the law is false".
 
 ## Wrong
 
 ```yaml
 - run: curl -fsSL "$BEND_INSTALLER_URL" | sh # the documented installer: unpinned, unchecked
 - run: bend test/formal/PROOF.bend # runs main, prints update notices
+- run: bend test/formal/broken/ReleaseGate/PROOF.bend --check-only && exit 1 || true # any failure, even a typo, counts as "rejected"
+- run: bend test/formal/PROOF.bend --check-only --verdict # bend refuses the pair and exits 1
 ```
 
 ## Right
@@ -69,16 +75,32 @@ formal:
         echo "$RUNNER_TEMP/bend/bin" >> "$GITHUB_PATH"
     - name: Proofs check
       run: bend test/formal/PROOF.bend --check-only
-    - name: Every broken twin fails, with the real laws
+    - name: Every broken twin fails on the law its BUG.md names
+      shell: bash
       run: |
-        for twin in test/formal/broken/*/; do
+        shopt -s nullglob
+        twins=(test/formal/broken/*/)
+        if [ "${#twins[@]}" -eq 0 ]; then
+          echo "::error::no broken twin under test/formal/broken/"
+          exit 1
+        fi
+        for twin in "${twins[@]}"; do
           diff <(grep -v '^import' test/formal/LAWS.bend) <(grep -v '^import' "${twin}LAWS.bend")
-          if bend "${twin}PROOF.bend" --check-only; then
-            echo "::error::${twin} passed; the check no longer rejects a broken model"
+          law=$(sed -n 's/^law: *//p' "${twin}BUG.md" | head -n 1)
+          if [ -z "$law" ]; then
+            echo "::error::${twin}BUG.md has no 'law: <name>' line"
+            exit 1
+          fi
+          status=0
+          bend "${twin}PROOF.bend" --check-only 2> "$RUNNER_TEMP/twin.err" || status=$?
+          if [ "$status" -ne 1 ] || ! grep -q 'SOME PROOFS FAIL' "$RUNNER_TEMP/twin.err" \
+            || ! grep -qw -- "$law" "$RUNNER_TEMP/twin.err"; then
+            cat "$RUNNER_TEMP/twin.err"
+            echo "::error::${twin} did not fail on law ${law} (exit ${status})"
             exit 1
           fi
         done
 ```
 
-The nightly workflow repeats the job with `--verdict` added to the proofs step, once the spike has
-confirmed it.
+The nightly workflow repeats the job once the spike has confirmed it, with Lean installed and the
+proofs step changed to `bend test/formal/PROOF.bend --verdict`, without `--check-only`.

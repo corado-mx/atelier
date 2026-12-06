@@ -1,6 +1,6 @@
 ---
 name: property-testing
-description: Writes property-based tests with fast-check and Vitest in TypeScript, or Hypothesis and pytest in Python. Finds properties from the code's shape, sets the pull-request lane (fixed seed, 100 runs) and nightly lane (new logged seed, 10,000 runs), writes stateful tests for lifecycles, replays a failure from its seed, and titles each formal law's property `law:<name>`, checked by a script. Use when adding property tests, arbitraries or strategies, a stateful or model-based test, replaying a fast-check or Hypothesis failure, or checking that every law in LAWS.bend has a passing property. Not for fuzzing binaries, mutation testing, or example-based unit tests.
+description: Writes property-based tests with fast-check and Vitest in TypeScript, or Hypothesis and pytest in Python. Finds properties from the code's shape, sets the pull-request lane (fixed seed, 100 runs) and nightly lane (new logged seed; 10,000 fast-check runs or 5,000 Hypothesis examples, over unit and integration tests), writes stateful tests for lifecycles, replays a failure from its seed, and titles each formal law's property `law:<name>`, checked by a script. Use when adding property tests, arbitraries or strategies, a stateful or model-based test, replaying a fast-check or Hypothesis failure, or checking that every law in LAWS.bend has a passing property. Not for fuzzing binaries, mutation testing, or example-based unit tests.
 ---
 
 # Property testing
@@ -29,10 +29,10 @@ Properties live inside `test/unit` and `test/integration` beside the example tes
 in the same `.test.ts` or `test_*.py` files. There is no `test/property` folder. A setup file sets the
 lanes; it is the only place seeds and run counts are set.
 
-| Lane         | fast-check                                                                                | Hypothesis                                                                                         |
-| ------------ | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Pull request | `fc.configureGlobal({ seed: <constant>, numRuns: 100 })`                                  | the built-in `ci` profile (loads when `CI` is set): derandomized, no deadline, no example database |
-| Nightly      | a new seed each run, printed in the log; `numRuns: 10_000` with `interruptAfterTimeLimit` | a `nightly` profile: `max_examples=5000`, not derandomized, seed passed and printed                |
+| Lane         | fast-check                                                                                | Hypothesis                                                                                           |
+| ------------ | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Pull request | `fc.configureGlobal({ seed: <constant>, numRuns: 100 })`                                  | the built-in `ci` profile (loads when `CI` is set): derandomized, no deadline, no example database   |
+| Nightly      | a new seed each run, printed in the log; `numRuns: 10_000` with `interruptAfterTimeLimit` | a `nightly` profile: 5,000 examples (`max_examples=5000`), not derandomized, seed passed and printed |
 
 The fixed seed makes pull requests repeatable but means they check the same 100 cases every time, so
 the nightly seed must change. Setup files for both libraries are in

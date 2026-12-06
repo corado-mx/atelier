@@ -72,12 +72,12 @@ e2e; e2e covers the few journeys that only a deploy can prove.
 
 ## Names and imports
 
-| Rule                                                                                              | Enforced by        |
-| ------------------------------------------------------------------------------------------------- | ------------------ |
-| Vitest files end in `.test.ts`, Playwright files in `.spec.ts`, contract suites in `.contract.ts` | The lane globs     |
-| `src` never imports `test`                                                                        | dependency-cruiser |
-| A test kind imports only `src` and `test/src`, never another kind's folder                        | dependency-cruiser |
-| Each kind has its own Vitest or Playwright project and its own script                             | `atelier doctor`   |
+| Rule                                                                                              | Enforced by                                       |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| Vitest files end in `.test.ts`, Playwright files in `.spec.ts`, contract suites in `.contract.ts` | The lane globs                                    |
+| `src` never imports `test`                                                                        | dependency-cruiser                                |
+| A test kind imports only `src` and `test/src`, never another kind's folder                        | dependency-cruiser                                |
+| Each kind has its own Vitest or Playwright project and its own script                             | `atelier doctor` (planned; review until it ships) |
 
 Read the package's `package.json` scripts and Vitest config before adding a kind; reuse what exists.
 

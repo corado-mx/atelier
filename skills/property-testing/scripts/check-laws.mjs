@@ -8,7 +8,7 @@
 // Usage: node check-laws.mjs [--laws <LAWS.bend>] --report <vitest-report.json> [--json]
 // Exit codes: 0 every law has one passing property, 1 a check fails, 2 usage error or unreadable file.
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 /** Default path of the laws file, relative to the package root. */
@@ -252,6 +252,21 @@ export function main(argv) {
   return result.ok ? 0 : 1;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+/**
+ * Tells whether this module is the script Node was asked to run, also when it was started through a
+ * symlink (Node resolves symlinks in `import.meta.url` but not in `process.argv[1]`).
+ * @returns {boolean} True when run as a command, false when imported.
+ */
+function isEntryPoint() {
+  const entry = process.argv[1];
+  if (entry === undefined) return false;
+  try {
+    return import.meta.url === pathToFileURL(realpathSync(entry)).href;
+  } catch {
+    return false;
+  }
+}
+
+if (isEntryPoint()) {
   process.exitCode = main(process.argv.slice(2));
 }

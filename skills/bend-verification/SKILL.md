@@ -57,8 +57,8 @@ test/formal/
    files and functions its model covers, and the commit at which someone last confirmed the model
    matches them. Move that commit only after checking the model against the code at the new commit.
 9. **Wire CI** as in [references/ci.md](references/ci.md): the pinned archive with its checksum,
-   `BEND_NO_TELEMETRY=1`, `--check-only` on every pull request, each twin expected to fail, and
-   `--verdict` nightly once the CI spike has run.
+   `BEND_NO_TELEMETRY=1`, `--check-only` on every pull request, each twin expected to fail on its
+   law, and `--verdict` in place of `--check-only` nightly once the CI spike has run.
 
 ## Findings stay findings
 
@@ -90,6 +90,6 @@ From the package folder:
 BEND_NO_TELEMETRY=1 bend test/formal/PROOF.bend --check-only
 ```
 
-Done when it exits 0 and prints `ALL PROOFS CHECK`, every twin under `test/formal/broken/` exits 1,
-and the laws check from the `property-testing` skill exits 0. If `bend` is not installed, the proofs
+Done when it exits 0 and prints `ALL PROOFS CHECK`, every twin under `test/formal/broken/` exits 1
+with `SOME PROOFS FAIL` and the law its `BUG.md` names, and the laws check from the `property-testing` skill exits 0. If `bend` is not installed, the proofs
 are unchecked: say so in the report and the pull request, and never call them proven.

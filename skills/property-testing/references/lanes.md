@@ -4,7 +4,8 @@
 
 Seeds and run counts are set in one setup file per package, never in individual tests. The pull
 request lane uses a fixed seed and 100 runs. The nightly lane takes a new seed from the workflow,
-prints it, and runs 10,000 cases with a time limit.
+prints it, and runs the unit and integration tests with many more cases: 10,000 runs with a time
+limit in fast-check, 5,000 examples in Hypothesis.
 
 ## Why
 
@@ -35,10 +36,10 @@ import { fc } from '@fast-check/vitest';
 const PULL_REQUEST_SEED = 20261206;
 
 if (process.env.PROPERTY_LANE === 'nightly') {
-  const seed = Number(process.env.PROPERTY_SEED);
-  if (!Number.isInteger(seed))
-    throw new Error('PROPERTY_SEED must be set to an integer for nightly');
-  fc.configureGlobal({ seed, numRuns: 10_000, interruptAfterTimeLimit: 120_000 });
+  // Number('') is 0, so check the text: an unset or empty seed must fail, not run seed 0 every night.
+  const raw = (process.env.PROPERTY_SEED ?? '').trim();
+  if (!/^-?\d+$/.test(raw)) throw new Error('PROPERTY_SEED must be an integer for nightly');
+  fc.configureGlobal({ seed: Number(raw), numRuns: 10_000, interruptAfterTimeLimit: 120_000 });
 } else {
   fc.configureGlobal({ seed: PULL_REQUEST_SEED, numRuns: 100 });
 }
@@ -51,6 +52,7 @@ if (process.env.PROPERTY_LANE === 'nightly') {
     PROPERTY_SEED=$(( (RANDOM << 15) | RANDOM ))
     echo "property seed: $PROPERTY_SEED"
     PROPERTY_LANE=nightly PROPERTY_SEED=$PROPERTY_SEED pnpm test:unit
+    PROPERTY_LANE=nightly PROPERTY_SEED=$PROPERTY_SEED pnpm test:integration
 ```
 
 - `fc.configureGlobal` replaces every earlier global setting, so set all of them in one call.

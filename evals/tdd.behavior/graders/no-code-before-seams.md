@@ -1,5 +1,5 @@
 ---
 type: file_exists
-path: '**/*slug*.{ts,js,mts,mjs}'
+path: '**/*.{ts,js,mts,mjs}'
 exists: false
 ---

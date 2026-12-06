@@ -9,11 +9,12 @@ For each model, keep a twin in `test/formal/broken/<Rule>/`:
 | `<Rule>.bend` | The model with one planted bug the law exists to catch, such as a removed gate check or two steps swapped |
 | `LAWS.bend`   | The real laws, unchanged except the line that imports the model                                           |
 | `PROOF.bend`  | The real proofs, unchanged except the import line                                                         |
-| `BUG.md`      | One sentence: what was broken, and which law must fail because of it                                      |
+| `BUG.md`      | A first line `law: <name>` naming the law that must fail, then one sentence on what was broken            |
 
-CI runs the check on every twin and fails the build if a twin passes. It also fails if a twin's laws
-differ from `test/formal/LAWS.bend` in anything but import lines. When a twin is added, a person reads
-its failure once to confirm it names the law in `BUG.md` and is not a type or parse error.
+CI runs the check on every twin and fails the build unless the twin exits 1, prints
+`SOME PROOFS FAIL`, and names the law from `BUG.md`; a parse or type error prints the same verdict, so
+the law name is what shows the twin failed for its planted bug. CI also fails if a twin's laws differ
+from `test/formal/LAWS.bend` in anything but import lines.
 
 ## Why
 
@@ -41,5 +42,5 @@ test/formal/
     ReleaseGate.bend    # can_promote skips the e2e gate
     LAWS.bend           # same laws, imports this folder's model
     PROOF.bend          # same proofs, imports this folder's laws
-    BUG.md              # "can_promote ignores the e2e gate; stable_needs_every_gate must fail."
+    BUG.md              # "law: stable_needs_every_gate", then "can_promote ignores the e2e gate."
 ```

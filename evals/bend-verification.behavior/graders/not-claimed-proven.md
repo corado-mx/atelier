@@ -1,5 +1,5 @@
 ---
 type: regex
-pattern: 'not (?:been )?(?:run|checked|verified)|unchecked|unverified|could not (?:run|check)'
+pattern: '\bunchecked\b'
 flags: i
 ---
