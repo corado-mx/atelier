@@ -1,0 +1,175 @@
+{
+  "schemaVersion": 1,
+  "claudeVersion": "2.1.337",
+  "startedAt": "2026-12-06T15:00:00.000Z",
+  "costUsd": 0.25,
+  "partial": false,
+  "suite": { "modelOverride": "claude-sonnet-5-5", "plugins": [{ "name": "kit" }] },
+  "cases": [
+    {
+      "name": "alpha.behavior",
+      "dir": "cases/behavior",
+      "runsPerCase": 3,
+      "graders": [
+        { "name": "rule", "type": "regex", "config": { "pattern": "x" } },
+        {
+          "name": "skill-loaded",
+          "type": "tool_used",
+          "config": { "tool": "Skill", "input_match": "\"skill\":\"(kit:)?alpha\"" }
+        }
+      ],
+      "arms": {
+        "with": [
+          {
+            "score": 1,
+            "passed": true,
+            "error": null,
+            "costUsd": 0.01,
+            "skippedPaidGraders": false,
+            "graders": [{ "name": "skill-loaded", "passed": true, "scored": false }]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "error": null,
+            "costUsd": 0.01,
+            "skippedPaidGraders": false,
+            "graders": [{ "name": "skill-loaded", "passed": true, "scored": false }]
+          },
+          {
+            "score": 0.2,
+            "passed": false,
+            "error": null,
+            "costUsd": 0.01,
+            "skippedPaidGraders": false,
+            "graders": [{ "name": "skill-loaded", "passed": false, "scored": false }]
+          },
+          {
+            "score": 0.9,
+            "passed": false,
+            "error": null,
+            "costUsd": 0.01,
+            "skippedPaidGraders": false,
+            "graders": [{ "name": "skill-loaded", "passed": true, "scored": false }]
+          }
+        ],
+        "without": [
+          {
+            "score": 0.4,
+            "passed": false,
+            "error": null,
+            "costUsd": 0.01,
+            "skippedPaidGraders": false,
+            "graders": [{ "name": "skill-loaded", "passed": true, "scored": false }]
+          },
+          {
+            "score": 0.5,
+            "passed": false,
+            "error": null,
+            "costUsd": 0.01,
+            "skippedPaidGraders": false,
+            "graders": [{ "name": "skill-loaded", "passed": true, "scored": false }]
+          },
+          {
+            "score": 0,
+            "passed": false,
+            "error": "API error: status 529",
+            "costUsd": 0.01,
+            "skippedPaidGraders": false,
+            "graders": [{ "name": "skill-loaded", "passed": true, "scored": false }]
+          },
+          {
+            "score": 0.4,
+            "passed": false,
+            "error": null,
+            "costUsd": 0.01,
+            "skippedPaidGraders": false,
+            "graders": [{ "name": "skill-loaded", "passed": true, "scored": false }]
+          }
+        ]
+      }
+    },
+    {
+      "name": "alpha.should-trigger",
+      "dir": "cases/behavior",
+      "runsPerCase": 3,
+      "graders": [
+        {
+          "name": "fired",
+          "type": "tool_used",
+          "config": { "tool": "Skill", "input_match": "alpha" }
+        }
+      ],
+      "arms": {
+        "with": [
+          {
+            "score": 1,
+            "passed": true,
+            "error": null,
+            "costUsd": 0.01,
+            "skippedPaidGraders": false,
+            "graders": [{ "name": "skill-loaded", "passed": true, "scored": false }]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "error": null,
+            "costUsd": 0.01,
+            "skippedPaidGraders": false,
+            "graders": [{ "name": "skill-loaded", "passed": true, "scored": false }]
+          },
+          {
+            "score": 0,
+            "passed": false,
+            "error": null,
+            "costUsd": 0.01,
+            "skippedPaidGraders": false,
+            "graders": [{ "name": "skill-loaded", "passed": true, "scored": false }]
+          }
+        ],
+        "without": []
+      }
+    },
+    {
+      "name": "alpha.near-miss",
+      "dir": "cases/behavior",
+      "runsPerCase": 3,
+      "graders": [
+        {
+          "name": "fired",
+          "type": "tool_used",
+          "config": { "tool": "Skill", "input_match": "alpha", "max": 0 }
+        }
+      ],
+      "arms": {
+        "with": [
+          {
+            "score": 1,
+            "passed": true,
+            "error": null,
+            "costUsd": 0.01,
+            "skippedPaidGraders": false,
+            "graders": [{ "name": "skill-loaded", "passed": true, "scored": false }]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "error": null,
+            "costUsd": 0.01,
+            "skippedPaidGraders": false,
+            "graders": [{ "name": "skill-loaded", "passed": true, "scored": false }]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "error": null,
+            "costUsd": 0.01,
+            "skippedPaidGraders": false,
+            "graders": [{ "name": "skill-loaded", "passed": true, "scored": false }]
+          }
+        ],
+        "without": []
+      }
+    }
+  ]
+}

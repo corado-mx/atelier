@@ -21,6 +21,8 @@ rewritten, not merged.
 6. **Measure:** both arms, at least 3 runs per arm, on the model people use.
 7. **Read the verdict** with the gain gate. Read activation apart from behavior.
 8. **Record** the result in `docs/evidence.md`, even when it is no effect.
+9. **Publish the page:** after a benchmark, render it as HTML, commit the page, and link it from
+   `docs/evidence.md` (see "Benchmark page").
 
 ## Case kinds
 
@@ -144,6 +146,21 @@ gain: a grader changes only when it was wrong for both arms, and then both arms 
 One row per skill in `docs/evidence.md`: the verdict, model, runs per arm, date, command, tool
 grants, cost, each case's gain with per-run scores, and the trigger failures. Keep replaced results
 on the row. See [references/ledger.md](references/ledger.md).
+
+## Benchmark page
+
+After a benchmark, render every report into one page and commit it with the ledger update:
+
+```sh
+node <this-skill-folder>/scripts/report-html.mjs <bench-folder> \
+  [--history docs/benchmarks/<earlier-date>/BENCHMARK.html] --json
+```
+
+It reads every `result.json` under the folder as one benchmark, takes each verdict from the gain
+gate, and writes `docs/benchmarks/<date>/BENCHMARK.html`: a summary, each skill's dot plot of every
+run in both arms (runs left out are marked), trigger and safety results per run, and each skill's
+gain over the earlier pages. Pass `--dry-run` to write nothing. Add the page under "Benchmark
+pages" in `docs/evidence.md`. See [references/benchmark-page.md](references/benchmark-page.md).
 
 ## Check
 

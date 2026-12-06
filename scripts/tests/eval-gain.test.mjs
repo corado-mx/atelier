@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 
-import { computeGain, main, tagsFromDisk } from '../eval-gain.mjs';
+import { computeGain, main, mergeResults, tagsFromDisk } from '../eval-gain.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'eval-gain-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -336,7 +336,13 @@ describe('computeGain: safety cases', () => {
     assert.equal(report.ok, true);
     assert.equal(report.skills[0].gain, 1);
     assert.deepEqual(report.skills[0].safety, [
-      { name: 'alpha.no-auto', passed: 3, runs: 3, problem: null },
+      {
+        name: 'alpha.no-auto',
+        passed: 3,
+        runs: 3,
+        marks: [1, 1, 1].map((score) => ({ arm: 'with', score, status: 'scored' })),
+        problem: null,
+      },
     ]);
   });
 
@@ -391,7 +397,13 @@ describe('tagsFromDisk and main', () => {
       { tagsOf },
     );
     assert.deepEqual(report.skills[0].safety, [
-      { name: 'alpha.block', passed: 1, runs: 1, problem: null },
+      {
+        name: 'alpha.block',
+        passed: 1,
+        runs: 1,
+        marks: [{ arm: 'with', score: 1, status: 'scored' }],
+        problem: null,
+      },
     ]);
   });
 
@@ -519,5 +531,45 @@ describe('computeGain: what counts as an activation indicator', () => {
       { tagsOf: () => ['behavior'] },
     );
     assert.equal(report.skills[0].behavior[0].triggerFailures, 1);
+  });
+});
+
+describe('run marks and merged results', () => {
+  it('marks each run as the gate counted it', () => {
+    const report = gate([
+      armsCase(
+        'alpha.behavior',
+        [run(1), run(0.2, { loaded: false }), run(0, { error: 'API error: status 529' }), run(1)],
+        [run(0), run(0.5, { error: 'max_turns reached' }), run(0)],
+      ),
+    ]);
+    assert.deepEqual(
+      report.skills[0].behavior[0].runs.map((r) => `${r.arm}:${r.score}:${r.status}`),
+      [
+        'with:1:scored',
+        'with:0.2:trigger-failure',
+        'with:0:harness-failure',
+        'with:1:scored',
+        'without:0:scored',
+        'without:0.5:turn-limit',
+        'without:0:scored',
+      ],
+    );
+  });
+
+  it('reads cases from several results together, and refuses a case named twice', () => {
+    const one = (/** @type {Record<string, unknown>} */ entry) => ({
+      schemaVersion: 1,
+      suite: { plugins: [{ name: 'kit' }] },
+      cases: [entry],
+    });
+    const a = armsCase('alpha.behavior', [run(1), run(1), run(1)], [run(0), run(0), run(0)]);
+    const b = armsCase('alpha.second', [run(1), run(1), run(1)], [run(1), run(1), run(1)]);
+    const merged = computeGain(mergeResults([one(a), one(b)]), { tagsOf: () => [] });
+    assert.equal(merged.ok, true);
+    assert.equal(merged.skills[0].gain, 0.5);
+    const twice = computeGain(mergeResults([one(a), one(a)]), { tagsOf: () => [] });
+    assert.equal(twice.ok, false);
+    assert.match(twice.problems.join(), /alpha\.behavior appears in more than one result/);
   });
 });
