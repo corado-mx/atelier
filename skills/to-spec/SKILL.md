@@ -81,7 +81,8 @@ decision.>
 ## Rules
 
 - No file paths or code in the part people read; they go stale. Put them in Agent notes.
-- No ticket ids, "as discussed" or "per the design" in the text. Link related issues as relations.
+- No ticket ids, section numbers, decision codes, "as discussed" or "per the design" in the text.
+  Link related issues as relations.
 - User stories are numbered and many. A missing story is a missing feature.
 - Write each decision as a fact ("Invoices are stored per month"), not as a discussion.
 

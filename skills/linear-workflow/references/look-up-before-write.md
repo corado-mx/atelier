@@ -30,6 +30,7 @@ discussion in two.
 {
   "team": "WEB",
   "operations": [
+    { "op": "read-workspace" },
     { "op": "list-statuses", "team": "WEB" },
     { "op": "list-labels", "team": "WEB" },
     { "op": "search-issues", "team": "WEB", "query": "login redirect flaky", "for": "login-flake" },
@@ -37,6 +38,7 @@ discussion in two.
       "op": "create-issue",
       "ref": "login-flake",
       "team": "WEB",
+      "title": "Stop the login redirect test from failing at random",
       "status": "Backlog",
       "labels": ["Bug"],
       "descriptionFile": "login-flake.md"

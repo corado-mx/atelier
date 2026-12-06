@@ -47,7 +47,8 @@ expand, migrate, contract:
 
 ## Rules
 
-- Blockers are relations, never "blocked by" lines or ticket ids in the text.
+- Blockers are relations, never "blocked by" lines, ticket ids, section numbers or decision codes in
+  the text.
 - No file paths or code snippets in the part people read; put pointers in Agent notes. A prototype
   snippet that states a decision exactly (a schema, a type) may go there, trimmed to the decision.
 - One issue per ticket. Never one combined issue.

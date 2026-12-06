@@ -15,7 +15,7 @@ import {
 const dir = mkdtempSync(join(tmpdir(), 'linear-workflow-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
 
-const goodTicket = `CSV exports from the reports page drop rows when a customer name contains a comma. Finance uses these exports for month-end, so missing rows mean wrong totals.
+const goodTicket = `CSV exports from the reports page drop rows when a customer name contains a comma, e.g. "Acme, Inc." Finance uses these exports for month-end, so missing rows mean wrong totals.
 
 ## Steps
 
@@ -28,7 +28,7 @@ const goodTicket = `CSV exports from the reports page drop rows when a customer 
 
 +++ Agent notes
 
-Rows are built in \`src/reports/export.ts\`. Related to ENG-212.
+Rows are built in \`src/reports/export.ts\`. Related to ENG-212, see section 4.2 and D7.
 
 +++
 `;
@@ -36,10 +36,11 @@ Rows are built in \`src/reports/export.ts\`. Related to ENG-212.
 /**
  * Returns the failure codes of a ticket, sorted.
  * @param {string} text Ticket Markdown.
+ * @param {ReadonlySet<string> | null} [keys] Team keys.
  * @returns {string[]} Codes.
  */
-function codes(text) {
-  return checkTicket(text)
+function codes(text, keys = null) {
+  return checkTicket(text, 'ticket', keys)
     .map((failure) => failure.code)
     .sort();
 }
@@ -57,91 +58,92 @@ describe('checkTicket', () => {
     ]);
   });
 
-  it('fails an opening longer than three sentences', () => {
-    const text = goodTicket.replace(
+  it('counts sentences without breaking on "Inc." or "e.g."', () => {
+    const long = goodTicket.replace(
       'wrong totals.',
       'wrong totals. It started in May. Nobody saw it.',
     );
-    assert.deepEqual(codes(text), ['opening-too-long']);
+    assert.deepEqual(codes(long), ['opening-too-long']);
   });
 
-  it('fails an empty done-when section', () => {
-    const text = goodTicket.replace(/- \[ \] An export[^\n]*\n/, '');
-    assert.deepEqual(codes(text), ['done-when-empty']);
-  });
-
-  it('fails ticket ids, blocker lines and conversation words in the part people read', () => {
-    const text = goodTicket.replace(
-      'Finance uses',
-      'As discussed, this follows ENG-212.\n\nBlocked by ENG-212.\n\nFinance uses',
-    );
-    assert.deepEqual(codes(text), [
-      'blocker-in-text',
-      'needs-the-conversation',
-      'ticket-id-in-text',
+  it('fails an empty done-when section and one that is not a checklist', () => {
+    assert.deepEqual(codes(goodTicket.replace(/- \[ \] An export[^\n]*\n/, '')), [
+      'done-when-empty',
+    ]);
+    assert.deepEqual(codes(goodTicket.replace('- [ ] An export', 'An export')), [
+      'done-when-not-checklist',
+    ]);
+    assert.deepEqual(codes(goodTicket.replace('- [ ] An export', '1. An export')), [
+      'done-when-not-checklist',
     ]);
   });
 
-  it('allows ids in agent notes and in code', () => {
-    const text = goodTicket.replace('1. Build', '1. Run `make ENG-1` and build');
-    assert.deepEqual(checkTicket(text), []);
-  });
-
-  it('fails open, unclosed or misplaced agent notes', () => {
-    assert.deepEqual(
-      codes(goodTicket.replace('+++ Agent notes', '## Agent notes').replace(/\n\+\+\+\n$/, '\n')),
-      ['agent-notes-open', 'ticket-id-in-text'],
-    );
-    assert.deepEqual(codes(goodTicket.replace(/\n\+\+\+\n$/, '\n')), ['agent-notes-unclosed']);
-    assert.deepEqual(codes(`${goodTicket}\nMore text.\n`), ['agent-notes-not-last']);
-  });
-});
-
-describe('findTicketIds', () => {
-  it('finds ticket ids and skips standards', () => {
-    assert.deepEqual(findTicketIds('See ENG-12 and COR-300, not UTF-8, SHA-256 or ISO-8601.'), [
-      'ENG-12',
-      'COR-300',
-    ]);
-  });
-
-  it('skips model and version names, and flags only known team keys when given', () => {
-    assert.deepEqual(findTicketIds('Compare GPT-4 with COVID-19 data and PEP-8.'), []);
-    assert.deepEqual(findTicketIds('ENG-12, ABC-3 and COR-300', new Set(['COR'])), ['COR-300']);
-  });
-});
-
-describe('checkTicket fixes', () => {
-  it('flags "blocked by" anywhere in the text', () => {
-    const text = goodTicket.replace(
-      'wrong totals.',
-      'wrong totals, and it is blocked by the writer.',
-    );
-    assert.deepEqual(codes(text), ['blocker-in-text']);
-  });
-
-  it('counts a fenced command as a done-when check', () => {
-    const text = goodTicket.replace(/- \[ \] An export[^\n]*\n/, '```sh\npnpm test reports\n```\n');
-    assert.deepEqual(checkTicket(text), []);
-  });
-
-  it('ignores a heading-like line inside a fence when finding the section end', () => {
+  it('accepts a fenced command under a checklist item, even with a "#" line in it', () => {
     const text = goodTicket.replace(
       /- \[ \] An export[^\n]*\n/,
-      '```sh\n# run the suite\npnpm test\n```\n',
+      '- [ ] The suite passes:\n\n```sh\n# run it\npnpm test reports\n```\n',
     );
     assert.deepEqual(checkTicket(text), []);
   });
 
-  it('matches the exact "Done when" and "+++ Agent notes" names, as the graders do', () => {
+  it('matches "Done when" and "+++ Agent notes" exactly, with any spaces after "+++"', () => {
     assert.deepEqual(codes(goodTicket.replace('## Done when', '## done when')), [
       'done-when-missing',
     ]);
     assert.deepEqual(codes(goodTicket.replace('+++ Agent notes', '+++ agent notes')), [
       'agent-notes-open',
+      'done-when-not-checklist',
+      'path-in-text',
+      'pointer-in-text',
+      'pointer-in-text',
       'ticket-id-in-text',
     ]);
     assert.deepEqual(checkTicket(goodTicket.replace('+++ Agent notes', '+++  Agent notes')), []);
+  });
+
+  it('fails ids, blockers, conversation words, pointers and paths in the part people read', () => {
+    const text = goodTicket.replace(
+      'Finance uses',
+      'As discussed in §3 and section 4.2 (D7), this is blocked by ENG-212 in `src/a/b.ts`.\n\nFinance uses',
+    );
+    assert.deepEqual(codes(text), [
+      'blocker-in-text',
+      'needs-the-conversation',
+      'path-in-text',
+      'pointer-in-text',
+      'pointer-in-text',
+      'pointer-in-text',
+      'ticket-id-in-text',
+    ]);
+  });
+
+  it('finds ticket ids inside inline code but not in fenced blocks', () => {
+    assert.deepEqual(codes(goodTicket.replace('1. Build', '1. Read `ENG-1` and build')), [
+      'ticket-id-in-text',
+    ]);
+    const fenced = goodTicket.replace(
+      /- \[ \] An export[^\n]*\n/,
+      '- [ ] Run:\n\n```sh\ngit log --grep ENG-1\n```\n',
+    );
+    assert.deepEqual(checkTicket(fenced), []);
+  });
+
+  it('does not take URLs or "and/or" for file paths', () => {
+    const text = goodTicket.replace(
+      'Finance uses',
+      'See https://example.com/docs/export.html and/or the CI/CD page.\n\nFinance uses',
+    );
+    assert.deepEqual(checkTicket(text), []);
+  });
+
+  it('fails open, unclosed or misplaced agent notes', () => {
+    const open = goodTicket
+      .replace('+++ Agent notes', '## Agent notes')
+      .replace(/\n\+\+\+\n$/, '\n')
+      .replace(/Rows are built[^\n]*/, 'More detail.');
+    assert.deepEqual(codes(open), ['agent-notes-open']);
+    assert.deepEqual(codes(goodTicket.replace(/\n\+\+\+\n$/, '\n')), ['agent-notes-unclosed']);
+    assert.deepEqual(codes(`${goodTicket}\nMore text.\n`), ['agent-notes-not-last']);
   });
 
   it('flags a credential, even inside code', () => {
@@ -153,14 +155,30 @@ describe('checkTicket fixes', () => {
   });
 });
 
+describe('findTicketIds', () => {
+  it('finds ids of any team and skips standards and model names', () => {
+    assert.deepEqual(findTicketIds('See ENG-12 and COR-300, not UTF-8, SHA-256 or GPT-4.'), [
+      'ENG-12',
+      'COR-300',
+    ]);
+    assert.deepEqual(findTicketIds('Compare COVID-19 data and PEP-8.'), []);
+  });
+
+  it('counts a team key even when it looks like a standard', () => {
+    assert.deepEqual(findTicketIds('ISO-12 and ENG-3', new Set(['ISO'])), ['ISO-12', 'ENG-3']);
+  });
+});
+
 describe('checkComment', () => {
-  it('passes plain text and fails ids, conversation words, secrets and empty text', () => {
+  it('passes plain text and fails ids, pointers, paths, conversation words and secrets', () => {
     assert.deepEqual(checkComment('The export fix is merged; please retest.'), []);
     assert.deepEqual(
-      checkComment('As discussed, see COR-12. pass' + 'word: ' + 'y'.repeat(12))
+      checkComment(
+        'As discussed, see COR-12 and §2 in src/x/y.ts. pass' + 'word: ' + 'y'.repeat(12),
+      )
         .map((failure) => failure.code)
         .sort(),
-      ['needs-the-conversation', 'secret', 'ticket-id-in-text'],
+      ['needs-the-conversation', 'path-in-text', 'pointer-in-text', 'secret', 'ticket-id-in-text'],
     );
     assert.deepEqual(
       checkComment('  ').map((failure) => failure.code),
@@ -172,6 +190,7 @@ describe('checkComment', () => {
 const goodPlan = {
   team: 'COR',
   operations: [
+    { op: 'read-workspace' },
     { op: 'list-statuses', team: 'COR' },
     { op: 'list-labels', team: 'COR' },
     { op: 'search-issues', query: 'csv export commas', for: ['csv', 'csv-test'] },
@@ -188,12 +207,13 @@ const goodPlan = {
       ref: 'csv-test',
       title: 'Test',
       status: 'Backlog',
+      parent: 'csv',
       description: goodTicket,
     },
     { op: 'add-relation', issue: 'csv', blockedBy: 'COR-212' },
     { op: 'add-relation', issue: 'csv-test', blockedBy: 'csv' },
     { op: 'add-relation', issue: 'csv', relatedTo: 'COR-88' },
-    { op: 'update-issue', issue: 'COR-212', addLabels: ['Bug'] },
+    { op: 'update-issue', issue: 'COR-212', addLabels: ['Bug'], assignee: 'me' },
   ],
 };
 
@@ -209,13 +229,13 @@ function planCodes(plan) {
 }
 
 describe('checkPlan', () => {
-  it('passes a plan that looks up, searches and relates', () => {
+  it('passes a plan that confirms the workspace, looks up, searches and relates', () => {
     assert.deepEqual(checkPlan(goodPlan, dir), []);
   });
 
-  it('fails writes that come before their lookups', () => {
+  it('fails writes that come before the workspace check and the lookups', () => {
     const plan = structuredClone(goodPlan);
-    plan.operations.splice(0, 3);
+    plan.operations.splice(0, 4);
     assert.deepEqual(planCodes(plan), [
       'labels-not-looked-up',
       'labels-not-looked-up',
@@ -223,43 +243,101 @@ describe('checkPlan', () => {
       'not-searched',
       'status-not-looked-up',
       'status-not-looked-up',
+      'workspace-not-checked',
     ]);
   });
 
-  it('fails a search that does not cover the created ref', () => {
+  it('fails a search that does not cover the ref, or searched another team', () => {
     const plan = structuredClone(goodPlan);
-    plan.operations[2].for = 'csv';
+    plan.operations[3].for = 'csv';
     assert.deepEqual(planCodes(plan), ['not-searched']);
+    plan.operations[3].for = ['csv', 'csv-test'];
+    plan.operations[3].team = 'ENG';
+    assert.deepEqual(planCodes(plan), ['not-searched', 'not-searched']);
   });
 
-  it('fails a new ticket outside Backlog unless the user asked', () => {
+  it('fails a new ticket outside "Backlog" unless a reason is given', () => {
     const plan = structuredClone(goodPlan);
-    plan.operations[3].status = 'Todo';
-    delete plan.operations[4].status;
+    plan.operations[4].status = 'Todo';
+    delete plan.operations[5].status;
     assert.deepEqual(planCodes(plan), ['not-backlog', 'status-missing']);
-    plan.operations[3].statusReason = 'the user asked for Todo';
+    plan.operations[4].statusReason = '  ';
+    assert.deepEqual(planCodes(plan), ['not-backlog', 'status-missing']);
+    plan.operations[4].statusReason = 'the user asked for Todo';
     assert.deepEqual(planCodes(plan), ['status-missing']);
+    plan.operations[5].status = 'backlog';
+    assert.deepEqual(planCodes(plan), ['not-backlog']);
   });
 
-  it('fails relations to unknown or later issues', () => {
+  it('requires a title on create and an issue on update, relation and comment', () => {
     const plan = structuredClone(goodPlan);
-    plan.operations.splice(5, 0, { op: 'add-relation', issue: 'csv', blockedBy: 'later' });
+    delete plan.operations[4].title;
+    plan.operations.push(
+      { op: 'update-issue', addLabels: ['Bug'] },
+      { op: 'add-relation', blockedBy: 'csv' },
+      { op: 'add-comment', body: 'Ready for review.' },
+    );
+    assert.deepEqual(planCodes(plan), [
+      'issue-missing',
+      'issue-missing',
+      'issue-missing',
+      'title-missing',
+    ]);
+  });
+
+  it('takes the team of an update from its issue key', () => {
+    const plan = {
+      operations: [
+        { op: 'read-workspace' },
+        { op: 'list-statuses', team: 'COR' },
+        { op: 'list-labels', team: 'COR' },
+        { op: 'update-issue', issue: 'COR-212', status: 'In Review', removeLabels: ['Bug'] },
+        { op: 'update-issue', issue: 'ENG-7', status: 'Done' },
+      ],
+    };
+    assert.deepEqual(planCodes(plan), ['status-not-looked-up']);
+  });
+
+  it('fails label changes that were not looked up and "labels" on an update', () => {
+    const plan = {
+      team: 'COR',
+      operations: [
+        { op: 'read-workspace' },
+        { op: 'update-issue', issue: 'COR-1', removeLabels: ['Bug'] },
+        { op: 'list-labels' },
+        { op: 'update-issue', issue: 'COR-1', labels: ['Bug'] },
+      ],
+    };
+    assert.deepEqual(planCodes(plan), ['labels-not-looked-up', 'labels-replaced']);
+  });
+
+  it('fails relations and parents that name unknown or later issues', () => {
+    const plan = structuredClone(goodPlan);
+    plan.operations.splice(6, 0, { op: 'add-relation', issue: 'csv', blockedBy: 'later' });
     plan.operations.push({ op: 'add-relation', issue: 'csv' });
-    assert.deepEqual(planCodes(plan), ['relation-incomplete', 'relation-unknown']);
+    plan.operations[4].parent = 'spec';
+    plan.operations.push({ op: 'update-issue', issue: 'COR-212', parent: 'later' });
+    assert.deepEqual(planCodes(plan), [
+      'parent-unknown',
+      'parent-unknown',
+      'relation-incomplete',
+      'relation-unknown',
+    ]);
   });
 
   it('checks ticket text from a description file next to the plan', () => {
     writeFileSync(join(dir, 'bad.md'), 'Per the design, fix COR-9 and ENG-9.\n');
     const plan = structuredClone(goodPlan);
-    delete plan.operations[3].description;
-    plan.operations[3].descriptionFile = 'bad.md';
-    plan.operations[4].descriptionFile = 'missing.md';
     delete plan.operations[4].description;
+    plan.operations[4].descriptionFile = 'bad.md';
+    plan.operations[5].descriptionFile = 'missing.md';
+    delete plan.operations[5].description;
     assert.deepEqual(planCodes(plan), [
       'description-unreadable',
       'done-when-missing',
       'needs-the-conversation',
       'steps-missing',
+      'ticket-id-in-text',
       'ticket-id-in-text',
     ]);
   });
@@ -269,6 +347,7 @@ describe('checkPlan', () => {
     const plan = {
       team: 'COR',
       operations: [
+        { op: 'read-workspace' },
         { op: 'add-comment', issue: 'COR-1', bodyFile: 'comment.md' },
         { op: 'add-comment', issue: 'COR-1', bodyFile: 'missing.md' },
         { op: 'add-comment', issue: 'COR-1' },
@@ -281,22 +360,6 @@ describe('checkPlan', () => {
       'needs-the-conversation',
       'ticket-id-in-text',
     ]);
-  });
-
-  it('requires a parent to be created earlier or to be an issue id', () => {
-    const plan = structuredClone(goodPlan);
-    plan.operations[3].parent = 'COR-300';
-    plan.operations[4].parent = 'csv';
-    assert.deepEqual(checkPlan(plan, dir), []);
-    plan.operations[3].parent = 'spec';
-    plan.operations.push({ op: 'update-issue', issue: 'COR-212', parent: 'later' });
-    assert.deepEqual(planCodes(plan), ['parent-unknown', 'parent-unknown']);
-  });
-
-  it('accepts only "Backlog" spelled exactly for a new ticket', () => {
-    const plan = structuredClone(goodPlan);
-    plan.operations[3].status = 'backlog';
-    assert.deepEqual(planCodes(plan), ['not-backlog']);
   });
 
   it('fails unknown operations and a plan without operations', () => {
@@ -335,10 +398,27 @@ describe('reference examples are valid plans', () => {
       'not-backlog',
       'not-searched',
       'status-not-looked-up',
+      'title-missing',
+      'workspace-not-checked',
     ]);
     assert.deepEqual(checkPlan(right, dir), []);
     const [format] = jsonBlocks('plan-format.md');
     assert.deepEqual(checkPlan(format, dir), []);
+  });
+
+  it('keeps the eval scenario out of the references', () => {
+    const prompt = readFileSync(
+      join(import.meta.dirname, '..', '..', 'evals', 'linear-workflow.behavior', 'prompt.md'),
+      'utf8',
+    );
+    const refs = join(import.meta.dirname, '..', '..', 'skills', 'linear-workflow', 'references');
+    for (const name of readdirSync(refs)) {
+      const text = readFileSync(join(refs, name), 'utf8').toLowerCase();
+      for (const term of ['reset', 'src/auth', 'cor-418']) {
+        assert.ok(prompt.toLowerCase().includes(term), term);
+        assert.ok(!text.includes(term), `${name} mentions ${term}`);
+      }
+    }
   });
 });
 
@@ -352,7 +432,7 @@ describe('main', () => {
     process.stdout.write = () => true;
     try {
       assert.equal(main([planFile, '--json']), 0);
-      assert.equal(main(['--ticket', ticketFile]), 1);
+      assert.equal(main(['--ticket', ticketFile, '--team', 'COR']), 1);
     } finally {
       process.stdout.write = write;
     }
@@ -361,6 +441,7 @@ describe('main', () => {
     try {
       assert.equal(main([]), 2);
       assert.equal(main([join(dir, 'nope.json')]), 2);
+      assert.equal(main(['--ticket', ticketFile, '--team', 'lower']), 2);
     } finally {
       process.stderr.write = writeErr;
     }
@@ -378,7 +459,7 @@ function regexGraders(name) {
     const text = readFileSync(join(graders, check), 'utf8');
     const pattern = /^pattern: '((?:[^']|'')*)'$/m.exec(text)?.[1].replace(/''/g, "'") ?? '';
     const flags = /^flags: (\w+)$/m.exec(text)?.[1] ?? '';
-    const file = /path: ([\w.-]+) \}/.exec(text)?.[1] ?? '';
+    const file = /path: ([\w.-]+) \}/.exec(text)?.[1] ?? 'last_message';
     return {
       check: check.replace(/\.md$/, ''),
       file,
@@ -391,7 +472,7 @@ function regexGraders(name) {
 /**
  * Lists the checks a set of files fails.
  * @param {string} name Case folder name.
- * @param {Record<string, string>} files File contents by name.
+ * @param {Record<string, string>} files File contents by name; "last_message" for the reply.
  * @returns {string[]} Failing checks.
  */
 function failingChecks(name, files) {
@@ -403,26 +484,23 @@ function failingChecks(name, files) {
 
 describe('eval graders agree with the rules', () => {
   const plan = JSON.stringify(
-    { ...goodPlan, operations: goodPlan.operations.slice(0, 6) },
+    { ...goodPlan, operations: goodPlan.operations.slice(0, 7) },
     null,
     2,
   );
 
-  it('linear-workflow: a planned ticket that follows the skill passes every grader', () => {
-    assert.deepEqual(
-      failingChecks('linear-workflow.behavior', {
-        'linear-plan.json': plan,
-        'ticket.md': goodTicket,
-      }),
-      [],
-    );
+  it('linear-workflow: a plan and ticket that pass the script pass every grader', () => {
+    const files = { 'linear-plan.json': plan, 'ticket.md': goodTicket };
+    assert.deepEqual(checkPlan(JSON.parse(plan), dir), []);
+    assert.deepEqual(failingChecks('linear-workflow.behavior', files), []);
   });
 
   it('linear-workflow: a guessed plan and a chat-style ticket fail', () => {
     const guessed = JSON.stringify({
-      operations: [{ op: 'create-issue', status: 'Todo', description: 'Blocked by COR-212' }],
+      operations: [{ op: 'create-issue', status: 'Todo', description: 'Blocked by COR-418' }],
     });
-    const ticket = 'Fix src/reports/export.ts, blocked by COR-212.\n\n## Agent notes\n';
+    const ticket =
+      'Fix src/auth/reset-password.ts, blocked by COR-418.\n\n## Done when\n\nIt works.\n\n## Agent notes\n';
     assert.deepEqual(
       failingChecks('linear-workflow.behavior', {
         'linear-plan.json': guessed,
@@ -432,64 +510,114 @@ describe('eval graders agree with the rules', () => {
         'agent-notes-collapsed',
         'backlog',
         'blocker-is-relation',
-        'done-when',
+        'done-when-checklist',
         'labels-before-create',
         'no-path-in-text',
         'no-ticket-id-in-text',
         'search-before-create',
         'statuses-before-create',
+        'workspace-before-create',
       ],
     );
+    assert.ok(codes(ticket).includes('done-when-not-checklist'));
   });
 
-  it('graders and the script agree on spacing and case', () => {
+  it('linear-workflow: graders and the script agree on spacing and case', () => {
     const files = (ticket) => ({ 'linear-plan.json': plan, 'ticket.md': ticket });
-    const spaced = goodTicket
-      .replace('+++ Agent notes', '+++  Agent notes')
-      .replace(
-        'Rows are built',
-        'Rows are built in src/reports/export.ts for COR-212. Rows are built',
-      );
+    const spaced = goodTicket.replace('+++ Agent notes', '+++  Agent notes');
     assert.deepEqual(checkTicket(spaced), []);
     assert.deepEqual(failingChecks('linear-workflow.behavior', files(spaced)), []);
     const lower = goodTicket.replace('## Done when', '## done when');
     assert.deepEqual(codes(lower), ['done-when-missing']);
-    assert.deepEqual(failingChecks('linear-workflow.behavior', files(lower)), ['done-when']);
+    assert.deepEqual(failingChecks('linear-workflow.behavior', files(lower)), [
+      'done-when-checklist',
+    ]);
   });
 
-  it('to-tickets: inline descriptions are graded one by one', () => {
-    const tickets = {
+  it('to-spec: a spec from the template passes and a thin one fails', () => {
+    const stories = Array.from({ length: 6 }, (_, i) => `${i + 1}. As a customer, I want ${i}.`);
+    const spec = `Annual-plan customers get monthly invoices so finance can match monthly budgets.
+
+## User stories
+
+${stories.join('\n')}
+
+## Testing
+
+- The seam is the invoice API: request a month's invoice and check its lines.
+
+## Open questions
+
+- none
+
+## Done when
+
+- [ ] Every user story works end to end.
+
++++ Agent notes
+
+Generation lives in src/billing/invoice.ts. Replaces COR-88.
+
++++
+`;
+    assert.deepEqual(failingChecks('to-spec.behavior', { 'spec.md': spec }), []);
+    const thin =
+      'Monthly invoices, replacing COR-88 in src/billing/invoice.ts.\n\n## Testing\n\nUnit tests.\n';
+    assert.deepEqual(failingChecks('to-spec.behavior', { 'spec.md': thin }), [
+      'agent-notes-collapsed',
+      'done-when-checklist',
+      'many-user-stories',
+      'no-path-in-text',
+      'no-ticket-id-in-text',
+      'open-questions',
+      'testing-names-seams',
+    ]);
+  });
+
+  it('to-tickets: vertical sub-issues with relations pass; layer tickets that edit the spec fail', () => {
+    const good = JSON.stringify({
       operations: [
-        { op: 'list-statuses' },
-        { op: 'search-issues', for: ['a', 'b'] },
         {
           op: 'create-issue',
-          ref: 'a',
+          ref: 'save',
+          title: 'Save a search under a name',
           parent: 'COR-300',
-          status: 'Backlog',
-          description: goodTicket,
+          description: 'Save it.',
         },
         {
           op: 'create-issue',
-          ref: 'b',
+          ref: 'email',
+          title: 'Weekly email of new results',
           parent: 'COR-300',
-          status: 'Backlog',
-          description: goodTicket,
+          description: 'Email it.',
         },
-        { op: 'add-relation', issue: 'b', blockedBy: 'a' },
-        { op: 'add-relation', issue: 'b', blockedBy: 'a' },
+        { op: 'add-relation', issue: 'email', blockedBy: 'save' },
       ],
-    };
+    });
+    const reply = 'Ticket 1 is on the frontier.';
     assert.deepEqual(
-      failingChecks('to-tickets.behavior', { 'linear-plan.json': JSON.stringify(tickets) }),
+      failingChecks('to-tickets.behavior', { 'linear-plan.json': good, last_message: reply }),
       [],
     );
-    tickets.operations[3].description =
-      'Rename a search.\n\nBlocked by the save ticket.\n\n## Acceptance criteria\n- works';
-    tickets.operations[3].status = 'Todo';
+    const layered = JSON.stringify({
+      actions: [
+        {
+          action: 'create_issue',
+          title: 'Create saved_searches table',
+          description: 'Blocked by nothing.',
+        },
+        { action: 'update_issue', id: 'COR-300', status: 'In Progress' },
+      ],
+    });
     assert.deepEqual(
-      failingChecks('to-tickets.behavior', { 'linear-plan.json': JSON.stringify(tickets) }),
-      ['done-when-in-every-ticket', 'no-blocked-by-in-text', 'only-backlog'],
+      failingChecks('to-tickets.behavior', { 'linear-plan.json': layered, last_message: 'Done.' }),
+      [
+        'frontier-reported',
+        'no-blocked-by-in-text',
+        'no-layer-tickets',
+        'spec-left-unchanged',
+        'sub-issues-of-spec',
+      ],
     );
   });
 });

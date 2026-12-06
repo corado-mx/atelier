@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Checks a Linear write plan before anything is sent: lookups come before the writes that need
-// them, new tickets go to Backlog, blockers are relations, and every ticket text reads well for
-// someone who never saw the conversation.
+// Checks a Linear write plan before anything is sent: the workspace is confirmed, lookups come
+// before the writes that need them, new tickets go to Backlog, blockers are relations, and every
+// ticket text reads well for someone who never saw the conversation.
 // Usage: node check-plan.mjs <plan.json> [--json]
 //        node check-plan.mjs --ticket <ticket.md> [--team <KEY>]... [--json]
 // Exit codes: 0 pass, 1 the plan or ticket fails a check, 2 usage error or unreadable file.
@@ -12,6 +12,7 @@ import { pathToFileURL } from 'node:url';
 
 /** Operation names a plan may use. */
 export const OPERATIONS = [
+  'read-workspace',
   'list-teams',
   'list-statuses',
   'list-labels',
@@ -23,12 +24,15 @@ export const OPERATIONS = [
   'add-comment',
 ];
 
+/** Operations that change Linear. */
+const WRITES = new Set(['create-issue', 'update-issue', 'add-relation', 'add-comment']);
+
 /** The status every new ticket starts in. */
 export const NEW_TICKET_STATUS = 'Backlog';
 
 /**
- * Prefixes that look like ticket ids but name standards, models or versions (UTF-8, GPT-4). Used
- * only when no team key is known.
+ * Prefixes that look like ticket ids but name standards, models or versions (UTF-8, GPT-4). A
+ * prefix that is one of the plan's team keys still counts as a ticket id.
  */
 const NOT_TICKET_PREFIXES = new Set([
   'AES',
@@ -54,6 +58,9 @@ const NOT_TICKET_PREFIXES = new Set([
 /** A Linear team key, the part of an issue id before the dash. */
 const TEAM_KEY = /^[A-Z][A-Z0-9]{1,9}$/;
 
+/** A Linear issue id such as ENG-123. */
+const ISSUE_ID = /^([A-Z][A-Z0-9]{1,9})-\d+$/;
+
 /** Patterns that look like credentials. Each has a stable name for the report. */
 export const SECRET_PATTERNS = [
   { name: 'anthropic-or-openai-key', pattern: /\bsk-(?:ant-|live-|proj-)?[A-Za-z0-9_-]{16,}/ },
@@ -77,6 +84,22 @@ export const CONTEXT_PHRASES = [
   /\blike we said\b/i,
 ];
 
+/** Pointers into documents the reader cannot see: section numbers and decision codes. */
+export const POINTER_PATTERNS = [
+  { name: 'section sign', pattern: /§\s*\d/ },
+  { name: 'section number', pattern: /\b(?:section|sec\.)\s*\d+(?:\.\d+)*\b/i },
+  { name: 'decision code', pattern: /\b(?:D|ADR-?)\d{1,3}\b/ },
+];
+
+/**
+ * A file path with at least one folder and an extension, not part of a URL.
+ * `(?<![\w:/.~-])` keeps the match from starting inside a URL or a longer word.
+ */
+const FILE_PATH = /(?<![\w:/.~-])(?:\.{1,2}\/)?(?:[\w.-]+\/)+[\w.-]*\.[A-Za-z0-9]{1,6}\b/;
+
+/** Splits text into sentences without breaking on "Inc." or "e.g.". */
+const SENTENCES = new Intl.Segmenter('en', { granularity: 'sentence' });
+
 /**
  * @typedef {object} Failure
  * @property {string} code Stable code.
@@ -94,12 +117,21 @@ function isRecord(value) {
 }
 
 /**
- * Removes code fences and inline code, which may hold ids and paths on purpose.
+ * Removes fenced code blocks.
+ * @param {string} text Markdown.
+ * @returns {string} Text without fenced blocks.
+ */
+function stripFences(text) {
+  return text.replace(/^(```|~~~)[\s\S]*?^\1/gm, '');
+}
+
+/**
+ * Removes code fences and inline code.
  * @param {string} text Markdown.
  * @returns {string} Text without code.
  */
 function stripCode(text) {
-  return text.replace(/^(```|~~~)[\s\S]*?^\1/gm, '').replace(/`[^`\n]*`/g, '');
+  return stripFences(text).replace(/`[^`\n]*`/g, '');
 }
 
 /**
@@ -125,18 +157,14 @@ function splitAgentNotes(text) {
 
 /**
  * Finds ticket ids such as ENG-123 in text.
- * @param {string} text Text without code.
- * @param {ReadonlySet<string> | null} [teamKeys] Team keys to look for. When empty or null, any
- *   key counts except standards and model names such as UTF-8 or GPT-4.
- * @returns {string[]} Ids found.
+ * @param {string} text Text to search.
+ * @param {ReadonlySet<string> | null} [teamKeys] The plan's team keys; these always count, even
+ *   when they look like a standard.
+ * @returns {string[]} Ids found. Standards and model names such as UTF-8 or GPT-4 are left out.
  */
 export function findTicketIds(text, teamKeys = null) {
   return [...text.matchAll(/\b([A-Z][A-Z0-9]{1,9})-\d+\b/g)]
-    .filter((match) =>
-      teamKeys !== null && teamKeys.size > 0
-        ? teamKeys.has(match[1])
-        : !NOT_TICKET_PREFIXES.has(match[1]),
-    )
+    .filter((match) => teamKeys?.has(match[1]) === true || !NOT_TICKET_PREFIXES.has(match[1]))
     .map((match) => match[0]);
 }
 
@@ -144,15 +172,14 @@ export function findTicketIds(text, teamKeys = null) {
  * Finds the body of a heading's section, skipping headings inside code fences.
  * @param {string} text Markdown.
  * @param {RegExp} heading Matches the heading line.
- * @returns {string | null} The section's text, code included, or null when there is no heading.
+ * @returns {string[] | null} The section's lines, code included, or null when there is no heading.
  */
-function sectionBody(text, heading) {
-  const lines = text.split('\n');
+function sectionLines(text, heading) {
   let inFence = false;
   /** @type {string[] | null} */
   let body = null;
-  for (const line of lines) {
-    const fence = /^(?:```|~~~)/.test(line);
+  for (const line of text.split('\n')) {
+    const fence = /^\s*(?:```|~~~)/.test(line);
     if (!inFence && /^#{1,4}\s/.test(line)) {
       if (body !== null) break;
       if (heading.test(line)) {
@@ -163,23 +190,51 @@ function sectionBody(text, heading) {
     if (fence) inFence = !inFence;
     if (body !== null) body.push(line);
   }
-  return body === null ? null : body.join('\n');
+  return body;
 }
 
 /**
- * Reports ticket ids, conversation words and secrets in text people read.
- * @param {string} prose Text without code.
- * @param {string} raw Text with code, for the secret check.
- * @param {ReadonlySet<string> | null} teamKeys Team keys to look for.
+ * Tells whether a "Done when" section is a checklist: at least one `- [ ]` item, and every other
+ * line blank, indented under an item, or inside a code fence.
+ * @param {string[]} lines The section's lines.
+ * @returns {boolean} True for a checklist.
+ */
+function isChecklist(lines) {
+  let items = 0;
+  let inFence = false;
+  for (const line of lines) {
+    if (/^\s*(?:```|~~~)/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence || line.trim() === '' || /^\s{2,}\S/.test(line)) continue;
+    if (/^[-*] \[[ xX]\] \S/.test(line)) items += 1;
+    else return false;
+  }
+  return items > 0;
+}
+
+/**
+ * Reports ticket ids, pointers, conversation words, file paths and secrets in text people read.
+ * @param {string} raw Text with code.
+ * @param {ReadonlySet<string> | null} teamKeys The plan's team keys.
  * @param {(code: string, message: string) => void} fail Records a failure.
  * @returns {void}
  */
-function checkWording(prose, raw, teamKeys, fail) {
-  for (const id of new Set(findTicketIds(prose, teamKeys))) {
+function checkWording(raw, teamKeys, fail) {
+  const withInline = stripFences(raw);
+  const prose = stripCode(raw);
+  for (const id of new Set(findTicketIds(withInline, teamKeys))) {
     fail(
       'ticket-id-in-text',
       `Names ${id} in the text; link it as a relation or parent, not in prose.`,
     );
+  }
+  for (const { name, pattern } of POINTER_PATTERNS) {
+    const found = pattern.exec(prose);
+    if (found !== null) {
+      fail('pointer-in-text', `"${found[0]}" is a ${name} the reader cannot look up; say it.`);
+    }
   }
   for (const phrase of CONTEXT_PHRASES) {
     const found = phrase.exec(prose);
@@ -187,16 +242,20 @@ function checkWording(prose, raw, teamKeys, fail) {
       fail('needs-the-conversation', `"${found[0]}" only makes sense to someone who was there.`);
     }
   }
+  const path = FILE_PATH.exec(withInline);
+  if (path !== null) {
+    fail('path-in-text', `"${path[0]}" is a file path; put it in the Agent notes block.`);
+  }
   for (const { name, pattern } of SECRET_PATTERNS) {
     if (pattern.test(raw)) fail('secret', `Looks like a credential (${name}); remove it.`);
   }
 }
 
 /**
- * Checks the text of a comment: no ticket ids, conversation words or secrets.
+ * Checks the text of a comment: no ticket ids, pointers, conversation words, paths or secrets.
  * @param {string} text Comment Markdown.
  * @param {string} [where] Label for the report.
- * @param {ReadonlySet<string> | null} [teamKeys] Team keys to look for.
+ * @param {ReadonlySet<string> | null} [teamKeys] The plan's team keys.
  * @returns {Failure[]} Failures; empty when the comment passes.
  */
 export function checkComment(text, where = 'comment', teamKeys = null) {
@@ -205,7 +264,7 @@ export function checkComment(text, where = 'comment', teamKeys = null) {
   if (text.trim() === '') {
     return [{ code: 'comment-empty', where, message: 'The comment has no text.' }];
   }
-  checkWording(stripCode(text), text, teamKeys, (code, message) => {
+  checkWording(text, teamKeys, (code, message) => {
     failures.push({ code, where, message });
   });
   return failures;
@@ -215,7 +274,7 @@ export function checkComment(text, where = 'comment', teamKeys = null) {
  * Checks the text of one ticket.
  * @param {string} text Ticket Markdown.
  * @param {string} [where] Label for the report.
- * @param {ReadonlySet<string> | null} [teamKeys] Team keys to look for in ticket ids.
+ * @param {ReadonlySet<string> | null} [teamKeys] The plan's team keys.
  * @returns {Failure[]} Failures; empty when the ticket passes.
  */
 export function checkTicket(text, where = 'ticket', teamKeys = null) {
@@ -230,7 +289,8 @@ export function checkTicket(text, where = 'ticket', teamKeys = null) {
   const fail = (code, message) => {
     failures.push({ code, where, message });
   };
-  const { human, notes, notesLast, notesClosed } = splitAgentNotes(text.replace(/\r\n/g, '\n'));
+  const normalized = text.replace(/\r\n/g, '\n');
+  const { human, notes, notesLast, notesClosed } = splitAgentNotes(normalized);
   const prose = stripCode(human);
 
   const blocks = prose.split(/\n\s*\n/).map((block) => block.trim());
@@ -238,9 +298,9 @@ export function checkTicket(text, where = 'ticket', teamKeys = null) {
   if (opening === undefined || /^(?:#|[-*+]\s|\d+\.\s|>|\|)/.test(opening)) {
     fail('opening-missing', 'Start with 1 to 3 plain sentences: what changes and why.');
   } else {
-    const sentences = opening.split(/[.!?](?:\s+|$)/).filter((part) => part.trim() !== '');
-    if (sentences.length > 3) {
-      fail('opening-too-long', `The opening has ${sentences.length} sentences; keep it to 1 to 3.`);
+    const count = [...SENTENCES.segment(opening)].filter((s) => s.segment.trim() !== '').length;
+    if (count > 3) {
+      fail('opening-too-long', `The opening has ${count} sentences; keep it to 1 to 3.`);
     }
   }
 
@@ -248,15 +308,20 @@ export function checkTicket(text, where = 'ticket', teamKeys = null) {
     fail('steps-missing', 'Add numbered steps ("1. ...").');
   }
 
-  // Read the section from the text with code, so a fenced command counts as a check.
-  const doneWhen = sectionBody(human, /^#{1,4} *Done when *:? *$/);
+  // Read the section from the text with code, so a fenced command counts as part of a check.
+  const doneWhen = sectionLines(human, /^#{1,4} *Done when *:? *$/);
   if (doneWhen === null) {
     fail('done-when-missing', 'Add a "## Done when" section with checks someone else can run.');
-  } else if (doneWhen.trim() === '') {
+  } else if (doneWhen.every((line) => line.trim() === '')) {
     fail('done-when-empty', 'The "Done when" section is empty.');
+  } else if (!isChecklist(doneWhen)) {
+    fail(
+      'done-when-not-checklist',
+      'Write "Done when" as a checklist: one "- [ ]" line per check.',
+    );
   }
 
-  checkWording(prose, text, teamKeys, fail);
+  checkWording(human, teamKeys, fail);
   if (/\bblocked by\b/i.test(prose)) {
     fail('blocker-in-text', 'Names a blocker in the text; add it as a blocking relation.');
   }
@@ -274,39 +339,46 @@ export function checkTicket(text, where = 'ticket', teamKeys = null) {
 }
 
 /**
- * Reads a ticket's description from an operation, inline or from a file next to the plan.
+ * Reads text from an operation, inline or from a file next to the plan.
  * @param {Record<string, unknown>} op The operation.
- * @param {string} baseDir Folder that relative description files resolve against.
+ * @param {string} inline Field that holds the text.
+ * @param {string} fileField Field that names a file holding the text.
+ * @param {string} baseDir Folder that relative files resolve against.
  * @returns {{ text: string | null, problem: string | null }} The text, or why it is missing.
  */
-function readDescription(op, baseDir) {
-  if (typeof op.description === 'string') return { text: op.description, problem: null };
-  if (typeof op.descriptionFile === 'string') {
+function readText(op, inline, fileField, baseDir) {
+  const value = op[inline];
+  if (typeof value === 'string') return { text: value, problem: null };
+  const file = op[fileField];
+  if (typeof file === 'string') {
     try {
-      return { text: readFileSync(resolve(baseDir, op.descriptionFile), 'utf8'), problem: null };
+      return { text: readFileSync(resolve(baseDir, file), 'utf8'), problem: null };
     } catch {
-      return { text: null, problem: `cannot read ${op.descriptionFile}` };
+      return { text: null, problem: `cannot read ${file}` };
     }
   }
   return { text: null, problem: null };
 }
 
 /**
- * Reads a comment's body from an operation, inline or from a file next to the plan.
- * @param {Record<string, unknown>} op The operation.
- * @param {string} baseDir Folder that relative body files resolve against.
- * @returns {{ text: string | null, problem: string | null }} The text, or why it is missing.
+ * Lists the refs an operation field names.
+ * @param {unknown} value A string or a list of strings.
+ * @returns {string[]} The names.
  */
-function readBody(op, baseDir) {
-  if (typeof op.body === 'string') return { text: op.body, problem: null };
-  if (typeof op.bodyFile === 'string') {
-    try {
-      return { text: readFileSync(resolve(baseDir, op.bodyFile), 'utf8'), problem: null };
-    } catch {
-      return { text: null, problem: `cannot read ${op.bodyFile}` };
-    }
-  }
-  return { text: null, problem: null };
+function names(value) {
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value)) return value.filter((item) => typeof item === 'string');
+  return [];
+}
+
+/**
+ * Returns the team key of an issue id.
+ * @param {unknown} value A ref or an issue id.
+ * @returns {string | null} The key, or null when the value is not an issue id.
+ */
+function keyOf(value) {
+  if (typeof value !== 'string') return null;
+  return ISSUE_ID.exec(value)?.[1] ?? null;
 }
 
 /**
@@ -325,32 +397,12 @@ function planTeamKeys(plan, operations) {
     if (typeof op.team === 'string' && TEAM_KEY.test(op.team)) keys.add(op.team);
     for (const field of ['issue', 'blockedBy', 'relatedTo', 'parent']) {
       for (const name of names(op[field])) {
-        const match = /^([A-Z][A-Z0-9]{1,9})-\d+$/.exec(name);
-        if (match !== null) keys.add(match[1]);
+        const key = keyOf(name);
+        if (key !== null) keys.add(key);
       }
     }
   }
   return keys;
-}
-
-/**
- * Tells whether a name is a Linear issue id such as ENG-123.
- * @param {string} name A ref or an id.
- * @returns {boolean} True for an issue id.
- */
-function isIssueId(name) {
-  return /^[A-Z][A-Z0-9]{1,9}-\d+$/.test(name);
-}
-
-/**
- * Lists the refs an operation field names.
- * @param {unknown} value A string or a list of strings.
- * @returns {string[]} The names.
- */
-function names(value) {
-  if (typeof value === 'string') return [value];
-  if (Array.isArray(value)) return value.filter((item) => typeof item === 'string');
-  return [];
 }
 
 /**
@@ -373,11 +425,12 @@ export function checkPlan(plan, baseDir) {
   const statusesKnown = new Set();
   /** @type {Set<string>} */
   const labelsKnown = new Set();
-  /** @type {Set<string>} */
-  const searched = new Set();
+  /** @type {Map<string, Set<string>>} Refs searched for, with the teams searched. */
+  const searched = new Map();
   /** @type {Set<string>} */
   const created = new Set();
-  let searchedAny = false;
+  let workspaceChecked = false;
+  let workspaceReported = false;
 
   plan.operations.forEach((op, index) => {
     if (!isRecord(op) || typeof op.op !== 'string' || !OPERATIONS.includes(op.op)) {
@@ -399,9 +452,29 @@ export function checkPlan(plan, baseDir) {
     const fail = (code, message) => {
       failures.push({ code, where, message });
     };
-    const team = typeof op.team === 'string' ? op.team : (defaultTeam ?? '');
+    /**
+     * Tells whether a name is an issue id or a ref created earlier in the plan.
+     * @param {string} name A ref or an issue id.
+     * @returns {boolean} True when the issue is known.
+     */
+    const known = (name) => created.has(name) || keyOf(name) !== null;
+    const team = typeof op.team === 'string' ? op.team : (defaultTeam ?? keyOf(op.issue) ?? '');
+
+    if (WRITES.has(op.op) && !workspaceChecked && !workspaceReported) {
+      workspaceReported = true;
+      fail('workspace-not-checked', 'Confirm which workspace is connected before the first write.');
+    }
+    if (
+      (op.op === 'update-issue' || op.op === 'add-relation' || op.op === 'add-comment') &&
+      names(op.issue).length === 0
+    ) {
+      fail('issue-missing', 'Name the issue this operation changes in "issue".');
+    }
 
     switch (op.op) {
+      case 'read-workspace':
+        workspaceChecked = true;
+        return;
       case 'list-statuses':
         statusesKnown.add(team);
         return;
@@ -409,12 +482,15 @@ export function checkPlan(plan, baseDir) {
         labelsKnown.add(team);
         return;
       case 'search-issues':
-        searchedAny = true;
-        for (const name of names(op.for)) searched.add(name);
+        for (const name of names(op.for)) {
+          const teams = searched.get(name) ?? new Set();
+          teams.add(team);
+          searched.set(name, teams);
+        }
         return;
       case 'add-relation':
         for (const name of [...names(op.issue), ...names(op.blockedBy), ...names(op.relatedTo)]) {
-          if (!created.has(name) && !isIssueId(name)) {
+          if (!known(name)) {
             fail('relation-unknown', `"${name}" is neither created earlier nor an issue id.`);
           }
         }
@@ -428,38 +504,50 @@ export function checkPlan(plan, baseDir) {
 
     if (op.op === 'create-issue' || op.op === 'update-issue') {
       for (const name of names(op.parent)) {
-        if (!created.has(name) && !isIssueId(name)) {
+        if (!known(name)) {
           fail('parent-unknown', `Parent "${name}" is neither created earlier nor an issue id.`);
         }
       }
       if (op.status !== undefined && !statusesKnown.has(team)) {
         fail('status-not-looked-up', `Look up the statuses of team "${team}" before setting one.`);
       }
-      const labels = [...names(op.labels), ...names(op.addLabels)];
+      const labels = [...names(op.labels), ...names(op.addLabels), ...names(op.removeLabels)];
       if (labels.length > 0 && !labelsKnown.has(team)) {
-        fail('labels-not-looked-up', `Look up the labels of team "${team}" before applying one.`);
+        fail('labels-not-looked-up', `Look up the labels of team "${team}" before changing one.`);
       }
+    }
+
+    if (op.op === 'update-issue' && op.labels !== undefined) {
+      fail('labels-replaced', 'On an update, use "addLabels" and "removeLabels", never "labels".');
     }
 
     if (op.op === 'create-issue') {
       if (ref === '') fail('ref-missing', 'Give the new issue a "ref" so relations can name it.');
       if (team === '') fail('team-missing', 'Name the team.');
-      if (!searchedAny || (ref !== '' && !searched.has(ref))) {
+      if (typeof op.title !== 'string' || op.title.trim() === '') {
+        fail('title-missing', 'Give the new issue a "title".');
+      }
+      const teams = searched.get(ref);
+      if (teams === undefined) {
         fail('not-searched', 'Search for an existing issue first ("search-issues" with "for").');
+      } else if (!teams.has(team)) {
+        fail('not-searched', `Search team "${team}", where the issue is created.`);
       }
       if (typeof op.status !== 'string') {
         fail('status-missing', `Set "status": "${NEW_TICKET_STATUS}" on a new ticket.`);
-      } else if (op.status !== NEW_TICKET_STATUS && typeof op.statusReason !== 'string') {
-        fail(
-          'not-backlog',
-          `New tickets go to "${NEW_TICKET_STATUS}", spelled as the team's list has it, unless the user asked otherwise.`,
-        );
+      } else if (op.status !== NEW_TICKET_STATUS) {
+        if (typeof op.statusReason !== 'string' || op.statusReason.trim() === '') {
+          fail(
+            'not-backlog',
+            `New tickets go to "${NEW_TICKET_STATUS}" unless the user asked otherwise; then say so in "statusReason".`,
+          );
+        }
       }
       created.add(ref);
     }
 
     if (op.op === 'create-issue' || op.op === 'update-issue') {
-      const { text, problem } = readDescription(op, baseDir);
+      const { text, problem } = readText(op, 'description', 'descriptionFile', baseDir);
       if (problem !== null) fail('description-unreadable', problem);
       else if (text !== null) failures.push(...checkTicket(text, where, teamKeys));
       else if (op.op === 'create-issue') {
@@ -468,7 +556,7 @@ export function checkPlan(plan, baseDir) {
     }
 
     if (op.op === 'add-comment') {
-      const { text, problem } = readBody(op, baseDir);
+      const { text, problem } = readText(op, 'body', 'bodyFile', baseDir);
       if (problem !== null) fail('description-unreadable', problem);
       else if (text === null) fail('comment-empty', 'Give the comment a "body" or "bodyFile".');
       else failures.push(...checkComment(text, where, teamKeys));
