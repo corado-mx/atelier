@@ -26,6 +26,10 @@ import { checkPage, SCRIPT, STYLE } from '../../design-doc/scripts/render.mjs';
 /** @typedef {import('../../../scripts/eval-gain.mjs').SkillGain} SkillGain */
 /** @typedef {import('../../../scripts/eval-gain.mjs').CaseGain} CaseGain */
 /** @typedef {import('../../../scripts/eval-gain.mjs').RunMark} RunMark */
+/** @typedef {import('../../../scripts/eval-gain.mjs').PassMark} PassMark */
+
+/** Dates look like 2026-12-06. */
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * @typedef {object} Benchmark
@@ -36,7 +40,8 @@ import { checkPage, SCRIPT, STYLE } from '../../design-doc/scripts/render.mjs';
  * @property {string[]} versions Claude Code versions.
  * @property {number[]} runsPerCase Runs per arm each case asked for.
  * @property {number} cost Total cost in US dollars.
- * @property {boolean} partial True when a report says its run is partial.
+ * @property {string | null} partial Why the merged result is partial (a partial run, a case in
+ *   two reports, a report that is not an object), or null.
  */
 
 /**
@@ -158,8 +163,9 @@ function isRecord(value) {
 }
 
 /**
- * Lists the report files a path names: the file itself, or, in each folder below it,
- * result.json, else aggregate-result.json.
+ * Lists the report files a path names: the file itself, or a folder's own result.json, else its
+ * aggregate-result.json, else the reports in its subfolders. A folder with its own report is not
+ * searched further, since its subfolders hold the same runs.
  * @param {string} path A file or folder.
  * @returns {string[]} Report files, sorted.
  */
@@ -169,7 +175,7 @@ export function findReports(path) {
   const found = [];
   const names = readdirSync(path).sort();
   const own = ['result.json', 'aggregate-result.json'].find((n) => names.includes(n));
-  if (own !== undefined) found.push(join(path, own));
+  if (own !== undefined) return [join(path, own)];
   for (const name of names) {
     const child = join(path, name);
     if (statSync(child).isDirectory()) found.push(...findReports(child));
@@ -189,7 +195,8 @@ export function readBenchmark(files, root, date) {
     (file) => /** @type {unknown} */ (JSON.parse(readFileSync(file, 'utf8'))),
   );
   const records = results.filter(isRecord);
-  const report = computeGain(mergeResults(results), { tagsOf: tagsFromDisk(root) });
+  const merged = mergeResults(results);
+  const report = computeGain(merged, { tagsOf: tagsFromDisk(root) });
   const set = (/** @type {unknown[]} */ values) =>
     [...new Set(values.filter((v) => typeof v === 'string' && v !== ''))].map(String).sort();
   const starts = set(records.map((r) => r.startedAt));
@@ -204,7 +211,12 @@ export function readBenchmark(files, root, date) {
       ...new Set(cases.map((c) => c.runsPerCase).filter((n) => typeof n === 'number')),
     ].sort((a, b) => Number(a) - Number(b)),
     cost: records.reduce((sum, r) => sum + (typeof r.costUsd === 'number' ? r.costUsd : 0), 0),
-    partial: records.some((r) => r.partial === true),
+    partial:
+      isRecord(merged) && merged.partial === true
+        ? String(merged.partialReason ?? 'a run is partial')
+        : isRecord(merged)
+          ? null
+          : 'the result is not a JSON object',
   };
 }
 
@@ -262,12 +274,13 @@ const STATUS_TEXT = {
   'turn-limit': 'hit the turn limit, scored as it ended',
   'trigger-failure': 'left out: the skill never loaded',
   'harness-failure': 'left out: infrastructure error',
-  error: 'unrecognized error',
+  error: 'unrecognized error, fails the case',
 };
 
 /**
  * Draws one run as a mark: a filled dot when scored, a square at the turn limit, a ring when left
- * out as a trigger failure, a cross on an error.
+ * out as a trigger failure, a cross when left out on an infrastructure error, a triangle on an
+ * unrecognized error.
  * @param {RunMark} run The run.
  * @param {number} cx Center x.
  * @param {number} cy Center y.
@@ -289,6 +302,10 @@ function runMark(run, cx, cy, index) {
   if (run.status === 'trigger-failure') {
     return `<circle class="out out-${run.arm}" ${attrs} cx="${x}" cy="${y}" r="5">${title}</circle>`;
   }
+  if (run.status === 'error') {
+    const d = `M${cx} ${cy - 6}L${cx + 6} ${cy + 5}L${cx - 6} ${cy + 5}Z`;
+    return `<path class="out out-${run.arm}" ${attrs} d="${d}">${title}</path>`;
+  }
   const d = `M${cx - 5} ${cy - 5}L${cx + 5} ${cy + 5}M${cx + 5} ${cy - 5}L${cx - 5} ${cy + 5}`;
   return `<path class="out out-${run.arm}" ${attrs} d="${d}">${title}</path>`;
 }
@@ -305,6 +322,7 @@ function legend() {
     [STATUS_TEXT['turn-limit'], { arm: 'with', score: 0, status: 'turn-limit' }],
     [STATUS_TEXT['trigger-failure'], { arm: 'with', score: 0, status: 'trigger-failure' }],
     [STATUS_TEXT['harness-failure'], { arm: 'without', score: 0, status: 'harness-failure' }],
+    [STATUS_TEXT.error, { arm: 'without', score: 0, status: 'error' }],
   ];
   const entries = items.map(
     ([label, run]) =>
@@ -328,6 +346,21 @@ function axis(top, bottom, x, ticks) {
       return `<line class="${t === 0 ? 'zero' : 'grid'}" x1="${px}" y1="${top}" x2="${px}" y2="${bottom}"/><text x="${px}" y="${bottom + 16}" text-anchor="middle">${Number.isInteger(t) ? t : t.toFixed(2).replace(/0$/, '')}</text>`;
     })
     .join('');
+}
+
+/** Vertical slots for runs with the same score, kept inside half the 62-unit row gap. */
+const STACK = [0, -11, 11, -22, 22];
+
+/**
+ * Places the k-th run with a given score: up to five in a column, then further columns to either
+ * side, so a stack never reaches the other arm's row.
+ * @param {number} k Runs with this score already placed.
+ * @returns {{ dx: number, dy: number }} Offset from the score's position on the row.
+ */
+export function stackOffset(k) {
+  const column = Math.floor(k / STACK.length);
+  const dx = column === 0 ? 0 : (column % 2 === 1 ? 1 : -1) * Math.ceil(column / 2) * 9;
+  return { dx, dy: STACK[k % STACK.length] };
 }
 
 /**
@@ -358,8 +391,8 @@ export function dotPlot(item) {
       const key = run.score.toFixed(3);
       const k = stacked.get(key) ?? 0;
       stacked.set(key, k + 1);
-      const dy = k === 0 ? 0 : (k % 2 === 1 ? -1 : 1) * Math.ceil(k / 2) * 11;
-      marks.push(runMark(run, x(run.score), rowY[arm] + dy, i + 1));
+      const { dx, dy } = stackOffset(k);
+      marks.push(runMark(run, x(run.score) + dx, rowY[arm] + dy, i + 1));
     });
   }
   const labels = `<text class="lab" x="0" y="${rowY.with + 4}">with skill</text><text class="lab" x="0" y="${rowY.without + 4}">baseline</text>`;
@@ -430,21 +463,30 @@ ${skill.behavior.map(dotPlot).join('\n')}
 </section>`;
 }
 
+/** Short words for why a run that scored is not a plain pass or fail. */
+const STATUS_SHORT = {
+  scored: '',
+  'turn-limit': 'turn limit',
+  'trigger-failure': 'not loaded',
+  'harness-failure': 'infrastructure error',
+  error: 'unrecognized error',
+};
+
 /**
- * Draws one run's result in a trigger or safety table.
- * @param {RunMark} run The run.
+ * Draws one run's result in a trigger or safety table, as the gate counted it.
+ * @param {PassMark} run The run, with the gate's pass flag.
  * @param {string} pass Word for a pass.
  * @param {string} fail Word for a fail.
  * @returns {string} HTML.
  */
 function runCell(run, pass, fail) {
-  if (run.status === 'harness-failure') {
-    return '<span class="skip" title="infrastructure error, not counted">– error</span>';
+  const why = STATUS_SHORT[run.status];
+  const attrs = `data-status="${run.status}" data-passed="${run.passed}"`;
+  if (run.passed === null) {
+    return `<span class="skip" ${attrs} title="not counted">– ${why || 'not counted'}</span>`;
   }
-  if (run.status === 'error') return '<span class="no">✕ error</span>';
-  return run.score === 1
-    ? `<span class="ok">✓ ${pass}</span>`
-    : `<span class="no">✕ ${fail}</span>`;
+  if (run.passed) return `<span class="ok" ${attrs}>✓ ${pass}</span>`;
+  return `<span class="no" ${attrs}>✕ ${fail}${why === '' ? '' : ` (${why})`}</span>`;
 }
 
 /**
@@ -493,11 +535,15 @@ function safetyTable(skills) {
 
 /**
  * Draws the history table: each skill's gain and verdict per benchmark date.
- * @param {HistoryPoint[]} points Benchmarks, any order; the current one included.
+ * @param {HistoryPoint[]} points Benchmarks, any order, the current one first; on a date given
+ *   twice the first wins.
  * @returns {string} HTML.
  */
 function historyTable(points) {
-  const sorted = [...points].sort((a, b) => a.date.localeCompare(b.date));
+  /** @type {Map<string, HistoryPoint>} */
+  const byDate = new Map();
+  for (const point of points) if (!byDate.has(point.date)) byDate.set(point.date, point);
+  const sorted = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
   if (sorted.length < 2) {
     return '<p>Only this benchmark so far. Pass earlier reports or pages with <code>--history</code> to compare gains over time.</p>';
   }
@@ -601,7 +647,7 @@ export function renderPage({ bench, history, pagePath }) {
   <p class="eyebrow">atelier · skill benchmark</p>
   <h1>${esc(title)}</h1>
   <p class="lede">Each skill's cases run with the skill and without it. The verdicts below come from the gain gate that CI runs.</p>
-  <ul class="meta">${bench.partial ? '<li class="warn"><span>Status</span> incomplete: a report is partial</li>' : ''}${meta.map(([k, v]) => `<li><span>${esc(k)}</span> ${esc(v)}</li>`).join('')}</ul>
+  <ul class="meta">${bench.partial === null ? '' : `<li class="warn" data-partial><span>Status</span> incomplete: ${esc(bench.partial)}</li>`}${meta.map(([k, v]) => `<li><span>${esc(k)}</span> ${esc(v)}</li>`).join('')}</ul>
 </header>
 <h2 id="summary">Summary</h2>
 <div class="tiles">${tiles.map(([n, k]) => `<div class="tile"><div class="n">${esc(n)}</div><div class="k">${esc(k)}</div></div>`).join('')}</div>
@@ -618,7 +664,7 @@ ${triggerTable(report.skills)}
 <p>Every with-skill run must pass every check.</p>
 ${safetyTable(report.skills)}
 <h2 id="history">History</h2>
-${historyTable([historyPoint(bench), ...history.filter((p) => p.date !== bench.date)])}
+${historyTable([historyPoint(bench), ...history])}
 <h2 id="how-to-read">How to read this page</h2>
 <p><strong>Helps</strong> means at least 3 usable runs per arm and either no overlap in every behavior case or a mean gain beyond the noise bar. <strong>Directional</strong> means the mean gain is above zero but the runs overlap within the noise bar or are too few, and <strong>no effect</strong> means the gain is zero or below. <strong>No overlap</strong> means the worst with-skill run scored above the best baseline run, which is the plainest sign the skill made the difference.</p>
 <footer>Rendered by <code>skills/skill-evals/scripts/report-html.mjs</code> from ${bench.files.length} reports. Charts are drawn when the page is built, so the page loads no scripts from elsewhere.</footer>
@@ -639,9 +685,12 @@ function readHistory(path, root) {
   if (/\.html?$/i.test(path)) {
     const point = readPageData(readFileSync(path, 'utf8'));
     if (point === null) throw new Error(`${path} carries no benchmark data`);
+    if (!DATE.test(point.date)) throw new Error(`${path} carries no benchmark date`);
     return point;
   }
-  return historyPoint(readBenchmark(findReports(path), root));
+  const point = historyPoint(readBenchmark(findReports(path), root));
+  if (!DATE.test(point.date)) throw new Error(`${path}: the reports carry no start date`);
+  return point;
 }
 
 const USAGE =
@@ -675,7 +724,7 @@ export function main(argv, cwd = process.cwd()) {
   }
   const { values, positionals } = parsed;
   const date = typeof values.date === 'string' ? values.date : undefined;
-  if (positionals.length === 0 || (date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(date))) {
+  if (positionals.length === 0 || (date !== undefined && !DATE.test(date))) {
     process.stderr.write(USAGE);
     return 2;
   }

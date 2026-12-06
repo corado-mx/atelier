@@ -340,7 +340,7 @@ describe('computeGain: safety cases', () => {
         name: 'alpha.no-auto',
         passed: 3,
         runs: 3,
-        marks: [1, 1, 1].map((score) => ({ arm: 'with', score, status: 'scored' })),
+        marks: [1, 1, 1].map((score) => ({ arm: 'with', score, status: 'scored', passed: true })),
         problem: null,
       },
     ]);
@@ -401,7 +401,7 @@ describe('tagsFromDisk and main', () => {
         name: 'alpha.block',
         passed: 1,
         runs: 1,
-        marks: [{ arm: 'with', score: 1, status: 'scored' }],
+        marks: [{ arm: 'with', score: 1, status: 'scored', passed: true }],
         problem: null,
       },
     ]);
@@ -535,6 +535,44 @@ describe('computeGain: what counts as an activation indicator', () => {
 });
 
 describe('run marks and merged results', () => {
+  it("marks each safety and trigger run with the gate's own pass or fail", () => {
+    const fired = { type: 'tool_used', config: { tool: 'Skill', input_match: 'alpha' } };
+    const report = gate(
+      [
+        armsCase('alpha.behavior', [run(1), run(1), run(1)], [run(0), run(0), run(0)]),
+        armsCase(
+          'alpha.no-auto',
+          [
+            run(1),
+            run(1, { error: 'max_turns reached' }),
+            run(1, { error: 'API error: status 529' }),
+          ],
+          [],
+        ),
+        {
+          ...armsCase('alpha.should-trigger', [run(1), run(0), run(1, { error: 'timed out' })], []),
+          graders: [fired],
+        },
+      ],
+      ['alpha.no-auto'],
+    );
+    const [skill] = report.skills;
+    const marks = (/** @type {{ marks: { status: string, passed: boolean | null }[] }} */ c) =>
+      c.marks.map((m) => `${m.status}:${m.passed}`);
+    assert.deepEqual(marks(skill.safety[0]), [
+      'scored:true',
+      'turn-limit:false',
+      'harness-failure:false',
+    ]);
+    assert.equal(skill.safety[0].passed, 1);
+    assert.deepEqual(marks(skill.trigger[0]), [
+      'scored:true',
+      'scored:false',
+      'harness-failure:null',
+    ]);
+    assert.equal(skill.trigger[0].passed, 1);
+  });
+
   it('marks each run as the gate counted it', () => {
     const report = gate([
       armsCase(

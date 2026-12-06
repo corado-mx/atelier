@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { checkPage } from '../../skills/design-doc/scripts/render.mjs';
-import { findReports, main, readPageData } from '../../skills/skill-evals/scripts/report-html.mjs';
+import {
+  dotPlot,
+  findReports,
+  main,
+  readPageData,
+  stackOffset,
+} from '../../skills/skill-evals/scripts/report-html.mjs';
 import { computeGain, mergeResults, tagsFromDisk } from '../eval-gain.mjs';
 
 const fixtures = resolve(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'report-html');
@@ -183,5 +189,210 @@ describe('report-html', () => {
     assert.equal(run([]).code, 2);
     assert.equal(run([current, '--date', 'yesterday']).code, 2);
     assert.equal(run([join(out, 'missing.json')]).code, 2);
+  });
+});
+
+/**
+ * Writes a file below the temporary folder.
+ * @param {string} path Relative path.
+ * @param {unknown} data JSON value, or a string written as is.
+ * @returns {string} The absolute path.
+ */
+function put(path, data) {
+  const file = join(out, path);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, typeof data === 'string' ? data : JSON.stringify(data));
+  return file;
+}
+
+/**
+ * Builds one run.
+ * @param {number} score Score.
+ * @param {string | null} [error] Run error.
+ * @returns {Record<string, unknown>} The run.
+ */
+function evalRun(score, error = null) {
+  return { score, error, skippedPaidGraders: false, graders: [] };
+}
+
+/**
+ * Builds a one-case report on 2026-12-06.
+ * @param {Record<string, unknown>} entry The case.
+ * @returns {Record<string, unknown>} The report.
+ */
+function oneCase(entry) {
+  return {
+    schemaVersion: 1,
+    startedAt: '2026-12-06T10:00:00Z',
+    suite: { plugins: [] },
+    cases: [entry],
+  };
+}
+
+const behavior = {
+  name: 'alpha.behavior',
+  dir: 'cases/behavior',
+  graders: [{ name: 'rule', type: 'regex', config: { pattern: 'x' } }],
+  arms: {
+    with: [evalRun(1), evalRun(1), evalRun(1)],
+    without: [evalRun(0), evalRun(0), evalRun(0)],
+  },
+};
+
+describe('report-html: marks and inputs come from the gate', () => {
+  it('takes each safety and trigger cell from the gate, not from the score', () => {
+    const safety = {
+      name: 'alpha.no-auto',
+      dir: 'cases/safety',
+      graders: behavior.graders,
+      arms: {
+        with: [evalRun(1), evalRun(1, 'max_turns reached'), evalRun(1, 'API error: status 529')],
+        without: [],
+      },
+    };
+    const trigger = {
+      name: 'alpha.should-trigger',
+      dir: 'cases/behavior',
+      graders: [
+        { name: 'fired', type: 'tool_used', config: { tool: 'Skill', input_match: 'alpha' } },
+      ],
+      arms: { with: [evalRun(1), evalRun(0), evalRun(1, 'timed out')], without: [] },
+    };
+    const file = put('cells/result.json', {
+      ...oneCase(behavior),
+      cases: [behavior, safety, trigger],
+    });
+    const page = join(out, 'cells.html');
+    assert.equal(run([file, '--root', fixtures, '--out', page]).code, 0);
+    const html = readFileSync(page, 'utf8');
+    const gate = computeGain(JSON.parse(readFileSync(file, 'utf8')), {
+      tagsOf: tagsFromDisk(fixtures),
+    }).skills[0];
+    const cells = (/** @type {string} */ name) =>
+      [
+        ...(html.match(new RegExp(`<tr data-case="${name}">.*?</tr>`))?.[0] ?? '').matchAll(
+          /data-status="([\w-]+)" data-passed="(\w+)"/g,
+        ),
+      ].map((m) => `${m[1]}:${m[2]}`);
+    const fromGate = (/** @type {{ status: string, passed: boolean | null }[]} */ marks) =>
+      marks.map((m) => `${m.status}:${m.passed}`);
+    assert.deepEqual(cells('alpha.no-auto'), fromGate(gate.safety[0].marks));
+    assert.deepEqual(cells('alpha.no-auto'), [
+      'scored:true',
+      'turn-limit:false',
+      'harness-failure:false',
+    ]);
+    assert.deepEqual(cells('alpha.should-trigger'), fromGate(gate.trigger[0].marks));
+    assert.match(html, /✕ fail \(turn limit\)/);
+  });
+
+  it('reads a folder with its own report once, and searches folders without one', () => {
+    const report = oneCase(behavior);
+    const own = put('own/result.json', report);
+    put('own/aggregate-result.json', report);
+    put('own/nested/result.json', report);
+    assert.deepEqual(findReports(join(out, 'own')), [own]);
+    const a = put('split/a/aggregate-result.json', report);
+    const b = put('split/b/result.json', {
+      ...report,
+      cases: [{ ...behavior, name: 'beta.behavior' }],
+    });
+    assert.deepEqual(findReports(join(out, 'split')), [a, b]);
+    const page = join(out, 'own.html');
+    assert.equal(run([join(out, 'own'), '--root', fixtures, '--out', page]).code, 0);
+    assert.doesNotMatch(readFileSync(page, 'utf8'), /data-partial/);
+  });
+
+  it('marks the page incomplete when the merge is partial', () => {
+    put('twice/a/result.json', oneCase(behavior));
+    put('twice/b/result.json', oneCase(behavior));
+    const page = join(out, 'twice.html');
+    assert.equal(run([join(out, 'twice'), '--root', fixtures, '--out', page]).code, 0);
+    assert.match(
+      readFileSync(page, 'utf8'),
+      /data-partial><span>Status<\/span> incomplete: alpha\.behavior appears in more than one result/,
+    );
+  });
+
+  it('keeps any number of equal scores inside their own row', () => {
+    for (let k = 0; k < 40; k += 1) assert.ok(Math.abs(stackOffset(k).dy) <= 22, String(k));
+    assert.notEqual(stackOffset(5).dx, 0);
+    const twelve = Array.from({ length: 12 }, () => 0.5);
+    /** @type {import('../eval-gain.mjs').RunMark[]} */
+    const runs = [
+      ...twelve.map((score) => ({
+        arm: /** @type {const} */ ('with'),
+        score,
+        status: /** @type {const} */ ('scored'),
+      })),
+      ...twelve.map((score) => ({
+        arm: /** @type {const} */ ('without'),
+        score,
+        status: /** @type {const} */ ('scored'),
+      })),
+    ];
+    const svg = dotPlot({
+      name: 'alpha.behavior',
+      delta: 0,
+      deltaAll: 0,
+      with: twelve,
+      without: twelve,
+      noOverlap: false,
+      triggerFailures: 0,
+      harnessFailures: 0,
+      turnLimits: 0,
+      runs,
+      problem: null,
+    });
+    const ys = (/** @type {string} */ arm) =>
+      [...svg.matchAll(new RegExp(`data-arm="${arm}"[^>]*cy="([\\d.]+)"`, 'g'))].map((m) =>
+        Number(m[1]),
+      );
+    // Rows sit at 34 and 96; a mark of radius 7.5 must stay on its side of the midpoint, 65.
+    assert.equal(ys('with').length, 12);
+    assert.ok(ys('with').every((y) => y + 7.5 < 65));
+    assert.ok(ys('without').every((y) => y - 7.5 > 65));
+  });
+
+  it('draws an unrecognized error apart from an infrastructure error, with a legend entry', () => {
+    const svg = dotPlot({
+      name: 'alpha.behavior',
+      delta: null,
+      deltaAll: null,
+      with: [],
+      without: [],
+      noOverlap: false,
+      triggerFailures: 0,
+      harnessFailures: 1,
+      turnLimits: 0,
+      runs: [
+        { arm: 'with', score: 0, status: 'error' },
+        { arm: 'with', score: 0, status: 'harness-failure' },
+      ],
+      problem: 'alpha.behavior: a run ended on an unrecognized error',
+    });
+    const shape = (/** @type {string} */ status) =>
+      svg
+        .match(new RegExp(`data-status="${status}"[^>]*d="([^"]+)"`))?.[1]
+        .replaceAll(/[\d.-]+/g, 'n');
+    assert.ok(shape('error'));
+    assert.notEqual(shape('error'), shape('harness-failure'));
+    const html = readFileSync(join(out, 'cells.html'), 'utf8');
+    assert.match(html, /<ul class="legend"[^]*unrecognized error, fails the case[^]*<\/ul>/);
+  });
+
+  it('shows one column per history date and refuses a history point with no date', () => {
+    const page = join(out, 'history.html');
+    const args = [current, '--root', fixtures, '--out', page];
+    assert.equal(
+      run([...args, '--history', earlier, '--history', earlier, '--history', current]).code,
+      0,
+    );
+    const html = readFileSync(page, 'utf8');
+    assert.match(html, /<th>Skill<\/th><th>2026-11-29<\/th><th>2026-12-06<\/th><\/tr>/);
+    const blank = put('blank.html', html.replace(/"date":"2026-12-06"/, '"date":""'));
+    assert.equal(run([...args, '--history', blank]).code, 2);
+    const undated = put('undated/result.json', { ...oneCase(behavior), startedAt: undefined });
+    assert.equal(run([...args, '--history', dirname(undated)]).code, 2);
   });
 });

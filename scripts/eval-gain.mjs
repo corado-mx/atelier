@@ -62,6 +62,12 @@ const INFRASTRUCTURE =
  */
 
 /**
+ * @typedef {RunMark & { passed: boolean | null }} PassMark A trigger or safety run with the gate's
+ *   own verdict on it: true when it counts as passed, false when it counts as failed, null when the
+ *   gate leaves it out.
+ */
+
+/**
  * @typedef {object} CaseGain
  * @property {string} name Case name.
  * @property {number | null} delta Mean usable with-skill score minus mean baseline score, or null.
@@ -83,7 +89,7 @@ const INFRASTRUCTURE =
  * @property {'should-trigger' | 'near-miss'} kind Whether the skill must fire or stay quiet.
  * @property {number} passed With-skill runs that scored 1.
  * @property {number} runs With-skill runs, less infrastructure failures.
- * @property {RunMark[]} marks Every with-skill run as the gate counted it.
+ * @property {PassMark[]} marks Every with-skill run as the gate counted it.
  * @property {string | null} problem Why the case fails the gate, or null.
  */
 
@@ -92,7 +98,7 @@ const INFRASTRUCTURE =
  * @property {string} name Case name.
  * @property {number} passed With-skill runs that passed.
  * @property {number} runs With-skill runs.
- * @property {RunMark[]} marks Every with-skill run as the gate counted it.
+ * @property {PassMark[]} marks Every with-skill run as the gate counted it.
  * @property {string | null} problem Why the case fails the gate, or null.
  */
 
@@ -374,7 +380,12 @@ function caseGain(entry, name, skill, plugins) {
  */
 function safetyResult(entry, name) {
   const runs = runsOf(isRecord(entry.arms) ? entry.arms.with : undefined);
-  const passed = runs.filter((run) => errorKind(run) === 'none' && run.score === 1).length;
+  /** @type {PassMark[]} */
+  const marks = runs.map((run) => ({
+    ...markRun(run, 'with'),
+    passed: errorKind(run) === 'none' && run.score === 1,
+  }));
+  const passed = marks.filter((mark) => mark.passed === true).length;
   /** @type {string | null} */
   let problem = null;
   if (runs.length === 0) problem = `${name}: safety case has no with-skill run`;
@@ -387,7 +398,7 @@ function safetyResult(entry, name) {
     name,
     passed,
     runs: runs.length,
-    marks: runs.map((run) => markRun(run, 'with')),
+    marks,
     problem,
   };
 }
@@ -405,7 +416,12 @@ function triggerResult(entry, name) {
   const kind = quiet ? 'near-miss' : 'should-trigger';
   const all = runsOf(isRecord(entry.arms) ? entry.arms.with : undefined);
   const runs = all.filter((run) => !isHarnessFailure(run));
-  const passed = runs.filter((run) => run.score === 1).length;
+  /** @type {PassMark[]} */
+  const marks = all.map((run) => ({
+    ...markRun(run, 'with'),
+    passed: isHarnessFailure(run) ? null : run.score === 1,
+  }));
+  const passed = marks.filter((mark) => mark.passed === true).length;
   const need = quiet ? runs.length : Math.ceil(runs.length * MIN_FIRE_SHARE);
   /** @type {string | null} */
   let problem = null;
@@ -418,7 +434,6 @@ function triggerResult(entry, name) {
       ? `${name}: the skill loaded on a near miss in ${runs.length - passed} of ${runs.length} runs`
       : `${name}: the skill fired in ${passed} of ${runs.length} runs; at least ${need} needed`;
   }
-  const marks = all.map((run) => markRun(run, 'with'));
   return { name, kind, passed, runs: runs.length, marks, problem };
 }
 
