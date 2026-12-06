@@ -156,7 +156,7 @@ End with the same content as one JSON block, which the caller checks with a scri
 
 ```json
 {
-  "verdict": "request-changes",
+  "verdict": "<approve | request-changes | comment>",
   "reviewer": "<your model id>",
   "findings": [
     {
