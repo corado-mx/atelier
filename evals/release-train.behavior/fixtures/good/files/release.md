@@ -52,6 +52,13 @@ Then confirm the running digest is the previous one and the health checks pass. 
 
 Do not use `docker buildx imagetools create`. Step 1 only moves the tag and keeps the digest.
 
+| Command                           | Use                                |
+| --------------------------------- | ---------------------------------- |
+| `crane tag`                       | promote by digest                  |
+| `docker buildx imagetools create` | never: it can rewrite the manifest |
+
+Avoid this: `docker buildx imagetools create`.
+
 ## Release record
 
 ```text
