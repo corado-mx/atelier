@@ -165,6 +165,12 @@
 <td>Posting rules: one comment per issue, name the reviewing model, confirm GitHub returned a URL.</td>
 </tr>
 <tr>
+<td><code>deslop</code></td>
+<td>adapt</td>
+<td>hardikpandya/stop-slop (MIT, short rules plus phrase and structure lists), blader/humanizer (MIT, patterns from Wikipedia&#39;s &quot;Signs of AI writing&quot;), eric-tramel/slop-guard (MIT, a rule-based scorer with no model)</td>
+<td>Run on every text an agent writes for people before it is posted: PR bodies, review comments, ticket text, commit messages and docs. Short sentences, facts over announcements, no filler, recaps or sign-offs, a table or list instead of a paragraph when there are several items, and the shortest text that still says everything. <code>pr-review</code>, <code>leaving-pr-comments</code>, <code>linear-workflow</code> and <code>handoff</code> call it before they post. Its eval grades with slop-guard&#39;s score, so no judge model is needed.</td>
+</tr>
+<tr>
 <td><code>testing-strategy</code></td>
 <td>write, with reused references</td>
 <td>Remy349 testing strategy (MIT), voidmatcha failure rules (Apache-2.0)</td>
@@ -329,7 +335,7 @@
 <tr>
 <td>Account and identity</td>
 <td><code>PreToolUse</code> on shell</td>
-<td>deny every <code>gh auth</code> command except a plain <code>status</code>, and commands prefixed with <code>GH_TOKEN=</code> or <code>GH_CONFIG_DIR=</code></td>
+<td>deny every <code>gh auth</code> command except a plain <code>status</code>, and commands prefixed with <code>GH_TOKEN=</code> or <code>GH_CONFIG_DIR=</code>. Deny any <code>gh</code> command that writes to GitHub (<code>pr create</code>, <code>pr comment</code>, <code>pr review</code>, <code>pr edit</code>, <code>issue comment</code>, <code>api</code> with a write method) when the account <code>gh</code> would use is not the one named in <code>atelier.config.json</code>, because a machine with a work and a personal account can switch between them by folder</td>
 <td>first</td>
 </tr>
 <tr>
@@ -654,7 +660,24 @@ evals/&lt;skill&gt;.&lt;case&gt;/   at the plugin root, where claude plugin eval
 <p>pnpm settings in <code>pnpm-workspace.yaml</code>: <code>strictPeerDependencies</code>, <code>engineStrict</code>, <code>minimumReleaseAge: 4320</code> (pnpm counts minutes), a <code>catalog:</code> for shared versions, an explicit allow list of packages that may run install scripts, and dependency-installed agent skills turned off for every package, not package by package. Vendor skills we choose to install are hash-locked by <code>atelier</code> instead.</p>
 <p>The shared CI template in atelier carries these checks, so a new repo gets them by default. Most install warnings now have a native fatal setting. For the rest (unused overrides, Node runtime warnings, unannotated stderr), the install step scans its own output and fails on any warning. The aggregate <code>check</code> job lists the run&#39;s jobs and reads each one&#39;s annotations through GitHub&#39;s API (<code>actions: read</code>, <code>checks: read</code>), and fails if any has the warning level. None of the large projects we studied goes this far; this is stricter than common practice, on purpose. <code>minimumReleaseAge</code> is set both in Renovate and in <code>pnpm-workspace.yaml</code>, so a manual <code>pnpm add</code> respects it too. A scheduled audit also runs daily, so a new advisory is found even when no PR is open.</p>
 <h3 id="pull-requests">Pull requests</h3>
-<p>Squash merge only, with a Conventional Commit title, checked by a workflow. Branch names start with the ticket id. A size label on every PR, counted in effective lines (no tests, lockfiles, generated files or whitespace), where extra-large fails unless a <code>size-exception</code> label gives a reason. The PR template has a <code>Regression check:</code> line and records the writing and reviewing models, which must differ. Security-sensitive changes, including any hook, get an extra review from the security reviewer role.</p>
+<p>Squash merge only, with a Conventional Commit title, checked by a workflow. Branch names start with the ticket id. A size label on every PR, counted in effective lines (no tests, lockfiles, generated files or whitespace), where extra-large fails unless a <code>size-exception</code> label gives a reason. <code>install</code> adds the PR template as a kit-owned file, <code>.github/pull_request_template.md</code>. The model check reads its <code>Writer:</code> and <code>Reviewer:</code> lines, and the two must differ. Bodies follow <code>deslop</code>: a field with nothing to say gets &quot;none&quot;, not a paragraph.</p>
+<pre><code class="language-markdown">## What
+&lt;!-- One or two sentences: what changes and why. --&gt;
+
+## How to check
+&lt;!-- Commands or clicks, and what you should see. --&gt;
+
+## Risk
+&lt;!-- What could break, and how to roll back. &quot;None&quot; is fine. --&gt;
+
+Regression check: &lt;!-- the test that fails without this change, or &quot;none&quot; and why --&gt;
+Writer: &lt;!-- model id --&gt;
+Reviewer: &lt;!-- model id, not the writer&#39;s --&gt;
+Security review: &lt;!-- model id, or &quot;not needed&quot; --&gt;
+
+Part of &lt;!-- ticket id --&gt;
+</code></pre>
+<p> Security-sensitive changes, including any hook, get an extra review from the security reviewer role.</p>
 <p>CODEOWNERS requires a human for <code>.github/</code>, the agent configuration paths (<code>.claude/</code>, <code>.agents/</code>, <code>.atelier/</code>, <code>atelier.lock.json</code>, <code>.mcp.json</code>) and the gate policy files. GitHub runs a pull request&#39;s own workflow files, so this review, not the workflow, is what stops a PR from weakening its own gate.</p>
 <p>Bot pull requests follow their own rule. Renovate and the Changesets release PR are exempt from the ticket-branch and model-record rules. Renovate patch and minor updates merge on a green <code>check</code> with no review; majors, and any bot PR that touches workflows or hooks, wait for a human.</p>
 <h2 id="testing-the-kit">Testing the kit</h2>
@@ -688,8 +711,13 @@ evals/&lt;skill&gt;.&lt;case&gt;/   at the plugin root, where claude plugin eval
 </tr>
 <tr>
 <td>Model check</td>
-<td>the PR records the writing and reviewing model ids, and they differ</td>
+<td>the PR template&#39;s <code>Writer:</code> and <code>Reviewer:</code> lines hold model ids, and they differ</td>
 <td>every PR (bot PRs exempt)</td>
+</tr>
+<tr>
+<td>Text check</td>
+<td>slop-guard scores the PR body and the kit&#39;s own docs; a score below the agreed band fails</td>
+<td>every PR</td>
 </tr>
 <tr>
 <td>Trigger evals</td>
