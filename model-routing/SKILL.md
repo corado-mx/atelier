@@ -1,47 +1,46 @@
 ---
 name: model-routing
-description: Route personal-platform work between Claude Opus 5.5 (high) and Gemini 4 Neon (high, via Antigravity), and decide when to use subagents. Use when planning, delegating, or reviewing any task in the platform / app-* / skills repos.
+description: Decide which AI model writes and which reviews each piece of corado-mx work (Claude Opus, Gemini Neon, Claude Fable), when to hand work to subagents, and which changes need an extra safety review. Use when planning, delegating, researching or reviewing any task in the atelier or platform repos.
 ---
 
-# Model routing: who drives, who reviews
+# Model routing: who writes, who reviews
 
-## Invariants
-1. **The implementer and the reviewer are different models.** If Neon wrote it, Opus reviews, and the other way round.
-2. **Tests are written by the model that did NOT write the code** under test.
-3. **One lane per account.** Spread long-running lanes across Claude accounts and the Antigravity account. Never commit credentials.
-4. **Every brief is self-contained:** the goal, the files to read, what's already ruled out, scope limits, and an acceptance check (a command that must pass).
-5. The routing below is a **hypothesis**. Log each delegated task in `## Outcome log` and re-route after about 10 entries.
+## Rules
+1. **The model that writes a change never reviews it.** If Neon wrote it, Opus reviews it, and the other way round.
+2. **Tests come from the model that didn't write the code** under test.
+3. **Every handoff is self-contained:** the goal, the files to read, what's already ruled out, the limits of the task, and a check that proves it's done (usually a command that must pass).
+4. **Never commit credentials.** Keys and tokens are handed to agents at the moment they're needed, never written to files in a repo.
+5. This routing is a starting guess. Record each delegated task in the log at the bottom, and adjust the routing after about 10 entries.
 
-## Routing table
-| Work | Driver | Reviewer |
+## Who does what
+| Work | Writes it | Reviews it |
 |---|---|---|
-| Architecture, design docs, ports/contracts, release + infra scripts, auth/security code | Opus 5.5 high (Claude Code) | Neon high |
-| Well-specified slices: one adapter, one use case, one screen | Neon high (Antigravity), parallel worktrees | Opus 5.5 high |
-| UI/UX exploration, visual iteration, design-system screens | Neon high (Antigravity browser loop) | Opus + Playwright visual/a11y gates |
-| Investigation, deep research, fact-checking claims before they land in a design | Fable 5.2 (`claude-fable-5-2`, Claude subscription; run `claude update` if it's missing from the catalog) subagent, a fleet of them for independent questions | Opus (integrates) |
-| Broad research / codebase sweeps | Claude `Explore` / general-purpose subagent, or Neon for very large context | none (summarized) |
-| POM/COM + specs + probe tests | the model that didn't write the feature | CI gates |
+| Architecture, design documents, interfaces between components, release and infrastructure scripts, anything touching security | Claude Opus | Gemini Neon |
+| Small, well-defined pieces: one adapter, one use case, one screen | Gemini Neon (in Antigravity) | Claude Opus |
+| Exploring a user interface, visual iteration | Gemini Neon (it can drive a browser) | Claude Opus, plus automated visual and accessibility checks |
+| Research and fact-checking before something goes into a design | Claude Fable, one subagent per independent question | Claude Opus combines the results |
+| Broad searches across a codebase | a search subagent, or Neon for very large inputs | nobody (it only reports what it found) |
+| UI test code (page and component models, specs) | whichever model didn't write the feature | the automated checks in CI |
 
-## Critical points: always get Fable 5.2 high
-- A design decision before it becomes an ADR (fact-check claims, limits, versions).
-- Security-sensitive changes: secrets, auth, firewall, Tailscale ACLs, IaC that can destroy resources.
-- Changes to the release gate or branch protection.
-- Anything irreversible or visible outside this machine (repo creation, DNS, public exposure).
-- The final adversarial review at the end of each build step.
+## Always get an extra review from Claude Fable
+- Before a design decision is recorded as final, to check claims, limits and versions.
+- Security changes: secrets, sign-in, firewall rules, network access rules, infrastructure code that can delete things.
+- Changes to the release process or to branch protection.
+- Anything that can't be undone or that becomes public: creating repositories, DNS changes, opening something to the internet.
+- At the end of each build step, as a final adversarial review.
 
 ## Subagents
-- **Claude-native subagent** (`Agent`): read-heavy exploration, parallel independent research, isolated review with no anchoring (pass code, not conclusions).
-- **Cross-provider delegate** (`delegate_task` → `antigravity` / `gemini-4-neon`, `thought_level: high`): implementation slices and second-opinion reviews.
-- **Fleet:** fan out several subagents only for *independent* questions or disjoint file sets (e.g. one per skill to research). Opus orchestrates and integrates.
-- Don't delegate a check that takes fewer than 5 tool calls. Don't run the same work yourself after delegating it.
-- Parallel slices only when they touch disjoint files. Otherwise stack them.
+- Use a subagent for reading-heavy exploration, independent research, or a review that shouldn't be influenced by earlier conclusions. Give it the code, not your opinion of the code.
+- Hand implementation pieces and second-opinion reviews to a different model.
+- Run several subagents at once only when their questions are independent or they touch different files. Otherwise do the work in sequence.
+- Don't delegate a check you can do in a few steps yourself, and don't redo work you've delegated.
 
-## Flow per feature
-1. Opus: design note / contract (ports, OpenAPI, manifest delta) → you approve.
-2. Split into slices with acceptance commands.
-3. Neon implements slices in parallel worktrees, and Opus writes tests for them (or the reverse).
-4. Cross-model adversarial review → fix → CI green → merge.
+## Flow for a feature
+1. Opus writes a short design note and the interfaces it needs, and the owner approves it.
+2. The work is split into small pieces, each with a check that proves it's done.
+3. Neon builds the pieces, and Opus writes their tests (or the other way round).
+4. A different model reviews adversarially. Fix, get CI green, then squash-merge.
 
-## Outcome log
-| Date | Task | Driver | Reviewer | Result / rework needed |
+## Log
+| Date | Task | Wrote it | Reviewed it | Result, or rework needed |
 |---|---|---|---|---|

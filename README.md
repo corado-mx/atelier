@@ -5,6 +5,6 @@ Each folder is one skill in the open Agent Skills format (`<name>/SKILL.md`), wh
 
 | Skill | What it covers |
 |---|---|
-| `model-routing` | Which model writes, which reviews, and when to use subagents |
+| `model-routing` | Which AI model writes and which reviews each change, when to use subagents, and which changes need an extra safety review |
 
 More skills, an install script and checks are on the way.
