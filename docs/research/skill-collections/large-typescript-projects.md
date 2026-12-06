@@ -22,7 +22,7 @@ workers-sdk and Gemini CLI are here because atelier ships a CLI: Wrangler is a C
 ## Repo and package layout
 
 - **`apps/` plus `packages/`, with tooling as workspace members.** T3 Code lists `apps/*`, `packages/*`, `scripts`, `evals`, `infra/*` and its own lint plugin as workspaces in [`pnpm-workspace.yaml`](https://github.com/pingdotgg/t3code/blob/80526ebf1c3539bb0d8fc80a23be769b01622aef/pnpm-workspace.yaml).
-- **Contracts, ports, adapters and fakes as separate packages.** T3 Code keeps wire contracts in `packages/contracts` (depends only on `effect`), ports in `*-core` packages, adapters that depend only on core and contracts, and test fakes in `*-testing` packages used only as dev dependencies. [`packages/shared/package.json`](https://github.com/pingdotgg/t3code/blob/80526ebf1c3539bb0d8fc80a23be769b01622aef/packages/shared/package.json) declares about 150 subpath exports and no barrel.
+- **Contracts, ports, adapters and fakes as separate packages.** T3 Code keeps wire contracts in `packages/contracts` (depends only on `effect`), ports in `*-core` packages, adapters that depend only on core and contracts, and test fakes in `*-testing` packages used only as dev dependencies. [`packages/shared/package.json`](https://github.com/pingdotgg/t3code/blob/80526ebf1c3539bb0d8fc80a23be769b01622aef/packages/shared/package.json) declares 186 subpath exports and no barrel.
 - **Scripts are importable.** T3 Code's [`17_scripts.md`](https://github.com/pingdotgg/t3code/blob/80526ebf1c3539bb0d8fc80a23be769b01622aef/docs/internals/17_scripts.md) requires each script to export its core functions and to guard execution behind `if (import.meta.main)`. Wrangler's `src/cli.ts` is both the build entry and the library API ([`packages/wrangler/AGENTS.md`](https://github.com/cloudflare/workers-sdk/blob/4e2992a00ebaf2e3eff394de3449de7e79c9df37/packages/wrangler/AGENTS.md)).
 - **Structure rules as data.** vercel/ai checks that every package has the required files with [`konsistent.json`](https://github.com/vercel/ai/blob/768cd3ac4d4940cfe989a32d48dd3701d2ab835e/.github/konsistent.json).
 - **The CLI parser lags.** Wrangler (`^17.7.2`, bundled as a dev dependency) and Gemini CLI (`17.7.2`) are on yargs 17, which yargs' [release policy](https://github.com/yargs/yargs/blob/86424913adfd1684328923da360ee6722dbfb38f/docs/release-policy.md) marks end of life since 2026-05-28. T3 Code's CLI uses `effect/cli` from Effect 4.2.0 ([`binCli.ts`](https://github.com/pingdotgg/t3code/blob/80526ebf1c3539bb0d8fc80a23be769b01622aef/apps/server/src/binCli.ts)), a module its authors tag unstable, pinned exactly. A command layer of your own in front of the parser makes these lags survivable.
@@ -153,7 +153,7 @@ The annotation gate needs care. Listing the check runs of a commit races with ot
 
 An audit that fails on any advisory will fail unrelated PRs on the day an advisory is published. Run it on lockfile changes and on a daily schedule that opens an issue.
 
-## Compared with our conventions
+## Compared with atelier's proposed conventions
 
 | atelier's proposed rule | What the big projects do | Verdict |
 | --- | --- | --- |
@@ -194,17 +194,17 @@ An audit that fails on any advisory will fail unrelated PRs on the day an adviso
 - T3 Code's `pr-size.yml`, plus a final step that fails on the top labels unless an override label is set.
 - T3 Code's `agent-context-budget.yml`, the label sync in `issue-labels.yml`, and the `skills: false` permissions block.
 - tRPC's `semantic-pr.yml`, with scopes derived from package names.
-- The one-line `CLAUDE.md` (`@AGENTS.md`) and the `.claude/skills` symlink to `.agents/skills`.
-- The `mitchellh/vouch` action, as in T3 Code's `pr-vouch.yml`. We did not read its license; check it first.
+- The one-line `CLAUDE.md` (`@AGENTS.md`). The `.claude/skills` symlink to `.agents/skills` fits repo-internal development skills only, not the installed kit, which is rendered as two generated per-host trees (see [agent-kit-formats-and-guardrails.md](agent-kit-formats-and-guardrails.md)).
+- The `mitchellh/vouch` action (MIT), as in T3 Code's `pr-vouch.yml`.
 
 **Adapt:**
 
 - T3 Code's aggregate `Check` job and fail-open `changes` job, with the annotation gate as the last step.
 - The release shape: a gapped nightly, stable by promoting the latest nightly commit, a pause variable, provenance, and tRPC's credential-free build job.
 - T3 Code's `workflow-credentials.test.cjs`, its test rules as lint rules, its environment-scrubbing setup files and its PR template.
-- vercel/ai's guidelines and verifiers as the home for atelier's conventions.
+- vercel/ai's guidelines and verifiers as the home for atelier's proposed conventions.
 - For `AGENTS.md`: T3 Code's hazards section and area-to-doc table, and Effect's validation table.
-- Astro's per-skill `evals.json` with an offline validator, and workers-sdk's `REVIEW.md` for the reviewing model.
+- Astro's offline manifest validator, applied to `claude plugin eval` case directories at the plugin root (atelier's one eval format; Astro's per-skill `evals.json` is a case-design pattern, not a schema to adopt), and workers-sdk's `REVIEW.md` for the reviewing model.
 - Astro's Renovate and pnpm settings (3 days in both files, one non-major group, pinned digests, dedupe, `trustPolicy`), plus tRPC's `minimumReleaseAgeStrict: false` and a reason on every hold.
 - workers-sdk's pinned-dependency validator. Not its action-pinning validator as is: it skips `actions/*`.
 

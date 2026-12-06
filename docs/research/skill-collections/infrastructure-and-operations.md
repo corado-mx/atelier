@@ -66,7 +66,7 @@ Also checked, with nothing for this area: [anthropics/skills](https://github.com
 
 - **restic skill** (MIT, credit Magnus Hedemark). `SKILL.md`, both scripts with their tests, the systemd timer templates and the restore drill template.
 - **Tailscale `access-control.md`** (BSD-3-Clause). Keep the copyright notice; use it as the reference inside our own skill.
-- **Podman eval shape** (MIT, credit Travis McDade). Ten prompt cases with assertions and one negative trigger case ([evals.json](https://github.com/thetechgy/agent-engineering-baseline/blob/3d6c55e21aaa8d4c69b16c03a9c9d8a28bb124aa/.apm/skills/podman/evals/evals.json)), plus a [decision rule](https://github.com/thetechgy/agent-engineering-baseline/blob/3d6c55e21aaa8d4c69b16c03a9c9d8a28bb124aa/.github/evals/podman/storage/DECISION-RULE.md) that admits its limits ("One case and three attempts per arm give limited evidence").
+- **Podman eval cases** (MIT, credit Travis McDade). Ten prompt cases with assertions and one negative trigger case ([evals.json](https://github.com/thetechgy/agent-engineering-baseline/blob/3d6c55e21aaa8d4c69b16c03a9c9d8a28bb124aa/.apm/skills/podman/evals/evals.json)), taken as case designs and rewritten in atelier's one eval format, `claude plugin eval` case directories (see [testing-and-qa.md](testing-and-qa.md)), plus a [decision rule](https://github.com/thetechgy/agent-engineering-baseline/blob/3d6c55e21aaa8d4c69b16c03a9c9d8a28bb124aa/.github/evals/podman/storage/DECISION-RULE.md) that admits its limits ("One case and three attempts per arm give limited evidence").
 - **pstack principles** (MIT, credit Lauren Tan): `principle-make-operations-idempotent` and [`blast-radius`](https://github.com/cursor/plugins/blob/ab87fbc2134ca71833bfb23e44ac4cb398960053/pstack/skills/blast-radius/SKILL.md), which asks for proof by running real code.
 - **nrzz `guardrails-tamper` rule and its two user-only commands** (MIT).
 
@@ -89,7 +89,7 @@ Also checked, with nothing for this area: [anthropics/skills](https://github.com
 
 ## Write ourselves
 
-- **`infra-guard`**: a project-level `PreToolUse` hook in TypeScript, backed by permission deny rules. It matches `tofu` and `terraform`, `ansible*`, `podman`, `systemctl --user` and `restic`. Rules and corpus are below.
+- **`infra-guard`**: a project-level `PreToolUse` hook written in TypeScript and bundled to one zero-dependency `.mjs` file, backed by permission deny rules. Deny-class rules fail closed (deny on a parse error, timeout or crash); ask-class rules fail to ask. It matches `tofu` and `terraform`, `ansible*`, `podman`, `systemctl --user` and `restic`. Rules and corpus are below.
 - **`/infra-plan` with plan binding** (our design): writes the plan plus a sidecar with its SHA-256 and counts of create, update, replace and delete. On `apply <planfile>`, the hook recomputes the hash and shows the counts in the ask. A mismatch or missing sidecar is a deny.
 - **`ansible-change`**: `ansible-lint`, `--syntax-check`, `--list-hosts`, `--check --diff`, approval, the real run, then a second `--check` that must show no changes. `no_log` on tasks that handle secrets.
 - **Ansible CI**: `profile: production`, `strict: true` (otherwise some rules only warn), `offline: true`, `.ansible-lint-ignore` over `skip_list`, `# noqa` with a reason ([configuring](https://docs.ansible.com/projects/lint/configuring/)). Enable `no-log-password`, which is in no profile. A custom rule: every `check_mode: false` task has `changed_when: false`. Idempotence: run twice and fail on `changed=[1-9][0-9]*`, Molecule's pattern ([idempotence.py](https://github.com/ansible/molecule/blob/846339b52140a99267e568674a5837340ee66f9b/src/molecule/command/idempotence.py)). Quadlet roles need a disposable VM. Never lint fork pull requests with secrets present.
@@ -150,7 +150,7 @@ Claude Code returns `permissionDecision` of `allow`, `deny`, `ask` or `defer`; i
 
 | Item | Label | Detail |
 |---|---|---|
-| Infra guard | write | `PreToolUse` on `Bash` (Antigravity: `run_command`). Rules and corpus above. An unparseable payload or a crash is a deny |
+| Infra guard | write | `PreToolUse` on `Bash` (Antigravity: `run_command`). Rules and corpus above. Deny-class rules fail closed (deny on a parse error, timeout or crash); ask-class rules fail to ask |
 | Plan binding | write | Sidecar hash and counts from `/infra-plan`, checked on `apply <planfile>` |
 | Secret-print guard | adapt | `PreToolUse` on `Bash\|Read`. Deny `bws secret get`, bare `env` and `printenv`, reads of `.env` or key files. nrzz's `secret-file-read` covers the files |
 | Edit boundary | adapt | `PreToolUse` on `Edit\|Write\|NotebookEdit`; gstack's fail-closed design with project-local paths |
@@ -166,7 +166,7 @@ Claude Code returns `permissionDecision` of `allow`, `deny`, `ask` or `defer`; i
 
 ### Guard engine dependency
 
-No engine covers our rules, and plan binding needs code, so atelier writes its infra rules in TypeScript and tests them with the corpus. nrzz is safe to vendor for its generic and tamper rules: MIT, no declared dependencies, Node 18, and `init --scope project` copies its scripts into `.claude/guardrails/`. Its latest release is 1.1.0 (October 2026), Claude Code only. cc-safety-net (MIT, 2.9.1, December 2026, Node 22) lists Antigravity support but installs per machine with `@latest`; pin a version if used. We did not test whether either engine's project patterns could express our rules.
+No engine covers our rules, and plan binding needs code, so atelier writes its infra rules in TypeScript, bundles them to one zero-dependency `.mjs` file, and tests them with the corpus. nrzz is safe to vendor for its generic and tamper rules: MIT, no declared dependencies, Node 18, and `init --scope project` copies its scripts into `.claude/guardrails/`. Its latest release is 1.1.0 (October 2026), Claude Code only. cc-safety-net (MIT, 2.9.1, December 2026, Node 22) lists Antigravity support but installs per machine with `@latest`; pin a version if used. We did not test whether either engine's project patterns could express our rules.
 
 ## Anti-patterns seen
 

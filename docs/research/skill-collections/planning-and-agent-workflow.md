@@ -111,7 +111,7 @@ All MIT unless noted. Keep the copyright line and name the source in the skill's
 - **`pr-review` skill and `/pr-review` command (adapt** from [`review-pr`][cpo-rp] and [`code-review`][cpo-cr]**).** The command is a thin wrapper. The skill decides whether to review, pins the diff, picks specialists by changed paths, dispatches `reviewer`, validates each finding, and posts comments only on an explicit flag.
 - **Review-done Stop hook (adapt** from gstack's contract hook, MIT**).** Blocks once when work is declared done with no review record. Never blocks a turn that ends on a question, waits for running subagents, fails open, and accepts a waiver with a reason.
 - **Linear MCP config (reuse).** [Linear's][cpo-lin] shape, plus a read-only entry for review.
-- **Guard hook (write).** Learn the installer pattern from Matt Pocock's skill, but write the hook fresh: parse git's global options, fail closed when a dependency is missing, and keep it project-scoped.
+- **Guard hook (write).** Learn the installer pattern from Matt Pocock's skill, but write the hook fresh in TypeScript, bundled to one zero-dependency `.mjs` file: parse git's global options, make deny-class rules fail closed (deny on a parse error, timeout or crash) and ask-class rules fail to ask, and keep it project-scoped.
 - **Antigravity tool mapping and agent and hook files (write).** Derive tool names from a live Antigravity session. We found nothing current to copy.
 
 ## Anti-patterns seen
