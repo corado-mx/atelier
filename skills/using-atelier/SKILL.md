@@ -35,20 +35,27 @@ Later waves add rows here. A row names one skill, when to use it, and the neares
 
 The kit installs per project, never into a user's global folders, and always at a pinned version.
 
+**Today.** The `@corado-mx/atelier` CLI and `atelier.lock.json` do not exist yet. Load the kit as a
+plugin from a checkout of the atelier repository at a pinned commit: start Claude Code with
+`--plugin-dir <atelier-checkout>`, or set `CLAUDE_CODE_PLUGIN_DIRS` to that folder. Check it loaded by
+running `claude plugin validate <atelier-checkout>` and confirming the skills appear as
+`/atelier:<skill>`. Antigravity has no supported way to load the kit yet; say so rather than guess.
+
+**Planned.** Once the CLI ships, these replace the manual step:
+
 | Action  | Command                                          | What it does                                                                         |
 | ------- | ------------------------------------------------ | ------------------------------------------------------------------------------------ |
 | Install | `npx @corado-mx/atelier@<version> install`       | Puts skills, agents and hooks in place for both hosts and writes `atelier.lock.json` |
 | Check   | `npx @corado-mx/atelier@<version> doctor --json` | Reports missing files, host versions and drift from the lock                         |
 | Update  | `npx @corado-mx/atelier@<version> sync`          | Brings installed files in line with the version in the lock                          |
 
-Read the version from `atelier.lock.json`. Never run an unpinned `npx @corado-mx/atelier`.
-If the lock exists but skill files are missing, the kit is "not installed" in this clone: run the
-pinned install.
+With the CLI, the version comes from `atelier.lock.json`, and an unpinned `npx @corado-mx/atelier` is
+never run. A lock with missing skill files means the kit is "not installed" in this clone.
 
-Claude Code loads the installed kit from the project only after someone accepts the folder's trust
-prompt, and only in a session started at the repository root. Running with `claude -p` is not enough.
-In CI, a fresh clone or any other folder nobody has trusted, load it explicitly: pass
-`--plugin-dir .claude/skills/atelier` or set `CLAUDE_CODE_PLUGIN_DIRS` to that folder.
+Claude Code loads a kit installed in the project (`.claude/skills/atelier/`) only after someone
+accepts the folder's trust prompt, and only in a session started at the repository root. Running with
+`claude -p` is not enough. In CI, a fresh clone or any other folder nobody has trusted, load it
+explicitly with `--plugin-dir` or `CLAUDE_CODE_PLUGIN_DIRS`.
 
 ## Check
 

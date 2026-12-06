@@ -10,10 +10,6 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: evals-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 jobs:
   evals:
     name: Evals
@@ -22,14 +18,18 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # Job-level, so a different label added during a run skips without cancelling it.
+    concurrency:
+      group: evals-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     permissions:
       contents: read
     container:
       # node:26.14.0-bookworm
       image: node@sha256:9f86aa4ebc43c4d83c6c53ed61ec5b969a5204c6c59af9ff36a1d566b9b6218f
     env:
-      # Pinned in tools/evals/package.json and its lockfile; no install scripts run.
-      CLAUDE: tools/evals/node_modules/@anthropic-ai/claude-code-linux-x64/claude
+      # Pinned in tools/eval-cli/package.json and its lockfile; no install scripts run.
+      CLAUDE: tools/eval-cli/node_modules/@anthropic-ai/claude-code-linux-x64/claude
       EVAL_MODEL: claude-sonnet-5-5
       JUDGE_MODEL: claude-haiku-5-5
     steps:
@@ -42,7 +42,7 @@ jobs:
         uses: ./.github/actions/setup
 
       - name: Install the pinned Claude Code CLI
-        run: pnpm install --frozen-lockfile --dir tools/evals
+        run: pnpm install --frozen-lockfile --dir tools/eval-cli
 
       - name: Validate the plugin
         # Not --strict: the root CLAUDE.md that AGENTS.md layering needs is also the plugin root,

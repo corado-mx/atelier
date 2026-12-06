@@ -54,6 +54,12 @@ section. Keep a section and write "none" rather than deleting it.
 
 ## Check
 
-Run `node scripts/check-brief.mjs <brief-path> --json` from this skill's folder. It fails when a
-section is missing or empty, the `Written:` line has no date, or the brief contains something that
-looks like a secret. Fix the brief until it passes, then give the user the path.
+From the project folder, run this skill's script by its full path, so a brief path relative to the
+project resolves:
+
+```sh
+node <this-skill-folder>/scripts/check-brief.mjs <brief-path> --json
+```
+
+It fails when a section is missing or empty, the `Written:` line has no date, or the brief contains
+something that looks like a secret. Fix the brief until it passes, then give the user the path.

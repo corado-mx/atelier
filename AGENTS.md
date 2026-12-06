@@ -39,4 +39,6 @@ Shared coding, review, testing, and workflow rules live in the atelier kit.
 
 To move pnpm to a new version, change `packageManager` in `package.json` and, in `.github/actions/setup/action.yml`, `PNPM_VERSION` and `PNPM_SHA256` (the sha256 digest of the release asset `pnpm-linux-x64.tar.gz`). CI fails when the two versions differ.
 
+`tools/eval-cli` pins the Claude Code CLI for the eval workflow with its own lockfile. It takes pnpm and Node from the same setup action, so it holds no copy of either pin. Keep its `pnpm-workspace.yaml` settings the same as the root's. Do not name any folder `evals` outside the eval cases: `claude plugin eval` treats it as an eval directory and refuses the symlinks in its `node_modules`.
+
 Required checks on `main`: `check` (the aggregate gate in `ci.yml`) and `PR title`.
