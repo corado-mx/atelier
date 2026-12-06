@@ -2,7 +2,7 @@
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>atelier agent kit research</title>
+<title>atelier agent kit</title>
 <style>
   :root{--bg:#0d1117;--panel:#161b22;--edge:#30363d;--ink:#e6edf3;--dim:#8b949e;--accent:#58a6ff;--amber:#d29922;--chip:#21262d;color-scheme:dark}
   *{box-sizing:border-box}
@@ -37,16 +37,728 @@
 </style></head>
 <body><div class="wrap">
 <header class="hero">
-  <h1>atelier agent kit research</h1>
-  <div class="sub">How strong public agent-skill collections and large open-source TypeScript projects are built, as the basis for the atelier design. The design will be added at the top of this page in a separate pull request.</div>
-  <div class="meta"><span class="chip draft"><b>RESEARCH</b> · basis for the design</span><span class="chip">2026-12-06</span></div>
-  <nav class="toc" aria-label="Sections"><a href="#research">Research</a></nav>
+  <h1>atelier agent kit</h1>
+  <div class="sub">The agent kit for the corado-mx repositories: the same skills, subagents, hooks, commands and MCP configs for Claude Code and Google Antigravity, installed per project, plus the conventions and checks every repo follows. The design comes first; the research behind it follows.</div>
+  <div class="meta"><span class="chip draft"><b>DRAFT</b> · waiting for the owner's approval</span><span class="chip">install decision: <b>B</b></span><span class="chip">2026-12-06</span></div>
+  <nav class="toc" aria-label="Sections"><a href="#goals-and-limits">Goals and limits</a><a href="#what-the-kit-contains">What the kit contains</a><a href="#the-skills">The skills</a><a href="#agents-hooks-and-commands">Agents, hooks and commands</a><a href="#skill-structure">Skill structure</a><a href="#how-atelier-installs">How atelier installs</a><a href="#the-atelier-cli">The atelier CLI</a><a href="#repo-conventions">Repo conventions</a><a href="#testing-the-kit">Testing the kit</a><a href="#build-order">Build order</a><a href="#decision">Decision</a><a href="#research">Research</a></nav>
 </header>
+<main id="design">
+<p>atelier is the agent kit for the corado-mx repositories. It gives Claude Code and Google Antigravity the same skills, subagents, hooks, commands and MCP server configs. It installs into each project, never into a user&#39;s global folders. It also defines the conventions every corado-mx repo follows, and ships the shared configs and checks that enforce them.</p>
+<p>This design builds on the <a href="#research">research</a> in the second part of this page. Links into it name the area that backs each choice.</p>
+<h2 id="goals-and-limits">Goals and limits</h2>
+<p>Goals:</p>
+<ol>
+<li>One command puts the whole kit into a repository for both hosts: <code>npx @corado-mx/atelier@&lt;version&gt; install</code>, always with a pinned version.</li>
+<li>Rules that a machine can check are enforced by lint, CI or a hook. Skills explain them; they are not the only guard.</li>
+<li>Every skill proves its worth with an eval before it ships, and a skill that does not beat a plain prompt is cut.</li>
+<li>Shared rules live once, in atelier. Each repo&#39;s <code>AGENTS.md</code> describes only that repo.</li>
+<li>Copied work is credited, pinned to its source commit, and only taken where the license allows.</li>
+<li>Zero dependency errors, issues or warnings, on the latest safe versions (LTS runtimes, latest stable packages), in every repo from its first commit. CI fails on a warning; it never just prints one.</li>
+</ol>
+<p>Out of scope for now: skills for apps that do not exist yet, a public marketplace listing, a hosted docs site, and output styles (Antigravity has no equivalent; see <a href="#agent-kit-formats-and-guardrails">agent kit formats</a>).</p>
+<h2 id="what-the-kit-contains">What the kit contains</h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Claude Code</th>
+<th>Antigravity</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Skills</td>
+<td><code>skills/&lt;name&gt;/SKILL.md</code></td>
+<td><code>skills/&lt;name&gt;/SKILL.md</code></td>
+<td>Same files. Both hosts read <code>name</code>, <code>description</code> and <code>disable-model-invocation</code>; other keys are host-specific. Claude Code namespaces plugin skills (<code>/atelier:pr-review</code>).</td>
+</tr>
+<tr>
+<td>Subagents</td>
+<td><code>agents/&lt;name&gt;.md</code></td>
+<td><code>agents/&lt;name&gt;.md</code></td>
+<td>Written once, generated per host: a <code>tools:</code> entry the host cannot resolve stops a Claude Code subagent from launching and can hang an Antigravity one. Claude Code agents can only pick Claude models, and Antigravity agents only Gemini tiers.</td>
+</tr>
+<tr>
+<td>Hooks</td>
+<td><code>SessionStart</code>, <code>PreToolUse</code>, <code>PostToolUse</code>, <code>Stop</code></td>
+<td><code>SessionStart</code>, <code>PreToolUse</code>, <code>PostToolUse</code>, <code>Stop</code></td>
+<td>One guard, <code>.atelier/guard.mjs</code>, bundled with no dependencies (Claude Code does not install dependencies for a plugin folder), two registrations. Antigravity tool names are <code>run_command</code>, <code>read_file</code>, <code>write_file</code>, <code>edit_file</code>, kept in one per-host map that a static check validates. An Antigravity <code>PostToolUse</code> hook cannot send feedback to the model, so feedback there goes through <code>Stop</code>.</td>
+</tr>
+<tr>
+<td>Commands</td>
+<td>none</td>
+<td>none</td>
+<td>Every skill is already a slash command on both hosts; a person-only action is a skill with <code>disable-model-invocation: true</code>.</td>
+</tr>
+<tr>
+<td>MCP configs</td>
+<td><code>.mcp.json</code></td>
+<td><code>.agents/mcp_config.json</code></td>
+<td>Entries merged by <code>install</code>, with no secrets and pinned versions.</td>
+</tr>
+<tr>
+<td>Always-on rules</td>
+<td>not possible from a plugin; a <code>SessionStart</code> hook injects the kit&#39;s short rule card</td>
+<td><code>rules/atelier.md</code> (<code>trigger: always_on</code>)</td>
+<td>Kept under 2 KB. It carries the few rules that measured best when always loaded, such as a five-bullet test-writing memo and a four-sentence failure policy from e2e-skills. In its measurements the memo raised failure-path fault detection sharply against no instruction file, and the failure policy passed its gate in the instruction file but not inside a skill file. Delegation briefs repeat it.</td>
+</tr>
+<tr>
+<td>CLI</td>
+<td><code>@corado-mx/atelier</code> on npm</td>
+<td>same</td>
+<td>Installs, checks, scaffolds, evaluates and updates the kit.</td>
+</tr>
+<tr>
+<td>Shared configs</td>
+<td><code>@corado-mx/eslint-config</code>, <code>@corado-mx/tsconfig</code>, <code>@corado-mx/dependency-cruiser-config</code>, knip and Prettier presets</td>
+<td>same</td>
+<td>Published from this repo, used by every corado-mx package.</td>
+</tr>
+</tbody></table></div>
+<h2 id="the-skills">The skills</h2>
+<p>Each skill is labeled <strong>reuse</strong> (taken nearly as-is, with credit), <strong>adapt</strong> (structure or ideas taken, rewritten for our stack) or <strong>write</strong> (no good source). <strong>Install</strong> means we point at the vendor&#39;s own skill and do not copy it, so it stays in step with the tool&#39;s version.</p>
+<h3 id="first-wave">First wave</h3>
+<p>These ship with the first release. They cover how we plan, write, review, test and release, whatever the stack.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Skill</th>
+<th>Label</th>
+<th>Based on</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>using-atelier</code></td>
+<td>adapt</td>
+<td>pstack&#39;s hub skill</td>
+<td>One entry point that routes to the right skill, and explains install, <code>doctor</code> and <code>sync</code>. Keeps every other skill small. The rule card points to it; it stays model-invocable with a narrow description (&quot;which atelier skill fits this task&quot;).</td>
+</tr>
+<tr>
+<td><code>model-routing</code></td>
+<td>adapt</td>
+<td>the existing skill; pstack&#39;s per-role file; superpowers and tstack dispatch rules</td>
+<td>Split the rules (in the skill) from the role table (a per-project <code>atelier.roles.json</code>). Always name the model when dispatching. If the required model is missing, report it; never substitute.</td>
+</tr>
+<tr>
+<td><code>repo-conventions</code></td>
+<td>write</td>
+<td>large TypeScript projects research</td>
+<td>Folder layout, <code>AGENTS.md</code> layering, branch names, Conventional Commit titles, squash merges, PR size. No collection covers this combination.</td>
+</tr>
+<tr>
+<td><code>coding-guidelines</code></td>
+<td>write</td>
+<td>programming research (lint rule mapping)</td>
+<td>The TypeScript, CLI, testing and security rules below. Backed by the shared configs.</td>
+</tr>
+<tr>
+<td><code>pr-review</code></td>
+<td>adapt</td>
+<td>official <code>code-review</code> command (Apache-2.0), gstack&#39;s blocker gate (MIT), mattpocock&#39;s two-axis review (MIT)</td>
+<td>Fresh-context reviewers split by concern, panel sized to the diff, every blocking finding needs <code>path:line</code>, a quote and a reachable trigger, then a verification pass. Prints by default and posts to GitHub only when asked.</td>
+</tr>
+<tr>
+<td><code>leaving-pr-comments</code></td>
+<td>reuse</td>
+<td>tstack (MIT)</td>
+<td>Posting rules: one comment per issue, name the reviewing model, confirm GitHub returned a URL.</td>
+</tr>
+<tr>
+<td><code>testing-strategy</code></td>
+<td>write, with reused references</td>
+<td>Remy349 testing strategy (MIT), voidmatcha failure rules (Apache-2.0)</td>
+<td>Our test kinds and folders, one fake per port kept honest by a shared contract suite, tag policy per pipeline stage.</td>
+</tr>
+<tr>
+<td><code>tdd</code></td>
+<td>reuse</td>
+<td>mattpocock (MIT)</td>
+<td>Short and strict: agree the test seams first, then red, green, refactor in vertical slices.</td>
+</tr>
+<tr>
+<td><code>linear-workflow</code></td>
+<td>write</td>
+<td>Linear&#39;s MCP docs</td>
+<td>Look up statuses and labels before setting them, search before creating, use blocking relations, write tickets for people who were not in the conversation. Nobody ships this.</td>
+</tr>
+<tr>
+<td><code>to-spec</code>, <code>to-tickets</code></td>
+<td>reuse</td>
+<td>mattpocock (MIT)</td>
+<td>Spec and vertical-slice tickets with blocking edges, adapted to write into Linear through <code>linear-workflow</code>.</td>
+</tr>
+<tr>
+<td><code>handoff</code></td>
+<td>adapt</td>
+<td>mattpocock <code>handoff</code> and <code>AGENT-BRIEF.md</code> (MIT)</td>
+<td>A brief written to a file, so it works across Claude Code and Antigravity, which share no subagent tool.</td>
+</tr>
+<tr>
+<td><code>release-train</code></td>
+<td>adapt</td>
+<td>gstack <code>ship</code> and <code>land-and-deploy</code> (MIT)</td>
+<td>The one release skill: build once, promote the same image from nightly to stable; later waves add references to it rather than new release skills. A merge or an HTTP 200 is never &quot;deployed&quot;. Written rollback step. The model never starts a release on its own (<code>disable-model-invocation</code>).</td>
+</tr>
+<tr>
+<td><code>dependencies</code></td>
+<td>write</td>
+<td>large TypeScript projects research; Dash0&#39;s &quot;check the registry before writing a version&quot; rule</td>
+<td>Add and upgrade to the latest stable version (LTS for runtimes, no pre-releases, at least 3 days old), read Renovate PRs, and fix a warning at its cause instead of silencing it.</td>
+</tr>
+<tr>
+<td><code>author-kit-item</code></td>
+<td>write</td>
+<td>anthropics <code>skill-creator</code> (used as a tool, not copied)</td>
+<td>Scaffold with <code>atelier new</code>, write the eval first, then run <code>doctor</code> and <code>eval</code>.</td>
+</tr>
+</tbody></table></div>
+<h3 id="later-waves">Later waves</h3>
+<p>Planned now so the structure fits them. Each is ticketed only when its build step starts.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Step</th>
+<th>Skills</th>
+<th>Mostly</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Server</td>
+<td><code>infra-ops</code> hub, <code>opentofu</code> (adapt antonbabenko), <code>ansible-change</code>, <code>caddy-route</code>, <code>tailscale-policy</code>, <code>bws-secrets</code>, <code>restore-drill</code>, <code>vps-bootstrap</code> (write), <code>podman-quadlet</code>, <code>restic-backup</code> (reuse), <code>server-hardening</code> (adapt)</td>
+<td>write: no collection covers a single-server stack (<a href="#infrastructure-and-operations">infrastructure</a>)</td>
+</tr>
+<tr>
+<td>Skeleton: services</td>
+<td><code>hexagonal-architecture</code> (adapt citypaul), <code>composition-root</code>, <code>api-contract</code> (zod → OpenAPI → typed client → oasdiff), <code>drizzle-migrations</code> (add-only rules on top of the vendor skill), <code>python-tool-contract</code>, <code>new-package</code> (write)</td>
+<td>write: the contract chain is uncovered (<a href="#programming">programming</a>)</td>
+</tr>
+<tr>
+<td>Skeleton: UI</td>
+<td><code>penpot-workflow</code> (adapt), <code>penpot-tokens-sync</code> (Penpot export → Style Dictionary with <code>sd-transforms</code>, both stable → <code>:root</code> and <code>.dark</code> OKLCH variables mapped through Tailwind&#39;s <code>@theme inline</code>, with drift and WCAG contrast gates), <code>component-states</code>, <code>theme-check</code> (write), <code>frontend-design</code> (adapt Anthropic), accessibility reference (reuse masuP9 and 84EM)</td>
+<td>write: nothing connects Penpot tokens to Tailwind and stories (<a href="#design-and-ui">design</a>)</td>
+</tr>
+<tr>
+<td>Skeleton: tests</td>
+<td><code>playwright-models</code> (adapt, with our page and component model rules), <code>flaky-triage</code> (adapt voidmatcha), <code>contract-tests</code>, <code>integration-tests</code> (write)</td>
+<td>adapt (<a href="#testing-and-qa">testing</a>)</td>
+</tr>
+<tr>
+<td>Skeleton: release</td>
+<td>references added to <code>release-train</code> (image promotion with <code>crane tag</code>, breaking-change gates, rollback on one host), plus <code>flags</code> (flagd and flag expiry, write), <code>otel-instrumentation</code> (reuse Dash0) and <code>openfeature</code> (reuse)</td>
+<td>write (<a href="#release-and-observability">release</a>)</td>
+</tr>
+<tr>
+<td>Install from vendors</td>
+<td>Storybook, shadcn/ui, Playwright (<code>playwright-cli</code>), Drizzle (its skill ships only in a release candidate today, so we wait for a stable release), Turborepo, Sentry</td>
+<td><code>atelier doctor</code> detects them and says how to install. We never copy them.</td>
+</tr>
+</tbody></table></div>
+<p>Principle skills from pstack (MIT) and <code>codebase-design</code> from mattpocock (MIT) are candidates for reuse once evals show they help in our repos.</p>
+<h2 id="agents-hooks-and-commands">Agents, hooks and commands</h2>
+<h3 id="subagents">Subagents</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Agent</th>
+<th>When</th>
+<th>Definition</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>reviewer</code></td>
+<td>first wave</td>
+<td>No shell and no write tools: read and search only, plus Linear through its read-only endpoint. Shell access cannot be limited to safe commands in agent frontmatter on either host, and &quot;read-only&quot; git commands can still write or run code (<code>-c core.pager</code>, <code>--output</code>). So the caller prepares a review package (the diff from a recorded base commit, the changed files, the ticket or spec, the standards, the writer&#39;s model, and the author&#39;s report marked as unverified) and the agent reads only that. Output: a verdict, then findings with id, severity (blocker, should, nit), <code>path:line</code>, quote, evidence and fix, then &quot;declined to judge&quot; and the reviewer&#39;s model. The rubric lives in <code>pr-review</code>; the agent stays thin.</td>
+</tr>
+<tr>
+<td><code>ui-reviewer</code>, <code>test-reviewer</code>, <code>infra-reviewer</code></td>
+<td>with their wave</td>
+<td>Same shape and the same tool limits, one concern each. They stay thin and earn their place by being a different model: two QA collections measured extra review agents and removed them when they added cost without catching more. <code>test-reviewer</code> uses stable smell ids, a verdict per finding (confirmed, false positive, needs context) and a check that each new test fails on the base revision (adapted from e2e-skills and petrkindlmann/qa-skills).</td>
+</tr>
+<tr>
+<td><code>ci-watcher</code>, <code>release-verifier</code></td>
+<td>skeleton</td>
+<td>Watch checks until green or red; verify a deploy with release health and smoke checks.</td>
+</tr>
+</tbody></table></div>
+<p>&quot;A different model reviews&quot; cannot be a model field in an agent file, because each host only offers its own models. The caller picks the reviewer from the roles in <code>atelier.roles.json</code> (writer, reviewer, security reviewer) and runs it on the other host or through that host&#39;s CLI. <code>pr-review</code> records both model ids in the PR, and a CI check fails if they match.</p>
+<h3 id="hooks">Hooks</h3>
+<p><strong>What they are.</strong> Hooks stop accidents by agents. They are not security boundaries: a hook reads command text, and the shell runs meaning. The real controls are GitHub branch rulesets, GitHub secret scanning with push protection, the CI secret scan, CODEOWNERS on agent configuration, and credentials that cannot do dangerous things (for example, no credential on a developer machine can apply infrastructure or publish packages). The kit&#39;s docs say this plainly.</p>
+<p><strong>One guard.</strong> Every hook runs one guard, written in TypeScript and bundled into a single dependency-free file, <code>.atelier/guard.mjs</code>, with a rule table per hook. Rules are tested by replaying a labeled corpus of commands, including harmless near-twins, as gstack does.</p>
+<p><strong>Failure direction.</strong> A rule that must hold is a deny, because an &quot;ask&quot; becomes a warning in headless Claude Code sessions. Deny rules fail closed. In Claude Code they are registered with <code>&quot;onFailure&quot;: &quot;block&quot;</code> (Claude Code 2.1.295 or later). Antigravity has no such setting and fails open on any non-zero exit, so the guard catches its own errors and prints a deny decision; only a hard crash or a timeout lets a call through there. Ask rules become <code>force_ask</code> on Antigravity. <code>doctor</code> enforces the minimum host versions.</p>
+<p><strong>Matching.</strong> The guard parses the whole command line, not its first word. It unwraps wrappers (<code>bws run --</code>, <code>env</code>, <code>sh -c</code>, <code>bash -c</code>, <code>timeout</code>, <code>xargs</code>, <code>ssh &lt;host&gt;</code>) and chained commands, and applies the same rules to PowerShell. File rules cover every way to read a file: the read tool (<code>Read</code>, <code>read_file</code>), the search tool (<code>Grep</code>) and <code>@file</code> mentions. Tool names come from one per-host map that a static check validates; MCP tools use each host&#39;s full name (<code>mcp__plugin_&lt;plugin&gt;_&lt;server&gt;__&lt;tool&gt;</code> in Claude Code, <code>call_mcp_tool|mcp_.*</code> in Antigravity).</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Hook</th>
+<th>Event and matcher</th>
+<th>Decision</th>
+<th>Wave</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Kit rule card</td>
+<td><code>SessionStart</code></td>
+<td>inject the kit&#39;s short rule card; if the kit is not installed in this clone or worktree, tell the agent to run the pinned <code>install</code></td>
+<td>first</td>
+</tr>
+<tr>
+<td>Guard self-protection</td>
+<td><code>PreToolUse</code> on edit, write and shell tools</td>
+<td>deny changes to <code>.claude/settings*.json</code>, <code>.agents/hooks.json</code>, <code>.agents/plugins/</code>, <code>.claude/skills/atelier/</code>, <code>.atelier/</code>, <code>atelier.lock.json</code> and <code>.mcp.json</code> except through <code>atelier install</code> or <code>sync</code>. A changed settings file reloads mid-session, so this rule protects every other one</td>
+<td>first</td>
+</tr>
+<tr>
+<td>Protect the default branch</td>
+<td><code>PreToolUse</code> on shell</td>
+<td>deny any push whose destination resolves to the default branch (a bare push while on it, <code>HEAD:main</code>, <code>+main</code>, <code>--mirror</code>, <code>--all</code>), any force push without <code>--force-with-lease</code>, <code>gh pr merge --admin</code>, and <code>gh api</code> calls that write refs</td>
+<td>first</td>
+</tr>
+<tr>
+<td>No secrets in commits</td>
+<td><code>PreToolUse</code> on shell, <code>git commit</code> and <code>git push</code></td>
+<td>deny when gitleaks finds a secret in what the command records: on commit, the staged changes plus tracked files that <code>-a</code> or a chained <code>git add</code> would stage; on push, the outgoing commits. Never ignored files, so a local <code>.env</code> does not block every commit</td>
+<td>first</td>
+</tr>
+<tr>
+<td>No printing secret values</td>
+<td><code>PreToolUse</code> on shell and the read and search tools</td>
+<td>deny <code>env</code> and <code>printenv</code> (also under <code>bws run --</code>), <code>bws secret get</code> and <code>list</code>, <code>gh auth token</code>, <code>gh auth status --show-token</code>, and reading <code>.env</code> or key files by any tool. A net for mistakes; it cannot catch every form</td>
+<td>first</td>
+</tr>
+<tr>
+<td>Account and identity</td>
+<td><code>PreToolUse</code> on shell</td>
+<td>deny every <code>gh auth</code> command except a plain <code>status</code>, and commands prefixed with <code>GH_TOKEN=</code> or <code>GH_CONFIG_DIR=</code></td>
+<td>first</td>
+</tr>
+<tr>
+<td>Ticket id in branch names</td>
+<td><code>PreToolUse</code> on shell, <code>git push</code> and <code>gh pr create</code></td>
+<td>deny when the destination branch does not start with a ticket id. Bot branches (<code>renovate/*</code>, <code>changeset-release/*</code>) are exempt</td>
+<td>first</td>
+</tr>
+<tr>
+<td>No bypassing local gates</td>
+<td><code>PreToolUse</code> on shell</td>
+<td>deny skipping git hooks (<code>--no-verify</code>) and installing without a frozen lockfile</td>
+<td>first</td>
+</tr>
+<tr>
+<td>Lint and format after edits</td>
+<td><code>PostToolUse</code> on edit and write tools in Claude Code; in Antigravity, where <code>PostToolUse</code> cannot talk back, the <code>Stop</code> gate below reports it</td>
+<td>report only</td>
+<td>first</td>
+</tr>
+<tr>
+<td>Local gates before stopping</td>
+<td><code>Stop</code></td>
+<td>block once while typecheck, lint or unit tests fail in touched packages. A second stop is allowed (Claude Code&#39;s <code>stop_hook_active</code>; a counter on Antigravity), so the agent never loops. Failures that already exist on the base branch are reported, not blocked</td>
+<td>first</td>
+</tr>
+<tr>
+<td>No edits to generated files and applied migrations</td>
+<td><code>PreToolUse</code> on edit and write tools</td>
+<td>deny</td>
+<td>skeleton</td>
+</tr>
+<tr>
+<td>No manual releases</td>
+<td><code>PreToolUse</code> on shell</td>
+<td>deny version tags, <code>gh release create</code>, and retagging images to stable</td>
+<td>skeleton</td>
+</tr>
+<tr>
+<td>Infrastructure guard</td>
+<td><code>PreToolUse</code> on shell, for <code>tofu</code>, <code>ansible-playbook</code>, <code>podman</code> and <code>restic</code>, also inside wrappers and <code>ssh</code></td>
+<td>deny <code>tofu destroy</code>, a bare <code>tofu apply</code>, <code>-auto-approve</code>, flags injected through <code>TF_CLI_ARGS*</code>, piped approvals and <code>-lock=false</code>. Plan binding: when <code>tofu plan -out</code> runs, the guard records the plan file&#39;s hash and a summary from <code>tofu show -json</code>; <code>tofu apply &lt;plan&gt;</code> then asks with that summary, and is denied if the file changed or the plan destroys a protected resource. Ask for <code>force-unlock</code>, every real <code>ansible-playbook</code> run, Podman volume removal and prune, and restic <code>forget</code>, <code>prune</code> and <code>unlock</code>. Tested against the 86-command corpus from the research. Protected resources pair <code>prevent_destroy</code> with OpenTofu&#39;s <code>destroy = false</code>, because <code>prevent_destroy</code> vanishes when the block is deleted</td>
+<td>server</td>
+</tr>
+</tbody></table></div>
+<p>Every hook change gets a review from the security reviewer role (by default Claude Fable) before merge. The guard engine is ours and kept small: <code>nrzz/claude-code-guardrails</code> and <code>cc-safety-net</code> (both MIT) do not install per project for both hosts with a pinned version, so we borrow their rule ideas and test corpora with credit.</p>
+<h3 id="commands">Commands</h3>
+<p>There is no <code>commands/</code> folder. Both hosts run every skill as a slash command (Claude Code namespaces plugin skills, for example <code>/atelier:pr-review</code>), and both honour <code>disable-model-invocation: true</code>, so an action only a person should start is a skill with that flag. Examples: <code>release-train</code>, <code>promote-stable</code>, <code>rollback</code>, <code>restore-drill</code>, <code>infra-plan</code>. <code>check</code> (run the local gates) stays model-invocable.</p>
+<h3 id="mcp-configs">MCP configs</h3>
+<p><code>install</code> merges server entries into <code>.mcp.json</code> for Claude Code and <code>.agents/mcp_config.json</code> for Antigravity, and records each entry in the lock. Project MCP servers can connect without a prompt in non-interactive Claude Code runs, so the kit only ships servers that are safe to start unattended. First wave: Linear, with a read-only entry for reviewers. Later: Penpot (the local endpoint or the keyless OAuth URL), Sentry, Playwright (pinned to an exact version), shadcn. No MCP server for the secrets manager. A static check refuses any committed MCP URL or argument that carries a token, key or password.</p>
+<h2 id="skill-structure">Skill structure</h2>
+<pre><code>skills/&lt;name&gt;/
+  SKILL.md              entry point, under 200 lines and 20,000 bytes
+  references/&lt;topic&gt;.md loaded only when needed, one topic per file
+  scripts/&lt;tool&gt;.mjs    deterministic helpers, Node, no dependencies, --json output
+
+evals/&lt;skill&gt;.&lt;case&gt;/   at the plugin root, where claude plugin eval finds them
+  prompt.md
+  graders/&lt;check&gt;.md
+</code></pre>
+<p>Eval cases live at the plugin root, not inside skill folders, and are left out of what <code>install</code> copies into a project.</p>
+<p>Rules:</p>
+<ol>
+<li><strong>Frontmatter, checked in two tiers:</strong> a portable tier (<code>name</code>, <code>description</code>, which every host reads) and a Claude Code tier validated with <code>claude plugin validate --json</code>. <code>name</code> matches the folder. <code>description</code> says what the skill does and when to use it, under 1,024 characters, in the third person. Keys that only one host reads (such as <code>allowed-tools</code> or per-skill <code>hooks</code>) are allowed, but the skill must stay safe on a host that ignores them.</li>
+<li><strong>Thin and live:</strong> the skill reads facts from the project (a <code>--json</code> command, the installed package&#39;s docs) instead of carrying long rule lists that drift.</li>
+<li><strong>Programs decide, text explains:</strong> where a skill needs a verdict (is the build green, is this release ready), a script prints one line with a stable code and the skill acts on it, as gstack&#39;s helpers do. Every skill ends with a check that can fail.</li>
+<li><strong>References:</strong> one small rule per file with why, a wrong example and a right example.</li>
+<li><strong>Credit:</strong> every copied file is listed in <code>NOTICE.md</code> with its source, commit and license, and keeps any license header.</li>
+<li><strong>No secrets, no personal paths, no global paths.</strong></li>
+<li><strong>Name actions, not tools:</strong> a skill says &quot;read the file&quot; or &quot;run the tests&quot;, never a host&#39;s tool name. A small per-host map covers the few places where names matter (hook matchers). This is how superpowers serves several hosts from one tree.</li>
+<li><strong>Size limit has a reason:</strong> Claude Code truncates long invoked skills after compaction, so the 20,000-byte cap is a hard check.</li>
+</ol>
+<h2 id="how-atelier-installs">How atelier installs</h2>
+<h3 id="per-project-both-hosts">Per project, both hosts</h3>
+<p><code>npx @corado-mx/atelier@&lt;version&gt; install</code> writes into the current repository only:</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Path</th>
+<th>What</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>.claude/skills/atelier/</code></td>
+<td>the kit as a Claude Code plugin folder, with <code>.claude-plugin/plugin.json</code>. Claude Code loads it as <code>atelier@skills-dir</code> after the workspace trust prompt, with no marketplace step.</td>
+</tr>
+<tr>
+<td><code>.agents/plugins/atelier/</code></td>
+<td>the same kit as an Antigravity workspace plugin. The CLI renders a separate tree per host, because files at a shared plugin root (<code>hooks.json</code>, <code>rules/</code>) are picked up by the wrong host</td>
+</tr>
+<tr>
+<td><code>.claude/settings.json</code>, <code>.agents/hooks.json</code></td>
+<td>hook registrations, merged into existing files, never replacing them. Hooks live in settings because plugin-folder hooks do not load in every mode. Hook commands use each host&#39;s own way of finding the project folder (<code>$CLAUDE_PROJECT_DIR</code> in Claude Code; Antigravity&#39;s equivalent, confirmed in build outcome 1), never absolute paths, so they keep working in every git worktree.</td>
+</tr>
+<tr>
+<td><code>.atelier/guard.mjs</code></td>
+<td>the bundled guard that every hook runs</td>
+</tr>
+<tr>
+<td><code>.mcp.json</code>, <code>.agents/mcp_config.json</code></td>
+<td>MCP server entries, merged</td>
+</tr>
+<tr>
+<td><code>.agents/rules/*.md</code>, <code>.claude/rules/*.md</code></td>
+<td>scoped rules for monorepo packages, generated from each package&#39;s <code>AGENTS.md</code></td>
+</tr>
+<tr>
+<td><code>atelier.lock.json</code></td>
+<td>kit version, a content hash for every file the kit owns, and, for shared files such as <code>.claude/settings.json</code>, the exact entries it merged with a hash of each</td>
+</tr>
+</tbody></table></div>
+<p>It never writes to <code>~/.claude</code>, <code>~/.gemini</code> or any other user folder, and <code>doctor</code> warns when it finds atelier there.</p>
+<p>Two other routes work as fallbacks, at no extra cost: the repo keeps a <code>skills</code>-compatible layout, so <code>npx skills add corado-mx/atelier</code> installs the skills only; and it ships a Claude Code marketplace manifest, always documented with <code>--scope project</code>. We do not ship a clone-and-setup script, home-folder links or <code>agy plugin install</code> instructions, because all three install globally.</p>
+<h3 id="updates">Updates</h3>
+<p><code>sync</code> compares hashes with the lock. Kit-owned files are compared whole. In shared files it compares only the entries atelier merged, so a user&#39;s own settings never cause a conflict. Anything unchanged is updated; anything someone edited is reported as a conflict and left alone; anything the kit did not create is never touched. <code>--dry-run --json</code> prints the plan first. <code>sync</code> never moves to a kit version younger than the 3-day minimum release age. This follows the <code>skills</code> CLI lock file and shadcn&#39;s dry-run plan.</p>
+<h3 id="what-goes-into-git">What goes into git</h3>
+<p>Decided: option B. Guards are committed and skills are installed. See <a href="#decision">Decision</a>.</p>
+<h2 id="the-atelier-cli">The atelier CLI</h2>
+<p>Package <code>@corado-mx/atelier</code>, run with <code>npx @corado-mx/atelier &lt;command&gt;</code>.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>install</code></td>
+<td>writes the kit into this repo for both hosts, merges hook registrations, writes the lock</td>
+</tr>
+<tr>
+<td><code>doctor</code></td>
+<td>checks what is installed, versions, hashes, hooks registered, folder layout, shared configs, vendor skills, anything installed globally</td>
+</tr>
+<tr>
+<td><code>new skill|agent|hook|command &lt;name&gt;</code></td>
+<td>scaffolds from a template, with an eval case</td>
+</tr>
+<tr>
+<td><code>eval [name]</code></td>
+<td>runs evals for one item or all, with a score threshold and a cost ceiling</td>
+</tr>
+<tr>
+<td><code>sync</code></td>
+<td>updates to the kit version in <code>package.json</code> or the latest, without overwriting local edits</td>
+</tr>
+<tr>
+<td><code>uninstall</code></td>
+<td>removes the kit-owned files and only the merged entries the lock lists, leaving the rest of shared files intact</td>
+</tr>
+</tbody></table></div>
+<p><strong>Command pattern.</strong> Every command implements one interface: <code>parse</code> (pure, returns every refusal at once) → <code>preflight</code> (read-only checks, writes nothing when it refuses) → <code>run</code> → <code>print</code>. Every command takes <code>--json</code> and <code>--dry-run</code> (on read-only commands such as <code>doctor</code>, <code>--dry-run</code> is accepted and changes nothing). With <code>--json</code>, every command prints one envelope: <code>{ ok, command, data, refusals, warnings }</code>. Exit codes are fixed: 0 success, 1 refused or a check failed, 2 usage error, 3 internal error. Inputs have explicit inline, file and stdin variants (<code>--x</code>, <code>--x-file</code>, <code>--x-stdin</code>), and a flag has the same kind in every command.</p>
+<p><strong>Ports and adapters.</strong> Commands are use cases. The file system, Claude Code, Antigravity, git, GitHub and the npm registry are adapters behind ports, with an in-memory fake for each. One file, the composition root, picks real or fake adapters.</p>
+<p><strong>Three ways to use it.</strong> As a child process (<code>npx … --json</code> from any language or CI), as a typed programmatic API, and as a custom CLI where a repo mounts extra commands beside the built-ins under one <code>--help</code>.</p>
+<p><strong>Framework.</strong> None. Node&#39;s built-in <code>node:util</code> <code>parseArgs</code>, in token mode, kept in one adapter file, with our own command interface and a flag registry that fixes each flag&#39;s kind across commands. It is stable, has no dependencies, starts fastest, and is the only option that can report every refusal in one pass: no framework collects all errors, and citty, the fastest framework, silently ignored a mistyped <code>--dry-run</code> and ran for real. citty, Clipanion and Effect&#39;s CLI are also not on a stable release line. Commander (stable, ESM only) is the fallback if the hand-written layer grows too large. Prior art for the shape: GitHub CLI&#39;s options, factory and injectable run function, and gcx&#39;s written rules for agent-driven CLIs (<a href="#distribution-and-cli">distribution</a>).</p>
+<h2 id="repo-conventions">Repo conventions</h2>
+<h3 id="agentsmd-layering"><code>AGENTS.md</code> layering</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>File</th>
+<th>Published</th>
+<th>Holds</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Private</td>
+<td>the developer&#39;s user-level instruction files, one per host (Claude Code&#39;s and Antigravity&#39;s)</td>
+<td>never</td>
+<td>personal context: accounts, local paths, private notes</td>
+</tr>
+<tr>
+<td>Repo</td>
+<td><code>&lt;repo&gt;/AGENTS.md</code>, plus a one-line <code>CLAUDE.md</code> that contains <code>@AGENTS.md</code></td>
+<td>yes</td>
+<td>how to build, test and work in this repo. Ends with one line pointing at the atelier kit</td>
+</tr>
+<tr>
+<td>Shared</td>
+<td>atelier skills, hooks and commands</td>
+<td>yes, in this repo</td>
+<td>rules for every repo: reviews, ticket ids, squash merges, secrets, coding guidelines</td>
+</tr>
+</tbody></table></div>
+<p>Shared rules are never copied into a repo&#39;s <code>AGENTS.md</code>. Pitfalls the research found, and how we handle them:</p>
+<ul>
+<li>A root <code>CLAUDE.md</code> turns off Claude Code&#39;s own reading of nested <code>AGENTS.md</code> files, so every nested <code>AGENTS.md</code> gets its own one-line <code>CLAUDE.md</code>. <code>doctor</code> checks this.</li>
+<li>Antigravity does not load an <code>AGENTS.md</code> below the folder it was opened in. Package-specific rules in a monorepo go in root-level scoped rules (<code>.agents/rules/*.md</code> with a glob trigger, <code>.claude/rules/</code> with path scoping), generated by <code>install</code>.</li>
+<li>A repo&#39;s <code>AGENTS.md</code> never imports files outside the repo, because Claude Code asks for approval and silently skips them if declined.</li>
+<li>A Claude Code plugin cannot ship an always-on instruction file, so the kit&#39;s short rule card is injected by a <code>SessionStart</code> hook there, and shipped as an always-on rule in Antigravity.</li>
+</ul>
+<h3 id="folder-layout-for-every-package">Folder layout for every package</h3>
+<pre><code>&lt;package&gt;/
+  src/                production code
+  test/
+    src/              shared test code: fixtures, builders, fakes, contract suites, page and component models
+    unit/             one unit, in-memory adapters, no I/O
+    integration/      real adapters (database, file system, HTTP) in containers or temp folders
+    functional/       a whole feature through its public interface (CLI command, API) with real wiring and fakes only at the edges
+    e2e/              the deployed system, through a browser or HTTP
+</code></pre>
+<p>Other kinds (contract, performance, probes) get <code>test/&lt;kind&gt;/</code> only when needed. Vitest files end in <code>.test.ts</code>, Playwright files in <code>.spec.ts</code>, shared port contract suites in <code>.contract.ts</code> under <code>test/src</code>. Each kind has its own script (<code>test:unit</code>, …), its own Vitest project or Playwright project, and its own CI lane: unit and integration on every PR, functional on every PR that touches the feature, e2e on previews, nightly and after each deploy.</p>
+<p>Enforced by dependency-cruiser: <code>src</code> never imports <code>test</code>, and a test kind imports only <code>src</code> and <code>test/src</code>. <code>doctor</code> checks the folders and scripts.</p>
+<h3 id="coding-guidelines">Coding guidelines</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Enforced by</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>No <code>enum</code>; use an <code>as const</code> object and a union type</td>
+<td>ESLint <code>no-restricted-syntax</code> (<code>TSEnumDeclaration</code>). TypeScript&#39;s <code>erasableSyntaxOnly</code>, which t3code, Effect and Astro use, would also ban constructor parameter properties, which our composition-root style relies on, so we use the lint rule instead.</td>
+</tr>
+<tr>
+<td>No <code>#private</code> fields; use <code>private</code> or <code>protected</code></td>
+<td>ESLint <code>no-restricted-syntax</code> on <code>PrivateIdentifier</code>, which covers <code>#private</code> fields and methods</td>
+</tr>
+<tr>
+<td>No runtime namespaces</td>
+<td><code>@typescript-eslint/no-namespace</code></td>
+</tr>
+<tr>
+<td>No default exports</td>
+<td><code>import-x/no-default-export</code> (tool config files exempt)</td>
+</tr>
+<tr>
+<td>No export lists; export at the declaration</td>
+<td>ESLint <code>no-restricted-syntax</code> (<code>ExportNamedDeclaration[declaration=null]</code>), tested before shipping. It also bans <code>export { a } from</code> re-exports, which matches the no-barrel rule</td>
+</tr>
+<tr>
+<td>JSDoc with a description on every class, constructor, method (private too), function, named arrow function, class field, and exported type and its members, in <code>src/</code></td>
+<td><code>jsdoc/require-jsdoc</code> with <code>exemptEmptyConstructors: false</code>, getters and setters checked, and <code>contexts</code> for class fields, named arrow functions (<code>VariableDeclarator &gt; ArrowFunctionExpression</code>) and exported interfaces and type aliases with their members (<code>ExportNamedDeclaration &gt; TSInterfaceDeclaration</code> and similar); then <code>jsdoc/require-description</code>. Anonymous callbacks are not included</td>
+</tr>
+<tr>
+<td>No <code>any</code>, no unsafe casts</td>
+<td>typescript-eslint <code>strict-type-checked</code>, and <code>consistent-type-assertions: never</code> in <code>src/</code> (<code>as const</code> allowed). A branded-type constructor may cast once, with a disable comment that gives a reason</td>
+</tr>
+<tr>
+<td>A disable or <code>@ts-</code> comment always has a reason</td>
+<td><code>@eslint-community/eslint-comments/require-description</code>, <code>@typescript-eslint/ban-ts-comment</code> with descriptions required, and unused disable comments reported as errors</td>
+</tr>
+<tr>
+<td>Prefer type guards, discriminated unions, <code>satisfies</code></td>
+<td>review only</td>
+</tr>
+<tr>
+<td>Prettier formatting</td>
+<td><code>prettier --check</code></td>
+</tr>
+<tr>
+<td>No unused files, exports or dependencies</td>
+<td>knip, in default and <code>--production</code> mode</td>
+</tr>
+<tr>
+<td>No circular imports</td>
+<td>dependency-cruiser</td>
+</tr>
+<tr>
+<td>Tests never touch real config, cache or <code>.env</code>; temp folders cleaned in <code>finally</code></td>
+<td>a shared Vitest setup file that clears credentials and git variables from the environment before every test, plus a helper that fails if a test writes outside its temp folder. Fakes fail loudly on any method a test did not configure (as t3code&#39;s do)</td>
+</tr>
+<tr>
+<td>Tests that fail if a refusal, guard, cleanup or flag check is removed</td>
+<td>review; mutation testing on the CLI&#39;s guards later</td>
+</tr>
+<tr>
+<td>Docs, demos and skills tested offline</td>
+<td>CI</td>
+</tr>
+<tr>
+<td>No secrets in git or packages</td>
+<td>gitleaks, plus a pack check that refuses <code>.env</code> and credential files in a tarball</td>
+</tr>
+<tr>
+<td>Page and component models: compose before inheriting, no public locators, parts are <code>readonly</code> fields assigned in the constructor body, one <code>rendered()</code> readiness check that waits on perceivable signals, state-changing actions that prove their own result, positive boolean names, typed return values, no pass-through methods</td>
+<td>review (<code>pr-review</code> and <code>test-reviewer</code> checklists). Because a typed value is read once, tests assert it with <code>expect.poll(() =&gt; model.getCount())</code> or a custom matcher that takes the model, never a plain <code>expect</code>, so retrying is not lost. A lint rule can catch the plain form later.</td>
+</tr>
+</tbody></table></div>
+<p>Local gates before every PR, run the same way in CI: typecheck, lint, format check, unused code, tests, secret scan. A PR does not open with a failing gate. <code>pnpm check</code> runs them all, and <code>pnpm check:changed</code> runs them for touched packages only. In CI, one aggregate <code>check</code> job is the only required status, so adding a lane never means editing branch protection. It runs with <code>if: always()</code> and fails unless every job it depends on succeeded (or was skipped on purpose), because GitHub treats a skipped required check as passing.</p>
+<h3 id="dependencies-and-warnings">Dependencies and warnings</h3>
+<p>Every corado-mx repo, atelier included, follows this from its first commit.</p>
+<p><strong>Workflows.</strong> Top-level <code>permissions: {}</code>, with each job granting only what it needs. Every action, including GitHub&#39;s own, is pinned to a full commit SHA (zizmor&#39;s default policy; some published hardening guides exempt <code>actions/*</code>, and we do not). Node 24 action majors only, since GitHub removed Node 20 from its runners. No PR code checked out in <code>pull_request_target</code> or <code>workflow_run</code>.</p>
+<p><strong>Publishing.</strong> npm packages (the CLI and shared configs) are versioned with Changesets and published with npm trusted publishing (OIDC, with provenance) from a separate job that only receives the built tarballs, as t3code and tRPC do. No npm token exists, and each package&#39;s npm settings disallow token publishing, so a leaked token could not publish either. Container images for the platform are built once and promoted by retagging the same digest with <code>crane tag</code>, which keeps the digest unchanged.</p>
+<p><strong>LTS safe.</strong> Runtimes and toolchains use LTS lines only: the latest Node LTS (<code>.node-version</code> and <code>engines</code>), never the Current line, and the LTS or stable channel of anything else that has one. Dependencies, pnpm (<code>packageManager</code> field) and TypeScript use their latest stable release, never a pre-release, beta or release candidate. GitHub Actions are pinned to the full commit SHA of their latest release, with the version in a comment.</p>
+<p><strong>Renovate keeps it current.</strong> It follows Node&#39;s LTS line only, ignores unstable versions, and waits a <code>minimumReleaseAge</code> of 3 days before adopting a new version, and only counts that age from a published release timestamp. A release that is pulled within days for being malicious or broken is then much less likely to land. Updates are grouped. Patch and minor updates merge automatically when CI is green, except GitHub Actions, the toolchain (Node, pnpm, TypeScript), <code>@corado-mx/*</code> packages including the kit, and vendor skills; those, and every major, open a PR for review. Security fixes skip the waiting period but are never auto-merged.</p>
+<p><strong>CI fails on any warning.</strong></p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Fails when</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Install</td>
+<td>lockfile not frozen, a peer dependency is missing or mismatched (<code>strictPeerDependencies</code>), an engine does not match (<code>engineStrict</code>), a dependency&#39;s build script is not approved (<code>strictDepBuilds</code>), a package&#39;s trust level drops (<code>trustPolicy: no-downgrade</code>), a deprecated package is installed (<code>pnpm audit deprecations</code>), or install prints any other warning</td>
+</tr>
+<tr>
+<td>Lint</td>
+<td>any warning (<code>--max-warnings=0</code>), an unused disable comment (<code>reportUnusedDisableDirectives: &quot;error&quot;</code>), or a disable comment with no reason</td>
+</tr>
+<tr>
+<td>TypeScript</td>
+<td>any error under <code>strict</code>; a suppression comment without a ticket id</td>
+</tr>
+<tr>
+<td>Audit</td>
+<td><code>pnpm audit --audit-level=info</code> reports any advisory (the default level skips <code>info</code>). It runs on every PR, on purpose: an open advisory blocks merges until it is fixed</td>
+</tr>
+<tr>
+<td>Unused and duplicate dependencies</td>
+<td>knip reports anything, or <code>pnpm dedupe --check</code> finds duplicates</td>
+</tr>
+<tr>
+<td>Workflows</td>
+<td>actionlint or zizmor reports anything, a workflow uses a deprecated action or runtime, or the run produces any warning annotation. A test also parses every workflow and fails if a job that installs or builds holds write permissions or secrets (adapted from t3code&#39;s workflow credentials test, MIT)</td>
+</tr>
+</tbody></table></div>
+<p>pnpm settings in <code>pnpm-workspace.yaml</code>: <code>strictPeerDependencies</code>, <code>engineStrict</code>, <code>minimumReleaseAge: 4320</code> (pnpm counts minutes), a <code>catalog:</code> for shared versions, an explicit allow list of packages that may run install scripts, and dependency-installed agent skills turned off for every package, not package by package. Vendor skills we choose to install are hash-locked by <code>atelier</code> instead.</p>
+<p>The shared CI template in atelier carries these checks, so a new repo gets them by default. Most install warnings now have a native fatal setting. For the rest (unused overrides, Node runtime warnings, unannotated stderr), the install step scans its own output and fails on any warning. The aggregate <code>check</code> job lists the run&#39;s jobs and reads each one&#39;s annotations through GitHub&#39;s API (<code>actions: read</code>, <code>checks: read</code>), and fails if any has the warning level. None of the large projects we studied goes this far; this is stricter than common practice, on purpose. <code>minimumReleaseAge</code> is set both in Renovate and in <code>pnpm-workspace.yaml</code>, so a manual <code>pnpm add</code> respects it too. A scheduled audit also runs daily, so a new advisory is found even when no PR is open.</p>
+<h3 id="pull-requests">Pull requests</h3>
+<p>Squash merge only, with a Conventional Commit title, checked by a workflow. Branch names start with the ticket id. A size label on every PR, counted in effective lines (no tests, lockfiles, generated files or whitespace), where extra-large fails unless a <code>size-exception</code> label gives a reason. The PR template has a <code>Regression check:</code> line and records the writing and reviewing models, which must differ. Security-sensitive changes, including any hook, get an extra review from the security reviewer role.</p>
+<p>CODEOWNERS requires a human for <code>.github/</code>, the agent configuration paths (<code>.claude/</code>, <code>.agents/</code>, <code>.atelier/</code>, <code>atelier.lock.json</code>, <code>.mcp.json</code>) and the gate policy files. GitHub runs a pull request&#39;s own workflow files, so this review, not the workflow, is what stops a PR from weakening its own gate.</p>
+<p>Bot pull requests follow their own rule. Renovate and the Changesets release PR are exempt from the ticket-branch and model-record rules. Renovate patch and minor updates merge on a green <code>check</code> with no review; majors, and any bot PR that touches workflows or hooks, wait for a human.</p>
+<h2 id="testing-the-kit">Testing the kit</h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>What</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Agent context budget</td>
+<td>the byte size of always-loaded agent text (rule card, <code>AGENTS.md</code>, skill descriptions) is committed; a PR that grows it fails unless a maintainer adds a label. Adapted from t3code (MIT)</td>
+<td>every PR</td>
+</tr>
+<tr>
+<td>Static checks</td>
+<td><code>claude plugin validate --json</code>, frontmatter schema (including YAML traps such as an unquoted <code>: </code> that makes installers silently drop a skill), <code>SKILL.md</code> size, links resolve and are pinned, <code>NOTICE.md</code> covers every copied file, plugin manifests in sync, host tool names valid, gitleaks, and the zero-warning checks above</td>
+<td>every PR, free</td>
+</tr>
+<tr>
+<td>Guard tests</td>
+<td>replay a labeled command corpus through each hook; harmless near-twins must pass; malformed input and a missing tool must block</td>
+<td>every PR</td>
+</tr>
+<tr>
+<td>CLI tests</td>
+<td>a cold-start budget test that fails if a command imports heavy modules eagerly (as t3code does), unit with fakes, functional runs of each command with <code>--json</code> in temp folders, and an e2e that packs the tarball, installs it as a consumer would into a scratch repo on both hosts&#39; layouts, and runs <code>doctor</code></td>
+<td>every PR</td>
+</tr>
+<tr>
+<td>Model check</td>
+<td>the PR records the writing and reviewing model ids, and they differ</td>
+<td>every PR (bot PRs exempt)</td>
+</tr>
+<tr>
+<td>Trigger evals</td>
+<td>per skill, prompts that should and should not load it, including near misses</td>
+<td>PRs that touch the skill, after a maintainer adds a label; nightly</td>
+</tr>
+<tr>
+<td>Behavior evals</td>
+<td>with and without the skill, graded by checks that need no judge model where possible. CI fails if the skill&#39;s gain over the no-skill baseline is not positive, because <code>claude plugin eval</code>&#39;s exit code ignores that gain</td>
+<td>PRs that touch the skill, after a maintainer adds a label; nightly</td>
+</tr>
+<tr>
+<td>Antigravity</td>
+<td>a short manual protocol per release, until a scriptable eval runner exists there</td>
+<td>each release</td>
+</tr>
+</tbody></table></div>
+<p>Evals use the <code>claude plugin eval</code> case format (<code>evals/&lt;skill&gt;.&lt;case&gt;/prompt.md</code> and graders at the plugin root), because it loads the whole plugin including agents and hooks and can fail CI on a threshold. It does not load a project&#39;s <code>.claude/</code> folder, so atelier&#39;s source tree is itself a valid plugin directory. The threshold is set explicitly per suite, and report publishing is turned off, because reports publish by default for some sign-ins. <code>skill-creator</code> stays a tool for tuning a description in a session. Evals that call a model run in an isolated job inside a container, with the model key as its only secret, never on pull requests from forks, and only after a maintainer has read the PR, because the run executes the PR&#39;s hooks and skills.</p>
+<p>A skill with no eval case does not merge. A discipline skill that does not beat the no-skill baseline is cut, as gstack did with its debugging and security skills. An evidence ledger (<code>docs/evidence.md</code>) has one row per skill: helps, no effect, untested (with a plan and a date), or kept for safety.</p>
+<p>Gate policy files (size limits, context budget, allowed hosts) are read from the base branch in CI, so a PR cannot relax its own gate.</p>
+<h2 id="build-order">Build order</h2>
+<p>Each outcome is checkable. No build tickets exist yet; one ticket per outcome is created from this list once the design is approved.</p>
+<ol>
+<li><strong>Loading is proven on both hosts.</strong> A spike shows, in a fresh clone, a new worktree, a monorepo subfolder session, a non-interactive run and a cloud session, that a plugin folder in <code>.claude/skills/</code> and <code>.agents/plugins/</code> loads skills, agents and hooks; that the Antigravity hook names and its <code>SessionStart</code> event fire; whether <code>.agents/plugins.json</code> can point at the Claude folder without leaking files between hosts; how long a guarded call takes; whether Antigravity asks for trust before running <code>.agents/hooks.json</code> and which folder its hooks run in; and what each host does when it first opens a repo that carries hook files.</li>
+<li><strong>atelier has its own <code>AGENTS.md</code> and one-line <code>CLAUDE.md</code>,</strong> <code>NOTICE.md</code>, Renovate, and a CI with the static checks, gitleaks and every zero-warning check, green with zero warnings.</li>
+<li><strong>The shared configs and CI template are published,</strong> with a test per rule that proves the rule fails on a violation.</li>
+<li><strong>The CLI installs per project:</strong> <code>install</code>, <code>doctor</code> and <code>uninstall</code>, with <code>--json</code>, <code>--dry-run</code>, the lock file and fakes for every port, published to npm.</li>
+<li><strong>Guard hooks pass their replay tests</strong> and a review by the security reviewer role.</li>
+<li><strong>First-wave skills, the <code>reviewer</code> agent and <code>/pr-review</code> ship with evals,</strong> and the eval job runs in CI.</li>
+<li><strong><code>sync</code>, <code>new</code> and <code>eval</code> work,</strong> and the marketplace and <code>skills</code> fallbacks are documented.</li>
+<li><strong>atelier is installed in its own repo and in a second corado-mx repository,</strong> <code>doctor</code> is green, and a real PR has been reviewed through the kit by a different model.</li>
+</ol>
+<p>Later waves follow the server and skeleton steps.</p>
+<h2 id="decision">Decision</h2>
+<p><strong>What of the installed kit goes into each repository&#39;s git history?</strong></p>
+<p>The current rule says the kit is installed per project and git-excluded. That has a real cost. Guards only run where they are registered, and git-excluded files are not copied into new worktrees. We use one worktree per task, so every new worktree, fresh clone, cloud agent or new machine would run with no guards until someone runs <code>install</code>. gstack tried a per-project install and dropped it because hook paths into worktrees broke. Reviewers also could not see which guards a repo runs.</p>
+<p>Committing anything that registers hooks has a cost too. Claude Code runs project hooks from <code>.claude/settings.json</code> even in non-interactive runs and folders that were never trusted, so a pull request that edits those files can run code on the machine of whoever checks it out.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Committed</th>
+<th>Trade-off</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>A. Everything git-excluded</td>
+<td>nothing</td>
+<td>Matches the current rule. No hook arrives through git, so a malicious PR cannot add one. But every new worktree and clone runs unguarded until <code>install</code>, hooks live in <code>.claude/settings.local.json</code>, and nobody can review which guards a repo runs.</td>
+</tr>
+<tr>
+<td>B. Guards committed, skills installed (chosen)</td>
+<td><code>atelier.lock.json</code>, the hook registrations in <code>.claude/settings.json</code> and <code>.agents/hooks.json</code>, and the bundled guard <code>.atelier/guard.mjs</code></td>
+<td>Guards work in every worktree and clone, offline, with no npm call per tool use. CI checks that the committed guard and registrations match, byte for byte, the files in the published package version named in the lock, so they cannot drift or be edited by hand. CODEOWNERS sends any change to those paths to a human, and Renovate never auto-merges kit updates. Skills and agents stay git-excluded: in repos with a <code>package.json</code>, <code>@corado-mx/atelier</code> is a pinned devDependency and a <code>prepare</code> script runs <code>atelier install</code> after <code>pnpm install</code>; elsewhere the <code>SessionStart</code> card tells the agent to run the pinned <code>npx</code> install. <code>doctor</code> reports a lock with missing skill files as &quot;not installed&quot;, not as an error.</td>
+</tr>
+<tr>
+<td>C. The whole installed kit committed</td>
+<td>everything</td>
+<td>Every clone is complete with no install step, and skill text is reviewed in each repo. But each repo carries a copy of the kit, every update is a large diff, and the same hook-file risk as B applies.</td>
+</tr>
+</tbody></table></div>
+<p>Under B and C, contributors are told to review untrusted pull requests without starting an agent in the checkout, or in a sandbox, because the checkout&#39;s hooks would run.</p>
+<p><strong>Decided: B.</strong> It keeps guards everywhere work happens, makes every guard change visible and human-approved, and keeps per-repo diffs small. It replaces the earlier &quot;everything git-excluded&quot; rule for four files.</p>
+</main>
 
 <section id="research-part">
 <h2 id="research">Research</h2>
 <p>atelier is an agent kit for Claude Code and Google Antigravity: skills, subagents, hooks, slash commands, MCP server configs and a small CLI, installed per project. Before writing it, we studied how strong public collections are built. We read their actual skill files, scripts, hooks, evals and install code, not only their READMEs.</p>
-<p>This part of the page holds what we found. It is research, not a design. The design that builds on it will be the first part of this page, added in a separate pull request. Each area below opens on click. Where an area section says &quot;atelier&#39;s proposed conventions&quot;, it means the conventions proposed in that design.</p>
+<p>This part of the page holds what we found. It is research, not a design. The design that builds on it is the first part of this page. Each area below opens on click. Where an area section says &quot;atelier&#39;s proposed conventions&quot;, it means the conventions proposed in that design.</p>
 <h3 id="research-how-we-did-it">How we did it</h3>
 <ul>
 <li>Nine areas, each researched separately, then checked by fifteen further full reads of single collections and topics, which corrected the area findings.</li>
