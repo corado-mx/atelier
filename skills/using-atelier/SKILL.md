@@ -25,6 +25,9 @@ Read the row's skill before you act on it. Never quote a skill you have not load
 | `pr-review`           | Reviewing a PR, a branch or the changes since a commit, and printing or posting the verdict                                    | Fixing findings, or replying to review comments           |
 | `leaving-pr-comments` | Posting or drafting a GitHub review, PR comment or reply to a reviewer or bot                                                  | PR descriptions, commit messages, issue tickets           |
 | `deslop`              | Any text for people before it is posted: PR bodies, comments, tickets, commit messages, docs                                   | Code, or text the user wants posted word for word         |
+| `linear-workflow`     | Creating, updating, linking or moving Linear issues, or publishing another skill's output to Linear                            | Questions about Linear as a product, or other trackers    |
+| `to-spec`             | Turning a settled discussion into a spec and publishing it to Linear                                                           | Test spec files, API specs, design pages                  |
+| `to-tickets`          | Splitting a spec or plan into vertical-slice tickets with blockers, published to Linear                                        | Writing the spec itself, or a change that fits one ticket |
 | `author-kit-item`     | Adding or changing a skill, subagent or hook in atelier itself                                                                 | Writing skills for other plugins, or editing project code |
 
 Later waves add rows here. A row names one skill, when to use it, and the nearest task it is not for.
