@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 
 import { checkBrief } from '../../skills/handoff/scripts/check-brief.mjs';
-import { resolveRole } from '../../skills/model-routing/scripts/roles.mjs';
+import { findRolesFile, resolveRole } from '../../skills/model-routing/scripts/roles.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'skill-scripts-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -29,6 +29,83 @@ const validRoles = {
     'security-reviewer': { model: 'model-c', host: 'claude-code' },
   },
 };
+
+describe('resolveRole: review independence and lookups', () => {
+  it('refuses a security reviewer that equals the writer, ignoring case and spaces', () => {
+    const same = structuredClone(validRoles);
+    same.roles['security-reviewer'].model = ' MODEL-A ';
+    const verdict = resolveRole({ role: 'reviewer', file: rolesFile(same), available: null });
+    assert.equal(verdict.ok, false);
+    assert.equal(verdict.code, 'security-reviewer-same-as-writer');
+  });
+
+  it('refuses a reviewer that equals the writer in a different case', () => {
+    const same = structuredClone(validRoles);
+    same.roles.reviewer.model = 'Model-A';
+    assert.equal(
+      resolveRole({ role: 'writer', file: rolesFile(same), available: null }).code,
+      'reviewer-same-as-writer',
+    );
+  });
+
+  it('matches available models ignoring case', () => {
+    const verdict = resolveRole({
+      role: 'reviewer',
+      file: rolesFile(validRoles),
+      available: ['MODEL-B'],
+    });
+    assert.equal(verdict.code, 'ok');
+  });
+
+  it('rejects inherited object keys as role names', () => {
+    const file = rolesFile(validRoles);
+    for (const role of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) {
+      const verdict = resolveRole({ role, file, available: null });
+      assert.equal(verdict.ok, false, role);
+      assert.equal(verdict.code, 'role-missing', role);
+    }
+  });
+
+  it('rejects an extra role with no model or an unknown host', () => {
+    const extra = structuredClone(validRoles);
+    extra.roles.tester = { host: 'claude-code' };
+    extra.roles.designer = { model: 'model-d', host: 'elsewhere' };
+    const file = rolesFile(extra);
+    for (const role of ['tester', 'designer']) {
+      const verdict = resolveRole({ role, file, available: null });
+      assert.equal(verdict.ok, false, role);
+      assert.equal(verdict.code, 'roles-file-invalid', role);
+      assert.doesNotMatch(verdict.message, /undefined/);
+    }
+  });
+});
+
+describe('findRolesFile', () => {
+  it('finds the file in a parent folder inside the repository', () => {
+    const repo = mkdtempSync(join(dir, 'repo-'));
+    mkdirSync(join(repo, '.git'));
+    mkdirSync(join(repo, 'packages', 'web'), { recursive: true });
+    writeFileSync(join(repo, 'atelier.roles.json'), '{}');
+    assert.equal(findRolesFile(join(repo, 'packages', 'web')), join(repo, 'atelier.roles.json'));
+  });
+
+  it('never looks above the repository root', () => {
+    const outer = mkdtempSync(join(dir, 'outer-'));
+    writeFileSync(join(outer, 'atelier.roles.json'), '{}');
+    const repo = join(outer, 'repo');
+    mkdirSync(join(repo, '.git'), { recursive: true });
+    mkdirSync(join(repo, 'src'));
+    assert.equal(findRolesFile(join(repo, 'src')), null);
+  });
+
+  it('searches only the start folder outside a repository', () => {
+    const outer = mkdtempSync(join(dir, 'norepo-'));
+    writeFileSync(join(outer, 'atelier.roles.json'), '{}');
+    mkdirSync(join(outer, 'child'));
+    assert.equal(findRolesFile(join(outer, 'child')), null);
+    assert.equal(findRolesFile(outer), join(outer, 'atelier.roles.json'));
+  });
+});
 
 describe('resolveRole', () => {
   it('returns the role model when it is available', () => {

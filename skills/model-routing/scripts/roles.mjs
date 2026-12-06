@@ -17,7 +17,7 @@ export const HOSTS = ['claude-code', 'antigravity'];
  * @typedef {object} Verdict
  * @property {boolean} ok True when the caller may dispatch to `model`.
  * @property {string} code Stable code: ok, roles-file-missing, roles-file-invalid, role-missing,
- *   reviewer-same-as-writer, model-unavailable.
+ *   reviewer-same-as-writer, security-reviewer-same-as-writer, model-unavailable.
  * @property {string} role The role that was asked for.
  * @property {string | null} model The model the role requires, when known.
  * @property {string | null} host The host that runs the role, when known.
@@ -25,19 +25,61 @@ export const HOSTS = ['claude-code', 'antigravity'];
  */
 
 /**
- * Finds atelier.roles.json in `start` or the nearest parent folder.
+ * Finds the repository root: the nearest folder at or above `start` that holds `.git`.
+ * @param {string} start Folder to start from.
+ * @returns {string | null} The repository root, or null outside a repository.
+ */
+export function findRepoRoot(start) {
+  let dir = resolve(start);
+  for (;;) {
+    if (existsSync(join(dir, '.git'))) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}
+
+/**
+ * Finds atelier.roles.json in `start` or a parent folder, never above the repository root, so
+ * another project's roles file is never used. Outside a repository only `start` is searched.
  * @param {string} start Folder to start from.
  * @returns {string | null} The file path, or null when none exists.
  */
 export function findRolesFile(start) {
+  const stop = findRepoRoot(start);
   let dir = resolve(start);
   for (;;) {
     const candidate = join(dir, 'atelier.roles.json');
     if (existsSync(candidate)) return candidate;
     const parent = dirname(dir);
-    if (parent === dir) return null;
+    if (stop === null || dir === stop || parent === dir) return null;
     dir = parent;
   }
+}
+
+/**
+ * Normalizes a model id for comparison.
+ * @param {string} id Model id as written.
+ * @returns {string} The id, trimmed and lowercased.
+ */
+export function normalizeModel(id) {
+  return id.trim().toLowerCase();
+}
+
+/**
+ * Reads one role entry, accepting only an own property with a string model and a known host.
+ * @param {Record<string, unknown>} roles The `roles` object from the file.
+ * @param {string} role Role name.
+ * @returns {{ model: string, host: string } | null} The entry, or null when it is missing or invalid.
+ */
+function readRole(roles, role) {
+  if (!Object.hasOwn(roles, role)) return null;
+  const entry = roles[role];
+  if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return null;
+  const fields = /** @type {Record<string, unknown>} */ (entry);
+  if (typeof fields.model !== 'string' || fields.model.trim() === '') return null;
+  if (typeof fields.host !== 'string' || !HOSTS.includes(fields.host)) return null;
+  return { model: fields.model.trim(), host: fields.host };
 }
 
 /**
@@ -106,26 +148,35 @@ export function resolveRole({ role, file, available }) {
   if (problems.length > 0) {
     return { ...base, code: 'roles-file-invalid', message: `${file}: ${problems.join('; ')}` };
   }
-  const roles = /** @type {Record<string, { model: string, host: string }>} */ (
+  const roles = /** @type {Record<string, unknown>} */ (
     /** @type {{ roles: unknown }} */ (data).roles
   );
-  const entry = roles[role];
-  if (entry === undefined) {
-    return {
-      ...base,
-      code: 'role-missing',
-      message: `Role "${role}" is not in ${file}. Known roles: ${Object.keys(roles).join(', ')}.`,
-    };
+  const entry = readRole(roles, role);
+  if (entry === null) {
+    const known = Object.keys(roles).join(', ');
+    const code = Object.hasOwn(roles, role) ? 'roles-file-invalid' : 'role-missing';
+    const reason =
+      code === 'role-missing' ? 'is not in' : 'needs a "model" string and a known "host" in';
+    return { ...base, code, message: `Role "${role}" ${reason} ${file}. Known roles: ${known}.` };
   }
   const found = { ...base, model: entry.model, host: entry.host };
-  if (roles.writer.model === roles.reviewer.model) {
-    return {
-      ...found,
-      code: 'reviewer-same-as-writer',
-      message: `writer and reviewer both use ${roles.writer.model}; the model that writes never reviews.`,
-    };
+  const writer = readRole(roles, 'writer');
+  for (const checker of ['reviewer', 'security-reviewer']) {
+    const other = readRole(roles, checker);
+    if (
+      writer !== null &&
+      other !== null &&
+      normalizeModel(other.model) === normalizeModel(writer.model)
+    ) {
+      return {
+        ...found,
+        code: `${checker}-same-as-writer`,
+        message: `writer and ${checker} both use ${writer.model}; the model that writes never reviews.`,
+      };
+    }
   }
-  if (available !== null && !available.includes(entry.model)) {
+  const availableIds = available === null ? null : available.map(normalizeModel);
+  if (availableIds !== null && !availableIds.includes(normalizeModel(entry.model))) {
     const list = available.length > 0 ? available.join(', ') : 'none';
     return {
       ...found,

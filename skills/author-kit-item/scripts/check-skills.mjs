@@ -361,41 +361,39 @@ function checkCrossLinks(root, skills) {
     }
   }
   const evalsDir = join(root, 'evals');
-  if (existsSync(evalsDir) && statSync(evalsDir).isDirectory()) {
-    const cases = readdirSync(evalsDir, { withFileTypes: true }).filter(
-      (entry) =>
-        entry.isDirectory() &&
-        (existsSync(join(evalsDir, entry.name, 'prompt.md')) ||
-          existsSync(join(evalsDir, entry.name, 'case.yaml'))),
-    );
-    for (const skill of skills) {
-      const own = cases.filter((entry) => entry.name.startsWith(`${skill}.`));
-      if (own.length === 0) {
+  const hasEvals = existsSync(evalsDir) && statSync(evalsDir).isDirectory();
+  const cases = (hasEvals ? readdirSync(evalsDir, { withFileTypes: true }) : []).filter(
+    (entry) =>
+      entry.isDirectory() &&
+      (existsSync(join(evalsDir, entry.name, 'prompt.md')) ||
+        existsSync(join(evalsDir, entry.name, 'case.yaml'))),
+  );
+  for (const skill of skills) {
+    const own = cases.filter((entry) => entry.name.startsWith(`${skill}.`));
+    if (own.length === 0) {
+      failures.push({
+        skill,
+        file: 'evals',
+        code: 'eval-missing',
+        message: `no eval case in evals/${skill}.<case>/`,
+      });
+    }
+    for (const entry of own) {
+      const caseDir = join(evalsDir, entry.name);
+      const gradersDir = join(caseDir, 'graders');
+      const graderFiles =
+        existsSync(gradersDir) && statSync(gradersDir).isDirectory()
+          ? readdirSync(gradersDir).filter((name) => name.endsWith('.md'))
+          : [];
+      const caseYaml = join(caseDir, 'case.yaml');
+      const yamlGraders = existsSync(caseYaml) && /^graders:/m.test(readFileSync(caseYaml, 'utf8'));
+      if (graderFiles.length === 0 && !yamlGraders) {
         failures.push({
           skill,
-          file: 'evals',
-          code: 'eval-missing',
-          message: `no eval case in evals/${skill}.<case>/`,
+          file: relative(root, caseDir),
+          code: 'eval-graders-missing',
+          message: 'the case has no graders/<check>.md and no graders in case.yaml',
         });
-      }
-      for (const entry of own) {
-        const caseDir = join(evalsDir, entry.name);
-        const gradersDir = join(caseDir, 'graders');
-        const graderFiles =
-          existsSync(gradersDir) && statSync(gradersDir).isDirectory()
-            ? readdirSync(gradersDir).filter((name) => name.endsWith('.md'))
-            : [];
-        const caseYaml = join(caseDir, 'case.yaml');
-        const yamlGraders =
-          existsSync(caseYaml) && /^graders:/m.test(readFileSync(caseYaml, 'utf8'));
-        if (graderFiles.length === 0 && !yamlGraders) {
-          failures.push({
-            skill,
-            file: relative(root, caseDir),
-            code: 'eval-graders-missing',
-            message: 'the case has no graders/<check>.md and no graders in case.yaml',
-          });
-        }
       }
     }
   }

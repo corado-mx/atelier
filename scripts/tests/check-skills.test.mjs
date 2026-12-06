@@ -27,6 +27,18 @@ function put(path, text) {
 }
 
 /**
+ * Writes a skill's SKILL.md plus one eval case with a grader, so only the rule under test fails.
+ * @param {string} name Skill folder name.
+ * @param {string} text SKILL.md contents.
+ * @returns {void}
+ */
+function putSkill(name, text) {
+  put(`skills/${name}/SKILL.md`, text);
+  put(`evals/${name}.case/prompt.md`, 'Prompt.\n');
+  put(`evals/${name}.case/graders/check.md`, '---\ntype: regex\n---\n');
+}
+
+/**
  * Builds a valid SKILL.md that ends with a check section.
  * @param {string} name Skill name.
  * @param {string} [body] Markdown body placed before the check section.
@@ -57,8 +69,8 @@ afterEach(() => {
 
 describe('checkSkills', () => {
   it('passes a valid skill with a resolving link and a list value', () => {
-    put(
-      'skills/alpha/SKILL.md',
+    putSkill(
+      'alpha',
       skill('alpha', 'See [rule](references/rule.md).\n', 'paths:\n  - src\n  - test\n'),
     );
     put('skills/alpha/references/rule.md', '# Rule\n');
@@ -66,83 +78,83 @@ describe('checkSkills', () => {
   });
 
   it('fails a name that does not match the folder', () => {
-    put('skills/alpha/SKILL.md', skill('beta'));
+    putSkill('alpha', skill('beta'));
     assert.deepEqual(codes(), ['name-mismatch']);
   });
 
   it('fails a missing frontmatter block', () => {
-    put('skills/alpha/SKILL.md', `# No frontmatter\n${CHECK}`);
+    putSkill('alpha', `# No frontmatter\n${CHECK}`);
     assert.deepEqual(codes(), ['frontmatter-missing']);
   });
 
   it('fails a description of 1,024 characters or more', () => {
-    put(
-      'skills/alpha/SKILL.md',
-      `---\nname: alpha\ndescription: ${'a'.repeat(1024)}\n---\n${CHECK}`,
-    );
+    putSkill('alpha', `---\nname: alpha\ndescription: ${'a'.repeat(1024)}\n---\n${CHECK}`);
     assert.deepEqual(codes(), ['description-too-long']);
   });
 
   it('fails a first-person description', () => {
-    put('skills/alpha/SKILL.md', `---\nname: alpha\ndescription: I write things.\n---\n${CHECK}`);
+    putSkill('alpha', `---\nname: alpha\ndescription: I write things.\n---\n${CHECK}`);
     assert.deepEqual(codes(), ['description-person']);
   });
 
   it('fails nested frontmatter values', () => {
-    put('skills/alpha/SKILL.md', skill('alpha', 'Body.\n', 'metadata:\n  owner: someone\n'));
+    putSkill('alpha', skill('alpha', 'Body.\n', 'metadata:\n  owner: someone\n'));
     assert.deepEqual(codes(), ['frontmatter-yaml']);
   });
 
   it('fails unclosed quoted and flow values', () => {
-    put('skills/alpha/SKILL.md', skill('alpha', 'Body.\n', 'tags: [one, two\n'));
-    put('skills/beta/SKILL.md', skill('beta', 'Body.\n', 'hint: "not closed\n'));
-    put('skills/gamma/SKILL.md', skill('gamma', 'Body.\n', "hint: 'not closed\n"));
+    putSkill('alpha', skill('alpha', 'Body.\n', 'tags: [one, two\n'));
+    putSkill('beta', skill('beta', 'Body.\n', 'hint: "not closed\n'));
+    putSkill('gamma', skill('gamma', 'Body.\n', "hint: 'not closed\n"));
     assert.deepEqual(codes(), ['frontmatter-yaml', 'frontmatter-yaml', 'frontmatter-yaml']);
   });
 
   it('fails a skill with no body', () => {
-    put('skills/alpha/SKILL.md', '---\nname: alpha\ndescription: Does one thing.\n---\n\n');
+    putSkill('alpha', '---\nname: alpha\ndescription: Does one thing.\n---\n\n');
     assert.deepEqual(codes(), ['body-empty']);
   });
 
   it('fails a skill whose last section is not a check, ignoring headings in code', () => {
-    put('skills/alpha/SKILL.md', `${skill('alpha')}\n## Notes\n\nMore.\n`);
-    put('skills/beta/SKILL.md', `${skill('beta')}\n\`\`\`md\n## Not a heading\n\`\`\`\n`);
+    putSkill('alpha', `${skill('alpha')}\n## Notes\n\nMore.\n`);
+    putSkill('beta', `${skill('beta')}\n\`\`\`md\n## Not a heading\n\`\`\`\n`);
     assert.deepEqual(codes(), ['check-section-missing']);
   });
 
   it('fails host tool names and passes plain action words', () => {
-    put('skills/alpha/SKILL.md', skill('alpha', 'Use the `Grep` tool.\n'));
-    put('skills/beta/SKILL.md', skill('beta', 'Call run_command to build.\n'));
-    put(
-      'skills/gamma/SKILL.md',
-      skill('gamma', 'Read the file, then edit it and run the tests.\n'),
-    );
+    putSkill('alpha', skill('alpha', 'Use the `Grep` tool.\n'));
+    putSkill('beta', skill('beta', 'Call run_command to build.\n'));
+    putSkill('gamma', skill('gamma', 'Read the file, then edit it and run the tests.\n'));
     assert.deepEqual(codes(), ['host-tool-name', 'host-tool-name']);
   });
 
   it('fails more than 200 lines and more than 20,000 bytes', () => {
-    put('skills/alpha/SKILL.md', skill('alpha', 'x\n'.repeat(201)));
-    put('skills/beta/SKILL.md', skill('beta', `${'y'.repeat(20001)}\n`));
+    putSkill('alpha', skill('alpha', 'x\n'.repeat(201)));
+    putSkill('beta', skill('beta', `${'y'.repeat(20001)}\n`));
     assert.deepEqual(codes(), ['too-many-bytes', 'too-many-lines']);
   });
 
   it('fails home and absolute paths in any Markdown file', () => {
-    put('skills/alpha/SKILL.md', skill('alpha', 'Write to ~/notes.\n'));
+    putSkill('alpha', skill('alpha', 'Write to ~/notes.\n'));
     put('skills/alpha/references/a.md', 'Open /Users/someone/file.\n');
     assert.deepEqual(codes(), ['personal-path', 'personal-path']);
   });
 
   it('fails broken, absolute and escaping links, and ignores links in code', () => {
-    put(
-      'skills/alpha/SKILL.md',
+    putSkill(
+      'alpha',
       skill(
         'alpha',
         '[a](missing.md) [b](/abs.md) [c](../beta/SKILL.md) [d](https://example.com) `[e](nope.md)`\n',
       ),
     );
-    put('skills/beta/SKILL.md', skill('beta'));
+    putSkill('beta', skill('beta'));
     assert.deepEqual(codes(), ['link-absolute', 'link-broken', 'link-outside-skill']);
+  });
+
+  it('reports eval-missing for every skill when there is no evals folder', () => {
+    put('skills/alpha/SKILL.md', skill('alpha'));
+    put('skills/beta/SKILL.md', skill('beta'));
+    assert.deepEqual(codes(), ['eval-missing', 'eval-missing']);
   });
 
   it('requires a hub row and an eval case for every skill when both exist', () => {
