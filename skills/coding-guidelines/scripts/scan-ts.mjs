@@ -21,9 +21,52 @@ export const CODE_RULES = [
   { code: 'no-namespace', pattern: /^\s*(?:export\s+)?(?:declare\s+)?namespace\s+[\w$]/ },
   { code: 'no-default-export', pattern: /\bexport\s+default\b/ },
   { code: 'no-export-list', pattern: /\bexport\s+(?:type\s+)?\{/ },
-  { code: 'no-any', pattern: /(?::|\bas|<|\||&|,)\s*any\b(?!\s*[:=(])/ },
+  // After `:`, `as`, `<`, `|` or `&`, `any` is a type even when an initializer follows; after a
+  // comma it is a type only where a type list goes on (`>`, `]`, `|`, `&`, `[]`), not a name.
+  {
+    code: 'no-any',
+    pattern: /(?::|\bas|<|\||&)\s*any\b(?!\s*\()|,\s*any\b(?=\s*(?:[>\]|&]|\[\]))/,
+  },
   { code: 'no-type-assertion', pattern: /\bas\s+(?!const\b)[A-Za-z_$({[]/ },
 ];
+
+/** ESLint rule names, mapped to the scanner codes a disable comment for that rule covers. */
+export const ESLINT_RULE_CODES = {
+  'no-restricted-syntax': ['no-enum', 'no-private-field', 'no-export-list'],
+  '@typescript-eslint/no-namespace': ['no-namespace'],
+  'import-x/no-default-export': ['no-default-export'],
+  'import/no-default-export': ['no-default-export'],
+  'no-restricted-exports': ['no-default-export'],
+  '@typescript-eslint/no-explicit-any': ['no-any'],
+  '@typescript-eslint/no-unsafe-argument': ['no-any'],
+  '@typescript-eslint/no-unsafe-assignment': ['no-any'],
+  '@typescript-eslint/no-unsafe-call': ['no-any'],
+  '@typescript-eslint/no-unsafe-member-access': ['no-any'],
+  '@typescript-eslint/no-unsafe-return': ['no-any'],
+  '@typescript-eslint/consistent-type-assertions': ['no-type-assertion'],
+  '@typescript-eslint/no-unsafe-type-assertion': ['no-type-assertion'],
+  'jsdoc/require-jsdoc': ['jsdoc-missing'],
+  'jsdoc/require-description': ['jsdoc-missing'],
+};
+
+/**
+ * Reads the scanner codes a disable comment with a reason covers on its target line. A comment
+ * that names no rule covers every code, as ESLint does; one without a reason covers none.
+ * @param {string} line Raw line that may hold the comment.
+ * @param {'next-line' | 'line'} kind Which directive to read.
+ * @returns {Set<string> | 'all'} Codes covered, or "all".
+ */
+export function disabledCodes(line, kind) {
+  const match = new RegExp(`eslint-disable-${kind}\\b([^\\n]*?)\\s--\\s*\\S`).exec(line);
+  if (match === null) return new Set();
+  const names = match[1]
+    .replace(/\*\/.*$/, '')
+    .split(',')
+    .map((name) => name.trim())
+    .filter((name) => name !== '');
+  if (names.length === 0) return 'all';
+  return new Set(names.flatMap((name) => ESLINT_RULE_CODES[name] ?? []));
+}
 
 /** Declarations that need a JSDoc block right above them. */
 const DECLARATION =
@@ -69,8 +112,10 @@ export function blankNonCode(source) {
         else if (c !== '`' && source[j] === '\n') break;
         j += 1;
       }
-      out += c + source.slice(i + 1, j).replace(/[^\n]/g, ' ') + (j < source.length ? c : '');
-      i = j + 1;
+      const closed = j < source.length && source[j] === c;
+      out += c + source.slice(i + 1, j).replace(/[^\n]/g, ' ') + (closed ? c : '');
+      // An unclosed quote (a regex such as /'/, or JSX text) stops at the line end; keep the newline.
+      i = closed ? j + 1 : j;
     } else {
       out += c;
       i += 1;
@@ -123,12 +168,18 @@ export function scanSource(source) {
       /^\s*(?:import|export\s+(?:type\s+)?(?:\{|\*))/.test(line) ||
       /^\s*(?:type\s+)?[\w$]+\s+as\s+[\w$]+,?\s*$/.test(line);
     const previous = index > 0 ? raw[index - 1] : '';
-    const allowed =
-      /eslint-disable-next-line\b.*\s--\s*\S/.test(previous) ||
-      /eslint-disable-line\b.*\s--\s*\S/.test(raw[index]);
+    const fromPrevious = disabledCodes(previous, 'next-line');
+    const fromLine = disabledCodes(raw[index], 'line');
+    /**
+     * Reports whether a disable comment with a reason covers a code on this line.
+     * @param {string} rule Scanner code.
+     * @returns {boolean} True when the code is disabled here.
+     */
+    const isDisabled = (rule) =>
+      fromPrevious === 'all' || fromLine === 'all' || fromPrevious.has(rule) || fromLine.has(rule);
     for (const rule of CODE_RULES) {
       if (rule.code === 'no-type-assertion' && isImportExportLine) continue;
-      if (!allowed && rule.pattern.test(line)) add(rule.code);
+      if (!isDisabled(rule.code) && rule.pattern.test(line)) add(rule.code);
     }
     const disable = /eslint-disable(?:-next-line|-line)?\b(.*)$/.exec(raw[index]);
     if (disable !== null && !/\s--\s*\S/.test(disable[1])) add('disable-without-reason');
@@ -141,7 +192,9 @@ export function scanSource(source) {
     const declares =
       parens === 0 &&
       (inClassBody ? MEMBER.test(line) && !/^\s*[}\]),]/.test(line) : DECLARATION.test(line));
-    if (declares && line.trim() !== '' && !hasJsdoc(raw, index)) add('jsdoc-missing');
+    if (declares && line.trim() !== '' && !hasJsdoc(raw, index) && !isDisabled('jsdoc-missing')) {
+      add('jsdoc-missing');
+    }
     if (/\bclass\s+[\w$]/.test(line)) pendingClass = true;
     for (const ch of line) {
       if (ch === '{') {

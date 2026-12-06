@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -148,6 +149,63 @@ describe('scan-ts: the reference examples', () => {
   it('every reference file is listed in the skill', () => {
     const skill = readFileSync('skills/coding-guidelines/SKILL.md', 'utf8');
     for (const file of readdirSync(refs)) assert.ok(skill.includes(`references/${file}`), file);
+  });
+});
+
+describe('review fixes: scan-ts', () => {
+  /**
+   * Lists findings as "line:code".
+   * @param {string} source TypeScript source.
+   * @returns {string[]} Findings.
+   */
+  const found = (source) => scanSource(source).map((f) => `${f.line}:${f.code}`);
+
+  it('1: finds any as a type with an initializer, and skips any as a name', () => {
+    assert.deepEqual(found('const x: any = 1;'), ['1:no-any']);
+    assert.deepEqual(found('/** F. */\nfunction f(a: any = {}): void {}'), ['2:no-any']);
+    assert.deepEqual(found('const m = new Map<string, any>();'), ['1:no-any']);
+    assert.deepEqual(found('call(a, any);\nconst o = { b: 1, any: 2 };'), []);
+  });
+
+  it('2: keeps line numbers after a quote that never closes on its line', () => {
+    assert.deepEqual(found("const r = /'/;\nconst y = v as Foo;"), ['2:no-type-assertion']);
+    assert.deepEqual(found("const p = <p>Don't</p>;\n\nconst z = w as Bar;"), [
+      '3:no-type-assertion',
+    ]);
+  });
+
+  it('3: a disable comment covers only the rules it names', () => {
+    const named = [
+      '// eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- brands an id',
+      'const id = raw as Id, y: any = 2;',
+    ].join('\n');
+    assert.deepEqual(found(named), ['2:no-any']);
+    const unknown =
+      '// eslint-disable-next-line some/other-rule -- reason here\nconst q = v as Foo;';
+    assert.deepEqual(found(unknown), ['2:no-type-assertion']);
+    const all = '// eslint-disable-next-line -- legacy block, see COR-1\nconst q = v as Foo;';
+    assert.deepEqual(found(all), []);
+    const sameLine = 'const q = v as Foo; // eslint-disable-line no-restricted-syntax -- why';
+    assert.deepEqual(found(sameLine), ['1:no-type-assertion']);
+  });
+});
+
+describe('review fixes: check-repo', () => {
+  it('5: flags only draft names, and skips files git ignores', () => {
+    const root = repo({
+      'docs/design/rate-limits/DESIGN.html': '<!doctype html>',
+      'docs/design/rate-limits/notes.md': '# Supporting notes\n',
+      'docs/design/billing-export/research.md': '# draft\n',
+      'docs/design/billing-export/README.md': '# draft\n',
+      '.gitignore': 'README.md\n',
+    });
+    assert.deepEqual(codes(root), ['design-draft-committed', 'design-draft-committed']);
+    assert.equal(spawnSync('git', ['init', '-q'], { cwd: root }).status, 0);
+    const failures = checkRepo({ root, branch: null, title: null }).failures;
+    assert.deepEqual(
+      failures.map((f) => f.file),
+      ['docs/design/billing-export/research.md'],
+    );
   });
 });
 

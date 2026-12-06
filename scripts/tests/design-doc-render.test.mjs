@@ -153,6 +153,72 @@ describe('checkPage: links and scripts', () => {
   });
 });
 
+describe('review fixes: render', () => {
+  it('4: refuses a heading that takes a page id, and a reserved or repeated area name', () => {
+    const { failures } = renderPage({
+      config: baseConfig,
+      src: drafts({ ...goodDrafts, 'design.md': '# D\n\n## Research\n\n## Area one\n' }),
+      pagePath: 'x',
+      deps,
+    });
+    assert.deepEqual(
+      failures.map((f) => f.code),
+      ['duplicate-id', 'duplicate-id'],
+    );
+    const { problems } = validateConfig({
+      ...baseConfig,
+      research: { overview: 'research.md', areas: ['research', 'a', 'a'] },
+    });
+    assert.ok(problems.some((p) => p.includes('"research" is reserved')));
+    assert.ok(problems.some((p) => p.includes('"a" is listed more than once')));
+    assert.deepEqual(
+      checkPage('<p id="x"></p><p id="x"></p>', dir).map((f) => f.code),
+      ['duplicate-id'],
+    );
+  });
+
+  it('6: reports a malformed percent escape as a broken link instead of crashing', () => {
+    assert.deepEqual(
+      checkPage('<a href="#bad%zz">a</a><a href="file%zz.png">b</a>', dir).map((f) => f.code),
+      ['link-broken', 'link-broken'],
+    );
+  });
+
+  it('7: gives repeated fences their own line in the draft as written', () => {
+    const { failures } = renderPage({
+      config: {
+        ...baseConfig,
+        replace: { 'research.md': [{ from: 'Intro.', to: 'Intro.\n\nMore.\n\nEven more.' }] },
+      },
+      src: drafts({
+        ...goodDrafts,
+        'research.md': '# R\n\nIntro.\n\n```\nx\n```\n\n```\nx\n```\n',
+      }),
+      pagePath: 'x',
+      deps,
+    });
+    assert.deepEqual(
+      failures.map((f) => f.message.split(': ')[0]),
+      ['research.md:5', 'research.md:9'],
+    );
+  });
+
+  it('8: takes the title from the first real H1 and reports later ones', () => {
+    const area = '```md\n# Not the title\n```\n\n# Area one\n\n## Tools\n\n# Stray\n';
+    const { html, failures } = renderPage({
+      config: baseConfig,
+      src: drafts({ ...goodDrafts, 'area-one.md': area }),
+      pagePath: 'x',
+      deps,
+    });
+    assert.match(html, /<summary><span>Area one<\/span><\/summary>/);
+    assert.deepEqual(
+      failures.map((f) => f.code),
+      ['title-extra'],
+    );
+  });
+});
+
 describe('validateConfig: every problem at once', () => {
   it('lists each missing or wrong key', () => {
     const { config, problems } = validateConfig({ title: '', meta: 'x', text: { nope: 'x' } });

@@ -21,6 +21,9 @@ export const BRANCH = /^[A-Za-z]+-\d+(?:[-/][A-Za-z0-9._/-]*)?$/;
 /** Branches exempt from the ticket-id rule: default branches and bot branches. */
 export const EXEMPT_BRANCH = /^(?:main|master|renovate\/.*|changeset-release\/.*)$/;
 
+/** File names the design-doc skill gives its drafts; supporting Markdown keeps other names. */
+export const DRAFT_NAMES = new Set(['readme.md', 'design.md', 'research.md']);
+
 /** Folders never searched. */
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', 'coverage', '.turbo']);
 
@@ -113,6 +116,29 @@ export function checkAgentFiles(root, files) {
 }
 
 /**
+ * Lists the files git tracks or would track (untracked but not ignored), when the root is inside
+ * a git work tree.
+ * @param {string} root Repository root.
+ * @returns {string[] | null} Absolute file paths, or null when git cannot list them.
+ */
+function gitFiles(root) {
+  const run = spawnSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+    cwd: root,
+    encoding: 'utf8',
+  });
+  if (run.status !== 0) return null;
+  return [...new Set(run.stdout.split('\0').filter((path) => path !== ''))]
+    .map((path) => join(root, path))
+    .filter((path) => existsSync(path))
+    .filter(
+      (path) =>
+        !relative(root, path)
+          .split(sep)
+          .some((part) => SKIP_DIRS.has(part)),
+    );
+}
+
+/**
  * Reads the repository's name: the package name without its scope, or the folder name.
  * @param {string} root Repository root.
  * @returns {string} The name.
@@ -158,7 +184,7 @@ export function checkDesignDocs(root, files) {
         message: `name the folder for the feature, not the repository "${repo}"`,
       });
     }
-    if (name.toLowerCase().endsWith('.md')) {
+    if (parts.length === 4 && DRAFT_NAMES.has(name.toLowerCase())) {
       failures.push({
         code: 'design-draft-committed',
         file: rel,
@@ -218,7 +244,7 @@ function currentBranch(root) {
  * @returns {{ ok: boolean, branch: string | null, failures: Failure[] }} The verdict.
  */
 export function checkRepo({ root, branch, title }) {
-  const files = walk(root);
+  const files = gitFiles(root) ?? walk(root);
   const failures = [...checkAgentFiles(root, files), ...checkDesignDocs(root, files)];
   if (branch !== null) failures.push(...checkBranch(branch));
   if (title !== null) failures.push(...checkTitle(title));

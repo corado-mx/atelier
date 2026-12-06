@@ -36,6 +36,9 @@ const LANG_LABEL = {
 /** Fence languages that highlight.js knows under another name. */
 const HLJS_NAME = { console: 'bash', jsonc: 'json' };
 
+/** Ids the page template uses; no area may take one, and no heading may repeat one. */
+export const RESERVED_IDS = ['design', 'research-part', 'research', 'areas'];
+
 /** Default texts; a config may override any of them. */
 const DEFAULT_TEXT = {
   designGroup: 'Design',
@@ -189,6 +192,14 @@ export function validateConfig(raw) {
       !r.areas.every((area) => typeof area === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(area))
     ) {
       problems.push('"research" must be { "overview": "<file>.md", "areas": ["<kebab-name>"] }');
+    } else {
+      const areas = /** @type {string[]} */ (r.areas);
+      for (const area of areas.filter((a) => RESERVED_IDS.includes(a))) {
+        problems.push(`area "${area}" is reserved for the page; rename its file`);
+      }
+      for (const area of new Set(areas.filter((a, i) => areas.indexOf(a) !== i))) {
+        problems.push(`area "${area}" is listed more than once`);
+      }
     }
   }
   if (data.design === undefined && research === undefined) {
@@ -259,6 +270,10 @@ export function renderPage({ config, src, pagePath, deps }) {
   const failures = [];
   const areas = config.research?.areas ?? [];
 
+  /** Draft file name to its text before replacements, for line numbers. */
+  /** @type {Map<string, string>} */
+  const originals = new Map();
+
   /**
    * Reads one draft and applies its configured replacements.
    * @param {string} file Draft file name.
@@ -271,6 +286,7 @@ export function renderPage({ config, src, pagePath, deps }) {
       return '';
     }
     let md = readFileSync(path, 'utf8');
+    originals.set(file, md.replace(/\r\n?/g, '\n'));
     for (const { from, to } of config.replace[file] ?? []) {
       const count = md.split(from).length - 1;
       if (count !== 1) {
@@ -290,13 +306,18 @@ export function renderPage({ config, src, pagePath, deps }) {
    * @returns {string} The title.
    */
   const titleOf = (md, file) => {
-    const match = /^# (.+)$/m.exec(md);
-    if (match === null) {
+    const heading = new Marked({ gfm: true })
+      .lexer(md)
+      .find((t) => t.type === 'heading' && t.depth === 1);
+    if (heading === undefined) {
       if (md !== '') failures.push({ code: 'title-missing', message: `${file}: no "# " title` });
       return file;
     }
-    return match[1];
+    return heading.text ?? file;
   };
+
+  /** Every id on the page so far, starting with the template's own and the area ids. */
+  const pageIds = new Set([...RESERVED_IDS, ...areas]);
 
   const areaText = Object.fromEntries(areas.map((area) => [area, read(`${area}.md`)]));
   const titles = Object.fromEntries(
@@ -317,6 +338,20 @@ export function renderPage({ config, src, pagePath, deps }) {
    */
   const render = (md, { prefix, shift, file, dropStatus }) => {
     const marked = new Marked({ gfm: true });
+    const original = originals.get(file) ?? md;
+    let cursor = 0;
+    /**
+     * Finds the line of a code fence in the draft as written, searching on from the last fence so
+     * repeated fences get their own line.
+     * @param {string} raw The fence's source text.
+     * @returns {number} 1-based line, or 0 when a replacement changed the fence.
+     */
+    const lineOf = (raw) => {
+      const at = original.indexOf(raw, cursor);
+      if (at === -1) return 0;
+      cursor = at + raw.length;
+      return original.slice(0, at).split('\n').length;
+    };
     /** @type {Map<string, number>} */
     const seen = new Map();
     marked.use({
@@ -332,6 +367,13 @@ export function renderPage({ config, src, pagePath, deps }) {
           const n = seen.get(id) ?? 0;
           seen.set(id, n + 1);
           if (n) id += `-${n}`;
+          if (pageIds.has(id)) {
+            failures.push({
+              code: 'duplicate-id',
+              message: `${file}: heading "${inner.replace(/<[^>]+>/g, '')}" takes the id "${id}", which the page already uses; rename the heading`,
+            });
+          }
+          pageIds.add(id);
           const d = Math.min(depth + shift, 6);
           return `<h${d} id="${id}">${inner}</h${d}>\n`;
         },
@@ -342,17 +384,18 @@ export function renderPage({ config, src, pagePath, deps }) {
          */
         code({ text: code, lang, raw }) {
           const language = (lang ?? '').trim().split(/\s+/)[0];
-          const line = md.slice(0, Math.max(md.indexOf(raw), 0)).split('\n').length;
+          const line = lineOf(raw);
+          const where = line > 0 ? `${file}:${line}` : file;
           const name = HLJS_NAME[language] ?? language;
           if (!language) {
             failures.push({
               code: 'fence-language-missing',
-              message: `${file}:${line}: a code fence names no language`,
+              message: `${where}: a code fence names no language`,
             });
           } else if (language !== 'text' && !hljs.getLanguage(name)) {
             failures.push({
               code: 'fence-language-unknown',
-              message: `${file}:${line}: unknown code language "${language}"`,
+              message: `${where}: unknown code language "${language}"`,
             });
           }
           const known = language === 'text' || (language !== '' && hljs.getLanguage(name));
@@ -387,7 +430,15 @@ export function renderPage({ config, src, pagePath, deps }) {
         t.href = `#${prefix}-${t.href.slice(1)}`;
       }
     };
-    let tokens = marked.lexer(md).filter((t) => !(t.type === 'heading' && t.depth === 1));
+    const lexed = marked.lexer(md);
+    const h1s = lexed.filter((t) => t.type === 'heading' && t.depth === 1);
+    for (const extra of h1s.slice(1)) {
+      failures.push({
+        code: 'title-extra',
+        message: `${file}: a second "# " heading ("${extra.raw.trim()}"); use "## " below the title`,
+      });
+    }
+    let tokens = lexed.filter((t) => !(t.type === 'heading' && t.depth === 1));
     if (dropStatus) {
       const first = tokens.findIndex((t) => t.type !== 'space');
       if (
@@ -512,13 +563,36 @@ ${researchPart}<footer>${text.footer}</footer>
 export function checkPage(html, outDir) {
   /** @type {Failure[]} */
   const failures = [];
-  const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
+  const allIds = [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+  const ids = new Set(allIds);
+  for (const id of new Set(allIds.filter((id, i) => allIds.indexOf(id) !== i))) {
+    failures.push({ code: 'duplicate-id', message: `more than one element has the id "${id}"` });
+  }
   const hrefs = [...html.matchAll(/\shref="([^"]*)"/g)].map((m) => m[1]);
-  const broken = new Set(
-    hrefs.filter((h) => h.startsWith('#')).filter((h) => !ids.has(decodeURIComponent(h.slice(1)))),
-  );
-  for (const href of broken) {
-    failures.push({ code: 'link-broken', message: `no element has the id in "${href}"` });
+  /**
+   * Decodes a link part, or returns null when its percent escapes are malformed.
+   * @param {string} part Link text.
+   * @param {(text: string) => string} decode decodeURI or decodeURIComponent.
+   * @returns {string | null} The decoded text.
+   */
+  const tryDecode = (part, decode) => {
+    try {
+      return decode(part);
+    } catch {
+      return null;
+    }
+  };
+  for (const href of new Set(hrefs.filter((h) => h.startsWith('#')))) {
+    const id = tryDecode(href.slice(1), decodeURIComponent);
+    if (id === null || !ids.has(id)) {
+      failures.push({
+        code: 'link-broken',
+        message:
+          id === null
+            ? `"${href}" has a malformed percent escape`
+            : `no element has the id in "${href}"`,
+      });
+    }
   }
   for (const href of new Set(hrefs)) {
     if (href.startsWith('#') || /^[a-z][a-z0-9+.-]*:|^\/\//i.test(href)) continue;
@@ -528,11 +602,17 @@ export function checkPage(html, outDir) {
         code: 'link-draft',
         message: `"${href}" points at a draft; link a draft that the config lists, or link the page`,
       });
-    } else if (!existsSync(resolve(outDir, decodeURI(path)))) {
-      failures.push({
-        code: 'link-broken',
-        message: `"${href}" does not resolve next to the page`,
-      });
+    } else {
+      const decoded = tryDecode(path, decodeURI);
+      if (decoded === null || !existsSync(resolve(outDir, decoded))) {
+        failures.push({
+          code: 'link-broken',
+          message:
+            decoded === null
+              ? `"${href}" has a malformed percent escape`
+              : `"${href}" does not resolve next to the page`,
+        });
+      }
     }
   }
   if (/<script\b[^>]*\bsrc\s*=/i.test(html)) {
