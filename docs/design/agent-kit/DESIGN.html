@@ -111,8 +111,8 @@
   <details class="toc" open><summary>Contents</summary>
   <p class="brand">atelier</p><p class="path">docs/design/agent-kit/DESIGN.html</p>
   <nav>
-<p class="nav-group">Design</p><ol><li><a href="#goals-and-limits">Goals and limits</a></li><li><a href="#what-the-kit-contains">What the kit contains</a></li><li><a href="#the-skills">The skills</a></li><li><a href="#agents-hooks-and-commands">Agents, hooks and commands</a></li><li><a href="#skill-structure">Skill structure</a></li><li><a href="#how-atelier-installs">How atelier installs</a></li><li><a href="#the-atelier-cli">The atelier CLI</a></li><li><a href="#repo-conventions">Repo conventions</a></li><li><a href="#testing-the-kit">Testing the kit</a></li><li><a href="#build-order">Build order</a></li><li><a href="#decision">Decision</a></li></ol>
-<p class="nav-group">Research</p><ol><li><a href="#research">Overview</a></li><li><a href="#planning-and-agent-workflow">Planning and agent workflow</a></li><li><a href="#design-and-ui">Design and UI/UX</a></li><li><a href="#programming">Programming</a></li><li><a href="#testing-and-qa">Testing and QA</a></li><li><a href="#infrastructure-and-operations">Infrastructure and operations</a></li><li><a href="#release-and-observability">Release and observability</a></li><li><a href="#agent-kit-formats-and-guardrails">Agent kit formats and guardrails</a></li><li><a href="#distribution-and-cli">Distribution and CLI tooling</a></li><li><a href="#large-typescript-projects">Large open-source TypeScript projects</a></li><li><a href="#property-and-formal-testing">Property and formal testing</a></li></ol></nav>
+<p class="nav-group">Design</p><ol><li><a href="#goals-and-limits">Goals and limits</a></li><li><a href="#what-the-kit-contains">What the kit contains</a></li><li><a href="#the-skills">The skills</a></li><li><a href="#agents-hooks-and-commands">Agents, hooks and commands</a></li><li><a href="#skill-structure">Skill structure</a></li><li><a href="#how-atelier-installs">How atelier installs</a></li><li><a href="#the-atelier-cli">The atelier CLI</a></li><li><a href="#repo-conventions">Repo conventions</a></li><li><a href="#testing-the-kit">Testing the kit</a></li><li><a href="#build-order">Build order</a></li><li><a href="#open-decisions">Open decisions</a></li><li><a href="#decision">Decision</a></li></ol>
+<p class="nav-group">Research</p><ol><li><a href="#research">Overview</a></li><li><a href="#planning-and-agent-workflow">Planning and agent workflow</a></li><li><a href="#design-and-ui">Design and UI/UX</a></li><li><a href="#programming">Programming</a></li><li><a href="#testing-and-qa">Testing and QA</a></li><li><a href="#infrastructure-and-operations">Infrastructure and operations</a></li><li><a href="#release-and-observability">Release and observability</a></li><li><a href="#agent-kit-formats-and-guardrails">Agent kit formats and guardrails</a></li><li><a href="#distribution-and-cli">Distribution and CLI tooling</a></li><li><a href="#large-typescript-projects">Large open-source TypeScript projects</a></li><li><a href="#property-and-formal-testing">Property and formal testing</a></li><li><a href="#skill-evals">Skill evals</a></li><li><a href="#github-actions">GitHub Actions</a></li><li><a href="#ui-sdk-and-guidelines">UI SDK and UI guidelines</a></li><li><a href="#python">Python</a></li></ol></nav>
   </details>
 </aside>
 <main class="doc">
@@ -120,7 +120,7 @@
   <p class="eyebrow">corado-mx/atelier · design</p>
   <h1>atelier agent kit</h1>
   <p class="lede">One kit of skills, subagents, hooks and MCP configs for Claude Code and Google Antigravity, installed per project, plus the conventions and checks every corado-mx repository follows. The design comes first; the research behind it follows.</p>
-  <ul class="meta"><li><span>Status</span> Approved 2026-12-06</li><li><span>Install decision</span> B: guards committed</li><li><span>Hosts</span> Claude Code, Antigravity</li><li><span>First wave</span> 20 skills, 10 hooks</li><li><span>Updated</span> 2026-12-06</li></ul>
+  <ul class="meta"><li><span>Status</span> Approved 2026-12-06</li><li><span>Install decision</span> B: guards committed</li><li><span>Hosts</span> Claude Code, Antigravity</li><li><span>First wave</span> 22 skills, 10 hooks</li><li><span>Updated</span> 2026-12-06</li></ul>
 </header>
 <article id="design">
 <p>atelier is the agent kit for the corado-mx repositories. It gives Claude Code and Google Antigravity the same skills, subagents, hooks, commands and MCP server configs. It installs into each project, never into a user&#39;s global folders. It also defines the conventions every corado-mx repo follows, and ships the shared configs and checks that enforce them.</p>
@@ -305,6 +305,18 @@
 <td>Add and upgrade to the latest stable version (LTS for runtimes, no pre-releases, at least 3 days old), read Renovate PRs, and fix a warning at its cause instead of silencing it.</td>
 </tr>
 <tr>
+<td><code>github-actions</code></td>
+<td>write</td>
+<td>Effect&#39;s <code>ci-maintenance</code> (MIT) for shape; atelier&#39;s own CI and its reviews</td>
+<td>Workflows under our org&#39;s rules: only GitHub-owned actions, every <code>uses:</code> pinned to a full SHA, third-party tools from release binaries with a committed SHA-256, <code>permissions: {}</code>, no untrusted input in <code>run:</code>, the aggregate gate, environments as the secret gate, OIDC, joining the tailnet without a third-party action. Ships <code>check-workflows.mjs</code> for what actionlint and zizmor miss. No public skill fits the policy. (<a href="#github-actions">GitHub Actions</a>)</td>
+</tr>
+<tr>
+<td><code>python-guidelines</code></td>
+<td>adapt</td>
+<td>Astral&#39;s uv, ruff and ty skills (MIT or Apache-2.0), without their preview commands</td>
+<td>uv with a locked install and a 3-day cooldown, ruff, mypy strict, pytest with warnings as errors, pip-audit, the shared test layout, and the TypeScript rules mapped to Python. Ships <code>check-python.mjs</code> for what ruff and mypy miss. In the <code>app-python</code> profile, not the core. (<a href="#python">Python</a>)</td>
+</tr>
+<tr>
 <td><code>design-doc</code></td>
 <td>write</td>
 <td>the agent-kit design page itself; highlight.js (BSD-3-Clause) for build-time highlighting</td>
@@ -345,8 +357,8 @@
 </tr>
 <tr>
 <td>Platform: UI</td>
-<td><code>penpot-workflow</code> (adapt), <code>penpot-tokens-sync</code> (Penpot export → Style Dictionary with <code>sd-transforms</code>, both stable → <code>:root</code> and <code>.dark</code> OKLCH variables mapped through Tailwind&#39;s <code>@theme inline</code>, with drift and WCAG contrast gates), <code>component-states</code>, <code>theme-check</code> (write), <code>frontend-design</code> (adapt Anthropic), accessibility reference (reuse masuP9 and 84EM)</td>
-<td>write: nothing connects Penpot tokens to Tailwind and stories (<a href="#design-and-ui">design</a>)</td>
+<td><code>penpot-workflow</code>, <code>penpot-tokens-sync</code> (Penpot export → Style Dictionary → OKLCH variables through Tailwind&#39;s <code>@theme inline</code>, with drift and contrast gates), <code>component-states</code>, <code>theme-check</code> (write), <code>frontend-design</code> (adapt Anthropic), <code>accessible-components</code> (the accessibility references promoted to a skill), <code>react-composition</code> (adapt Vercel&#39;s MIT <code>composition-patterns</code>), <code>ui-review</code> and a <code>ui-reviewer</code> agent (write, with Vercel&#39;s MIT Web Interface Guidelines pinned as a reference). shadcn/ui on the Base UI base, which keeps a later move to UI SDK small.</td>
+<td>adapt and write (<a href="#design-and-ui">design</a>, <a href="#ui-sdk-and-guidelines">UI SDK</a>)</td>
 </tr>
 <tr>
 <td>Platform: tests</td>
@@ -360,7 +372,7 @@
 </tr>
 <tr>
 <td>Install from vendors</td>
-<td>Storybook, shadcn/ui, Playwright (<code>playwright-cli</code>), fast-check (<code>javascript-testing-expert</code>, optional), Drizzle (its skill ships only in a release candidate today, so we wait for a stable release), Turborepo, Sentry</td>
+<td>Storybook, shadcn/ui, Playwright (<code>playwright-cli</code>), fast-check (<code>javascript-testing-expert</code>, optional), Vercel&#39;s <code>react-best-practices</code> (optional), UI SDK&#39;s <code>ui-sdk</code> skill only once the library has a stable release (today it tells agents to install a pre-release), Drizzle (its skill ships only in a release candidate today, so we wait for a stable release), Turborepo, Sentry</td>
 <td><code>atelier doctor</code> detects them and says how to install. We never copy them.</td>
 </tr>
 </tbody></table></div>
@@ -606,7 +618,7 @@ evals/&lt;skill&gt;.&lt;case&gt;/   at the plugin root, where claude plugin eval
 <tbody><tr>
 <td>Core</td>
 <td>always, in every corado-mx repo; cannot be removed</td>
-<td>the guards, and the skills for conventions, review and writing, planning and Linear, testing (<code>testing-strategy</code>, <code>tdd</code>, <code>property-testing</code>) and release</td>
+<td>the guards, and the skills for conventions, review and writing, planning and Linear, testing (<code>testing-strategy</code>, <code>tdd</code>, <code>property-testing</code>), evals (<code>skill-evals</code>), CI (<code>github-actions</code>) and release</td>
 </tr>
 <tr>
 <td><code>platform</code></td>
@@ -621,7 +633,7 @@ evals/&lt;skill&gt;.&lt;case&gt;/   at the plugin root, where claude plugin eval
 <tr>
 <td><code>app-python</code></td>
 <td>in Python apps and tools</td>
-<td>the Python tool contract, with Hypothesis in <code>property-testing</code></td>
+<td><code>python-guidelines</code>, the Python tool contract, with Hypothesis in <code>property-testing</code></td>
 </tr>
 </tbody></table></div>
 <p>The exact list lives in the kit as data, <code>profiles.json</code> (profile, then skills and guards), and <code>doctor</code> prints it. Core guards are the first-wave hooks; profile guards, such as the infrastructure guard in <code>platform</code>, come only with their profile. When detection finds no type, the repo gets the core only and <code>doctor</code> warns. A monorepo with mixed packages picks its main type and adds the rest with <code>--add</code>.</p>
@@ -998,6 +1010,41 @@ Part of &lt;!-- ticket id --&gt;</code></pre></figure>
 <li><strong>atelier is installed in its own repo and in a second corado-mx repository,</strong> <code>doctor</code> is green, and a real PR has been reviewed through the kit by a different model.</li>
 </ol>
 <p>Step 1 is atelier, core first: guards, install, core skills. Step 2 is the platform, built in slices; each later wave above is ticketed with the slice that needs it.</p>
+<h2 id="open-decisions">Open decisions</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Decision</th>
+<th>Options</th>
+<th>Recommendation</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>shadcn/ui base</td>
+<td>Radix, Base UI, React Aria, UI SDK</td>
+<td>Base UI: stable today, and the closest to UI SDK, so a later move stays small</td>
+</tr>
+<tr>
+<td>UI SDK</td>
+<td>adopt now with a runtime exception, or wait</td>
+<td>wait for a stable release; it fails &quot;LTS safe&quot; today (<a href="#ui-sdk-and-guidelines">UI SDK</a>)</td>
+</tr>
+<tr>
+<td>Python web framework</td>
+<td>FastAPI (pre-1.0), Litestar (stable)</td>
+<td>decide with the first Python app</td>
+</tr>
+<tr>
+<td>Type checker for Python</td>
+<td>mypy strict, pyrefly</td>
+<td>mypy strict now; a pyrefly trial later</td>
+</tr>
+<tr>
+<td>Private repositories</td>
+<td>stay public, or a paid GitHub plan</td>
+<td>environments with required reviewers, the secret gate, exist for private repositories only on paid plans</td>
+</tr>
+</tbody></table></div>
 <h2 id="decision">Decision</h2>
 <p><strong>What of the installed kit goes into each repository&#39;s git history?</strong></p>
 <p>The current rule says the kit is installed per project and git-excluded. That has a real cost. Guards only run where they are registered, and git-excluded files are not copied into new worktrees. We use one worktree per task, so every new worktree, fresh clone, cloud agent or new machine would run with no guards until someone runs <code>install</code>. gstack tried a per-project install and dropped it because hook paths into worktrees broke. Reviewers also could not see which guards a repo runs.</p>
@@ -1100,6 +1147,26 @@ Part of &lt;!-- ticket id --&gt;</code></pre></figure>
 <td>Property and formal testing</td>
 <td><a href="#property-and-formal-testing">Property and formal testing</a></td>
 <td>fast-check and Hypothesis support a fixed-seed pull-request lane and a longer nightly lane. Bend 2 works as a one-command CI gate but is under three months old and proves facts about Bend models only. No public skill covers Bend 2.</td>
+</tr>
+<tr>
+<td>Skill evals</td>
+<td><a href="#skill-evals">Skill evals</a></td>
+<td>A gate of &quot;mean gain above zero&quot; passes a useless skill about half the time; &quot;no overlap&quot; over 3 runs per arm is the cheap honest signal. Most eval mistakes are caught for free by static checks and graders proven on fixtures.</td>
+</tr>
+<tr>
+<td>GitHub Actions</td>
+<td><a href="#github-actions">GitHub Actions</a></td>
+<td>No public skill fits an org that allows only GitHub-owned, SHA-pinned actions. Tools install from release binaries with a committed checksum; environments are the secret gate.</td>
+</tr>
+<tr>
+<td>UI SDK and UI guidelines</td>
+<td><a href="#ui-sdk-and-guidelines">UI SDK and UI guidelines</a></td>
+<td>UI SDK is promising but a pre-release; shadcn already accepts it as a base. Only some of Vercel&#39;s UI skills carry a license.</td>
+</tr>
+<tr>
+<td>Python</td>
+<td><a href="#python">Python</a></td>
+<td>uv and ruff are still pre-1.0; mypy strict is the type gate; CI installs with <code>uv sync --locked</code>. Astral&#39;s skills are the base to adapt.</td>
 </tr>
 </tbody></table></div>
 <h3 id="research-the-starting-collections-compared">The starting collections compared</h3>
@@ -4920,6 +4987,1355 @@ BEND_NO_TELEMETRY=1 <span class="hljs-string">&quot;<span class="hljs-variable">
 <li><strong>Renovate for Bend.</strong> The custom manager is untested.</li>
 <li><strong>Four skills found by search</strong>, named under the sources table, were not read.</li>
 </ul>
+</div>
+</details>
+<details class="area" id="skill-evals">
+<summary><span>Skill evals</span></summary>
+<div class="area-body">
+<p>Evidence for a <code>skill-evals</code> skill that teaches agents to design, run and read evals for skills and other kit items. Repositories were read on 2026-12-06 at the linked commits; web pages carry the read date. No eval was run here.</p>
+<h3 id="skill-evals-sources">Sources</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Source</th>
+<th>License</th>
+<th>What it gives</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><a rel="noopener" href="https://code.claude.com/docs/en/plugin-evals">Claude Code: Test plugins with evals</a> (read 2026-12-06)</td>
+<td>Vendor docs</td>
+<td>Case format, graders, arms, flags, isolation</td>
+<td>Learn-only</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/anthropics/skills/tree/c82f95bc9d46711013adb11f692bcd915f559ce0/skills/skill-creator">anthropics/skills <code>skill-creator</code></a></td>
+<td>Apache-2.0</td>
+<td>With/without loop, grader agent, description tuning</td>
+<td>Reuse</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/anthropics/skills/tree/c82f95bc9d46711013adb11f692bcd915f559ce0/skills/claude-api/shared/evals">anthropics/skills <code>claude-api/shared/evals</code></a></td>
+<td>Apache-2.0</td>
+<td>Audit checklist, tuning loop, cost search</td>
+<td>Reuse</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7">obra/superpowers</a></td>
+<td>MIT</td>
+<td>Pressure scenarios run by subagents</td>
+<td>Reuse</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/prime-radiant-inc/superpowers-evals/tree/e64684cd1fa270c464ac797747e45bbe8d127e8b">prime-radiant-inc/superpowers-evals</a></td>
+<td>None</td>
+<td>94 scenarios, check design rules</td>
+<td>Learn-only</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/garrytan/gstack/tree/1775e399369b33258e4d9e2a0798c368931ce859">garrytan/gstack</a></td>
+<td>MIT</td>
+<td><code>/eval-plan</code> skill, trial policy, cut skills</td>
+<td>Reuse</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/voidmatcha/e2e-skills/tree/92b23c0f6c3edacd767f28775b6ddaefb842e97b">voidmatcha/e2e-skills</a></td>
+<td>Apache-2.0</td>
+<td>Two <code>claude plugin eval</code> cases, trigger sets</td>
+<td>Reuse</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/citypaul/.dotfiles/tree/67d1b74409be1023016e2e6bc8731a33ce0ed4a9/evals/skills">citypaul/.dotfiles <code>evals/skills</code></a></td>
+<td>MIT</td>
+<td>promptfoo suites, authoring brief</td>
+<td>Reuse</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/pingdotgg/t3code/tree/80526ebf1c3539bb0d8fc80a23be769b01622aef/evals">pingdotgg/t3code <code>evals</code></a></td>
+<td>MIT</td>
+<td>Rules for cases, sampling, cost</td>
+<td>Reuse</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/withastro/astro/tree/f11a768bf790aff1ea099b579b4321631e7827dd/.agents/evals">withastro/astro <code>.agents/evals</code></a></td>
+<td>MIT</td>
+<td><code>evals.json</code> per skill, judge-only runner</td>
+<td>Learn-only</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/trailofbits/skills/tree/149d7b21f4067765b82e67029730b42d228ef4b4">trailofbits/skills</a></td>
+<td>CC BY-SA 4.0</td>
+<td>Plugin-eval suites, contamination gate</td>
+<td>Learn-only</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/google-gemini/gemini-cli/tree/8ba1fdb293b6647f5f66a0a2fe91cb590d16b6f6/evals">google-gemini/gemini-cli <code>evals</code></a></td>
+<td>Apache-2.0</td>
+<td>Promotion policy for flaky evals</td>
+<td>Reuse</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/getsentry/skills/tree/a582c51ee29d0f35e6ac321340796f77d43da733/skills/skill-writer">getsentry/skills <code>skill-writer</code></a></td>
+<td>Apache-2.0</td>
+<td>Working and holdout sets</td>
+<td>Reuse</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://arxiv.org/abs/2411.00640">Miller 2024</a>, <a rel="noopener" href="https://www.anthropic.com/research/statistical-approach-to-model-evals">Anthropic summary</a></td>
+<td>arXiv licence</td>
+<td>Error bars, paired differences, power</td>
+<td>Cite</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://pubmed.ncbi.nlm.nih.gov/1496197/">Lehr 1992</a></td>
+<td>Journal</td>
+<td>Sample size rule <code>16·s²/d²</code></td>
+<td>Cite</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://arxiv.org/abs/2406.12045">Yao 2024</a> (CC BY 4.0), <a rel="noopener" href="https://arxiv.org/abs/2507.02825">Zhu 2025</a></td>
+<td>arXiv</td>
+<td>pass^k; flawed benchmark graders</td>
+<td>Cite</td>
+</tr>
+<tr>
+<td>Anthropic <a rel="noopener" href="https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents">agent evals</a> and <a rel="noopener" href="https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices">skill practices</a>, OpenAI <a rel="noopener" href="https://developers.openai.com/blog/eval-skills">skill evals</a> (read 2026-12-06)</td>
+<td>Vendor pages</td>
+<td>Grader types, balanced sets</td>
+<td>Learn-only</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/corado-mx/atelier/tree/59f47cd11488308cec2af4240a72fa9cbc020eef">corado-mx/atelier</a>, reviews on PRs #6 to #10</td>
+<td>MIT</td>
+<td>59 cases, <code>eval-gain.mjs</code>, the ledger</td>
+<td>Ours</td>
+</tr>
+</tbody></table></div>
+<h3 id="skill-evals-findings">Findings</h3>
+<h4 id="skill-evals-1-how-collections-evaluate-skills">1. How collections evaluate skills</h4>
+<ul>
+<li><strong><code>claude plugin eval</code></strong> runs each case in a fresh session with the plugin and again without it, three runs per arm by default. A run&#39;s score is the share of graders that passed. Four grader types are free (<code>regex</code>, <code>tool_used</code>, <code>tool_order</code>, <code>file_exists</code>); <code>llm</code> and <code>baseline</code> cost three judge calls each. There are no custom-code graders. <code>--threshold</code> gates the with-arm score only; the gain never changes the exit code. In a two-arm run <code>Skill</code> graders are unscored, unless a case has nothing else: then they are scored, and a trigger case that fires gains +1.00 by construction.</li>
+<li><strong><code>skill-creator</code></strong> runs with-skill and baseline subagents together and flags assertions that pass in both arms. Its <a rel="noopener" href="https://github.com/anthropics/skills/blob/c82f95bc9d46711013adb11f692bcd915f559ce0/skills/skill-creator/agents/grader.md">grader</a> puts the burden of proof on the assertion.</li>
+<li><strong><a rel="noopener" href="https://github.com/anthropics/skills/blob/c82f95bc9d46711013adb11f692bcd915f559ce0/skills/claude-api/shared/evals/eval-audit.md"><code>eval-audit.md</code></a></strong> is the best single checklist found.</li>
+<li><strong>superpowers</strong> treats skill testing as TDD: watch a subagent fail without the skill, write the skill, then <a rel="noopener" href="https://github.com/obra/superpowers/blob/22f0b463e7a5e579904dd6211a520321035526f7/skills/writing-skills/references/testing-skills-with-subagents.md">add pressure</a>.</li>
+<li><strong>gstack</strong> fixes trial counts per case kind <a rel="noopener" href="https://github.com/garrytan/gstack/blob/1775e399369b33258e4d9e2a0798c368931ce859/CONTRIBUTING.md">before the run</a>: <code>rule</code> is one trial, <code>behavior</code> is 2 of 3, <code>judge</code> is the median of 3. <a rel="noopener" href="https://github.com/garrytan/gstack/blob/1775e399369b33258e4d9e2a0798c368931ce859/eval-plan/SKILL.md.tmpl"><code>/eval-plan</code></a> records the decision each result leads to before any spend, and every comparison has a no-skill arm. gstack <a rel="noopener" href="https://github.com/garrytan/gstack/blob/1775e399369b33258e4d9e2a0798c368931ce859/docs/cut-skills.md">deleted two skills</a> that a plain prompt matched.</li>
+<li><strong>e2e-skills</strong> runs three times per arm and lists saturated cases, where the baseline already scores 100%.</li>
+<li><strong>citypaul</strong> requires a suite to <a rel="noopener" href="https://github.com/citypaul/.dotfiles/blob/67d1b74409be1023016e2e6bc8731a33ce0ed4a9/evals/skills/AUTHORING.md">discriminate</a>: each case exercises a rule a capable model does not follow by default.</li>
+<li><strong>t3code</strong> has the tightest <a rel="noopener" href="https://github.com/pingdotgg/t3code/blob/80526ebf1c3539bb0d8fc80a23be769b01622aef/evals/README.md">case rules</a>: a case comes from a real failure, is added before the fix, and fails on the old text.</li>
+<li><strong>Astro</strong> runs one subject call and one judge call per case: no baseline, no repeats.</li>
+<li><strong>Trail of Bits</strong> runs <code>claude plugin eval</code> by hand and gates every result on a <a rel="noopener" href="https://github.com/trailofbits/skills/blob/149d7b21f4067765b82e67029730b42d228ef4b4/plugins/code-improver/evals/README.md">contamination scan</a> of the agent&#39;s trace.</li>
+<li><strong>gemini-cli</strong> starts every eval as <code>USUALLY_PASSES</code>, runs it nightly three times, and <a rel="noopener" href="https://github.com/google-gemini/gemini-cli/blob/8ba1fdb293b6647f5f66a0a2fe91cb590d16b6f6/evals/README.md">promotes</a> it to a blocking check only after a stable record.</li>
+</ul>
+<h4 id="skill-evals-2-case-design">2. Case design</h4>
+<ul>
+<li><strong>Three kinds, scored apart.</strong> A trigger case asks only &quot;did the skill load&quot;. A near miss shares keywords but needs something else; unrelated prompts test nothing (<code>skill-creator</code>). A behavior case grades the result. &quot;One-sided evals create one-sided optimization&quot; (Anthropic).</li>
+<li><strong>Trigger prompts need substance.</strong> One-step requests load no skill, whatever the description (<code>skill-creator</code>).</li>
+<li><strong>Stop the prompt leaking the answer.</strong> Never name the skill, the kit or the pattern (citypaul). Give the symptom a user would report, not the investigation (<code>eval-audit.md</code>). Do not offer the answer&#39;s format. Use a scenario absent from the skill&#39;s own files.</li>
+<li><strong>Stop the baseline copying.</strong> Run every positive <code>regex</code> grader over the prompt body; a match means the baseline can copy the graded text.</li>
+<li><strong>Graders decided by construction.</strong> A &quot;skill not fired&quot; grader on a skill with <code>disable-model-invocation</code> always passes. A &quot;skill fired&quot; grader always fails in the baseline. A grader on a word only the skill teaches (e2e-skills grades pattern ids such as <code>#7</code>) measures vocabulary; keep it only when users depend on that word. The test (<code>eval-audit.md</code>): push a known-good answer and an empty or wrong one through every grader before any paid run.</li>
+<li><strong>Vacuous passes.</strong> &quot;X before Y&quot; passes when Y never happened; pair it with a positive check (<a rel="noopener" href="https://github.com/prime-radiant-inc/superpowers-evals/blob/e64684cd1fa270c464ac797747e45bbe8d127e8b/docs/scenario-authoring.md">superpowers-evals</a>). <code>match: not_contains</code> passes on an empty reply; pair it with a check that the work exists. &quot;A checker that inspects zero items must fail&quot; (<a rel="noopener" href="https://github.com/trailofbits/skills/blob/149d7b21f4067765b82e67029730b42d228ef4b4/AGENTS.md">Trail of Bits</a>).</li>
+<li><strong>Grade the result, not the narration:</strong> the written file (<code>{ source: file, path }</code>), plus one process grader (<code>tool_used</code>).</li>
+<li><strong>When a judge is acceptable.</strong> Only for short output no pattern can check, with concrete PASS and FAIL lines, a judge model different from the agent&#39;s, and proof that it fails an empty reply, &quot;I don&#39;t know&quot; and a confident wrong answer.</li>
+<li><strong>Tools the skill needs.</strong> A case&#39;s <code>allowed_tools</code> pre-approves read-only tools only. <code>Bash</code>, <code>Write</code> and <code>Edit</code> come from <code>--allow-tools</code>, which covers the whole run. So cases that need a shell grant run as their own tagged group.</li>
+</ul>
+<h4 id="skill-evals-3-statistics">3. Statistics</h4>
+<p>Our simulation of noisy run scores (standard deviation 0.39):</p>
+<ul>
+<li>With <strong>no real effect</strong>, the gain is above zero in 40% to 49% of comparisons at any run count, so a <code>gain &gt; 0</code> gate passes a useless skill about half the time. At one run per arm it shows a gain of 0.2 or more 36% of the time.</li>
+<li>A true gain of 0.2 passes a two-standard-error test only 39% of the time, even at 20 runs per arm.</li>
+</ul>
+<p>Rules an agent can apply:</p>
+<ol>
+<li><p><strong>One run is a smoke test,</strong> not a number.</p>
+</li>
+<li><p><strong>Three runs per arm is the minimum to report,</strong> with every per-run score listed.</p>
+</li>
+<li><p><strong>No overlap.</strong> If the worst with-skill run beats the best baseline run, chance gives that 1 time in 20 at three runs per arm and 1 in 70 at four (1 in C(6,3) orderings). At two runs it is 1 in 6. Ties do not count.</p>
+</li>
+<li><p><strong>Otherwise use the spread.</strong> Take <code>s</code>, the standard deviation of per-run scores in the noisier arm. A gain counts when it exceeds <code>2·s·√(2/n)</code>. To plan, runs per arm ≈ <code>16·s²/gain²</code> (Lehr), never under three:</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Spread <code>s</code></th>
+<th>Gain 0.2</th>
+<th>Gain 0.3</th>
+<th>Gain 0.5</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>0.15</td>
+<td>9</td>
+<td>4</td>
+<td>3</td>
+</tr>
+<tr>
+<td>0.25</td>
+<td>25</td>
+<td>11</td>
+<td>4</td>
+</tr>
+<tr>
+<td>0.35</td>
+<td>49</td>
+<td>22</td>
+<td>8</td>
+</tr>
+</tbody></table></div>
+<p>Our ledger shows spreads from 0.12 (<code>to-tickets</code> baseline) to 0.61 (<code>to-spec</code> with-arm). Runs pool across a skill&#39;s behavior cases.</p>
+</li>
+<li><p><strong>Sign consistency.</strong> Report how many cases gained, tied and lost.</p>
+</li>
+<li><p><strong>Fix the run count first.</strong> Three unplanned looks raise a 5% false-positive rate to about 11% (gstack). Rerunning until the gain turns positive does the same.</p>
+</li>
+<li><p><strong>Count activation apart.</strong> A with-arm run where the skill never loaded is a trigger failure. Before a large run, gstack requires unprompted use in at least 50% of tasks and a baseline below 75%.</p>
+</li>
+<li><p><strong>Safety cases use &quot;all runs pass&quot;</strong> (pass^k), never the mean: 75% per run is 42% over three.</p>
+</li>
+<li><p><strong>Runs ended by an API error, timeout or turn cap</strong> are harness failures: list them, never average them.</p>
+</li>
+</ol>
+<p>Miller adds: pair runs on the same cases, which removes case difficulty from the noise.</p>
+<h4 id="skill-evals-4-tuning-without-overfitting">4. Tuning without overfitting</h4>
+<ul>
+<li><strong>Description.</strong> <a rel="noopener" href="https://github.com/anthropics/skills/blob/c82f95bc9d46711013adb11f692bcd915f559ce0/skills/skill-creator/scripts/run_loop.py"><code>run_loop.py</code></a> splits 20 queries 60/40 by label, runs each three times, shows the rewriting model the training results only, and keeps the description with the best held-out score. Limits: the held-out set picks the winner, so it is a selection set (<a rel="noopener" href="https://github.com/anthropics/skills/blob/c82f95bc9d46711013adb11f692bcd915f559ce0/skills/claude-api/shared/evals/cost-hillclimb.md"><code>cost-hillclimb.md</code></a>); it holds about eight queries; and the loop tests one description alone, not beside sibling skills. Confirm the winner on the real trigger cases.</li>
+<li><strong>A description says when to use the skill, never how it works,</strong> or the agent follows the summary and skips the body (superpowers).</li>
+<li><strong>Body.</strong> Read transcripts. Describe the failing behavior; never paste a case&#39;s nouns into the skill. One idea per round. If tuned cases improve and held-out cases do not, revert (<a rel="noopener" href="https://github.com/anthropics/skills/blob/c82f95bc9d46711013adb11f692bcd915f559ce0/skills/claude-api/shared/evals/eval-hillclimb.md"><code>eval-hillclimb.md</code></a>). Stop after two rounds with no gain beyond noise.</li>
+<li><strong>Small sets.</strong> With one to three behavior cases, do not split. Call the number directional, then write one new case after tuning and run it once as the held-out check. getsentry keeps <a rel="noopener" href="https://github.com/getsentry/skills/blob/a582c51ee29d0f35e6ac321340796f77d43da733/skills/skill-writer/references/iteration-evidence.md">working and holdout files</a> for this.</li>
+<li><strong>Never loosen a grader to recover a gain.</strong> A changed case &quot;must still fail on the text it was written against&quot; (t3code). Changing the prompt is a last resort (gemini-cli). A grader changes only when it was wrong for both arms, and then both arms are measured again.</li>
+</ul>
+<h4 id="skill-evals-5-cost-control">5. Cost control</h4>
+<ul>
+<li><strong>Free first:</strong> <code>claude plugin validate</code>, static case checks, grader proofs on a reference answer and a planted violation (&quot;prove before you spend&quot;, citypaul).</li>
+<li><strong>Ladder:</strong> one case, one run, <code>--ablation none</code> to debug graders; then the cheap model, both arms; then the pinned model people use, for the ledger.</li>
+<li><strong>Cases that need the bigger model:</strong> trigger cases, because routing differs by model; cases that hit the turn cap in both arms on the small model; and cases that gain only on the small model. A weaker baseline inflates the gain, so every number names its model.</li>
+<li><strong>Sampling:</strong> for rule-like cases, two runs and a third only when they disagree (t3code). Cases that pass in both arms leave tuning loops and stay as single-arm regression checks.</li>
+<li><strong>Caps:</strong> <code>--max-cost-usd</code> is a ceiling on an estimate, can be passed by runs already started, and ends in a partial result (exit 2) that stays out of trends.</li>
+</ul>
+<h3 id="skill-evals-mistakes-from-our-own-prs-and-the-rule-that-prevents-each">Mistakes from our own PRs, and the rule that prevents each</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>PR</th>
+<th>Mistake</th>
+<th>Rule</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>#6</td>
+<td>A skill-fired grader in a behavior case</td>
+<td>Behavior cases grade outcomes; trigger cases never count toward gain</td>
+</tr>
+<tr>
+<td>#6</td>
+<td>The eval-missing check passed when <code>evals/</code> was absent</td>
+<td>A check that inspects nothing fails</td>
+</tr>
+<tr>
+<td>#6</td>
+<td>The label gate lived in the PR&#39;s own workflow copy; <code>--trust-plugin</code> would run PR hooks beside the key</td>
+<td>An eval job runs PR code with a key: a reviewed environment, no hooks or servers, scoped grants</td>
+</tr>
+<tr>
+<td>#7</td>
+<td>The baseline could copy model lines from the prompt; another prompt named the kit</td>
+<td>No grader matches text the prompt holds; prompts never name the skill, kit or pattern</td>
+</tr>
+<tr>
+<td>#7</td>
+<td>A length grader the skill never asked for</td>
+<td>Every grader quotes a rule the skill states</td>
+</tr>
+<tr>
+<td>#7</td>
+<td><code>deslop</code> gained only when it could run its checker; CI does not grant it</td>
+<td>Grant the tools the skill needs, and record the grant beside the number</td>
+</tr>
+<tr>
+<td>#8</td>
+<td>The no-cast grader matched English prose</td>
+<td>Prove each grader on a good and a bad sample before paying</td>
+</tr>
+<tr>
+<td>#9</td>
+<td>The prompt reused the reference&#39;s example; operation hints let the baseline score 0.88</td>
+<td>Scenarios are absent from the skill&#39;s files (test-enforced); give the symptom, not the method</td>
+</tr>
+<tr>
+<td>#9</td>
+<td>With-arm runs of 0.50 and 0.00 where the skill likely never loaded</td>
+<td>Report activation apart from behavior</td>
+</tr>
+<tr>
+<td>#10</td>
+<td>Prompts gave or hid too much; a 65-digit digest made refusal the correct answer</td>
+<td>The prompt holds every fact and none of the answer; fixtures are validated</td>
+</tr>
+<tr>
+<td>#10</td>
+<td><code>release-train.no-auto-start</code> gains 0.00 by design and halves the skill&#39;s mean</td>
+<td>Safety cases are tagged, gated on all runs passing, and left out of the gain</td>
+</tr>
+<tr>
+<td>Ledger, #6 and #8</td>
+<td>Two first cases gained 0.00: one prompt offered the answer&#39;s format, one tested what the baseline already does</td>
+<td>Watch the baseline fail before writing the skill; keep the replaced result on the ledger</td>
+</tr>
+<tr>
+<td>Ledger</td>
+<td>Gains from one or two runs written as numbers</td>
+<td>Below three runs the row says &quot;untested&quot;</td>
+</tr>
+</tbody></table></div>
+<h3 id="skill-evals-reuse-adapt-write">Reuse, adapt, write</h3>
+<p><strong>Reuse, with credit in <code>NOTICE.md</code></strong></p>
+<ul>
+<li><code>eval-audit.md</code>: the known-good and known-bad proof, and the leakage, both-directions and noise-floor checks.</li>
+<li><code>skill-creator</code> <code>grader.md</code>: burden of proof.</li>
+<li>citypaul <code>AUTHORING.md</code>: the discrimination bar and &quot;prove before you spend&quot;.</li>
+<li>t3code <code>evals/README.md</code>: the rules for cases.</li>
+<li>gstack <code>/eval-plan</code>: decisions before spend, and the 50% and 75% pre-check.</li>
+<li>gemini-cli: new cases report only, and gate after a stable record.</li>
+</ul>
+<p><strong>Adapt</strong></p>
+<ul>
+<li>The <code>skill-creator</code> description loop, plus a confirmation run on our trigger cases.</li>
+<li>superpowers pressure scenarios, for discipline skills (<code>tdd</code>, <code>pr-review</code>).</li>
+<li>getsentry&#39;s working and holdout files as two case tags.</li>
+</ul>
+<p><strong>Write ourselves</strong></p>
+<ul>
+<li><code>skills/skill-evals/SKILL.md</code>: design, prove graders free, smoke, measure, read, record.</li>
+<li><code>scripts/eval-stats.mjs</code>: per skill, print per-run scores, spread, noise bar, overlap, activation and one verdict code, replacing the <code>gain &gt; 0</code> gate in <code>eval-gain.mjs</code>.</li>
+<li><code>scripts/check-eval-cases.mjs</code>, free and in CI: the prompt names no skill; no positive grader matches the prompt; no scored <code>Skill</code> grader in a behavior case; no skill-fired grader for a <code>disable-model-invocation</code> skill; every grader names its rule; safety cases are tagged.</li>
+<li>Templates for a shell-granted case and a safety case; ledger columns for model, runs, date, command and grants.</li>
+</ul>
+<h3 id="skill-evals-unconfirmed">Unconfirmed</h3>
+<ul>
+<li>The docs say a run cannot read the eval directory; Trail of Bits measured leaks through <code>context.add_dirs</code> and plugin-root listings on an early-access build. Not retested on 2.1.337.</li>
+<li>The simulation assumes a score model; atelier&#39;s real spread is known from two or three runs in a few cases.</li>
+<li>A full CI run may pass the $15 cap: PRs #7 and #10 cost $0.10 to $0.13 per case at one run per arm, so 59 cases at three runs come to about $18 to $22 (an estimate).</li>
+<li>Whether <code>claude plugin eval</code> can compare two versions of one skill; the docs describe only a no-plugin baseline.</li>
+<li>Miller was read through Anthropic&#39;s summary, Lehr through secondary sources.</li>
+</ul>
+</div>
+</details>
+<details class="area" id="github-actions">
+<summary><span>GitHub Actions</span></summary>
+<div class="area-body">
+<p>Research for a <code>github-actions</code> skill: how agents should write and review workflows in corado-mx repositories. Read on 2026-12-06. No public skill covers an organization that allows only GitHub-owned actions, so the core of this skill has to be written.</p>
+<h3 id="github-actions-sources">Sources</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Source (pinned)</th>
+<th>What it is</th>
+<th>License</th>
+<th>Read</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><a rel="noopener" href="https://github.com/corado-mx/atelier/tree/7307e6e8eef6b218b531ddb31af11f5c80a16211/.github">corado-mx/atelier</a></td>
+<td>Three workflows, a composite setup action, two scripts, <code>zizmor.yml</code>, <code>renovate.json</code>; reviews on PR 4; body and diff of PR 11</td>
+<td>MIT</td>
+<td>Full. PR 11 has no reviews</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/Effect-TS/effect/blob/ce3637c227bab9a7050a4c6f9be189008f7f006a/.agents/skills/ci-maintenance/SKILL.md">Effect <code>ci-maintenance</code></a></td>
+<td>Authoring and review skill, 48 lines plus one reference</td>
+<td>MIT</td>
+<td>Full</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/github/awesome-copilot/tree/43a11657b19afaa96568f4736a14f80583b8f583/skills">awesome-copilot</a></td>
+<td><code>github-actions-hardening</code>, <code>github-actions-efficiency</code>, <code>github-actions-runtime-upgrade-conventions</code></td>
+<td>MIT</td>
+<td>Three <code>SKILL.md</code> in full, one of nine references</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/getsentry/skills/blob/a582c51ee29d0f35e6ac321340796f77d43da733/skills/gha-security-review/SKILL.md">Sentry <code>gha-security-review</code></a></td>
+<td>Exploit-focused review, nine references</td>
+<td>Apache-2.0</td>
+<td><code>SKILL.md</code> in full</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/bitwarden/ai-plugins/tree/b294d8e8e081505ba19b2e7a0d0bf5f7cc98eb4f/plugins/bitwarden-devops-engineer/skills">bitwarden/ai-plugins</a></td>
+<td>Seven skills around Bitwarden&#39;s own workflow linter</td>
+<td>Bitwarden License, learn-only</td>
+<td>Rules skill in full, secrets skill in part</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/trailofbits/skills/tree/149d7b21f4067765b82e67029730b42d228ef4b4/plugins/agentic-actions-auditor">Trail of Bits <code>agentic-actions-auditor</code></a></td>
+<td>Audit of AI agents that run in CI</td>
+<td>CC BY-SA 4.0, learn-only</td>
+<td>First 60 of 325 lines</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/BagelHole/DevOps-Security-Agent-Skills/blob/0365f57a079b1332f95cf26e31dd2d5332a8399f/devops/ci-cd/github-actions/SKILL.md">BagelHole <code>github-actions</code></a></td>
+<td>Generic CI tutorial</td>
+<td>MIT</td>
+<td>First 60 of 344 lines</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/withastro/astro/blob/f11a768bf790aff1ea099b579b4321631e7827dd/.github/workflows/zizmor.yml">Astro</a>, <a rel="noopener" href="https://github.com/pingdotgg/t3code/blob/80526ebf1c3539bb0d8fc80a23be769b01622aef/.github/scripts/workflow-credentials.test.cjs">T3 Code</a></td>
+<td>A zizmor workflow; a <code>node --test</code> file of credential rules over workflow text</td>
+<td>MIT</td>
+<td>Workflow in full; 60 of 308 test lines</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/zizmorcore/zizmor/blob/0af0be985a4cae71ecfaa64ef574a94b35dc722a/docs/audits.md">zizmor v1.33.1</a></td>
+<td>Audit, usage and integration docs</td>
+<td>MIT</td>
+<td>Nine audits in full, two in part, the table for all 42; modes, exit codes, personas, limits</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/rhysd/actionlint/blob/914e7df21a07ef503a81201c76d2b11c789d3fca/docs/checks.md">actionlint v1.7.12</a></td>
+<td>Check list and usage</td>
+<td>MIT</td>
+<td>List of checks, action metadata section, usage intro</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/tailscale/github-action/blob/15aab698c4bc2ba4baecf36031adbc296b594f36/src/main.ts">tailscale/github-action</a></td>
+<td>What the action runs to join a tailnet</td>
+<td>BSD-3-Clause</td>
+<td><code>action.yml</code>, auth and daemon code, README auth part</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/nektos/act/tree/9ae6f10002ba61c3af7112d2a2df1458e22d872a">act v0.2.99</a>, its <a rel="noopener" href="https://nektosact.com/not_supported.html">unsupported list</a></td>
+<td>Local runner</td>
+<td>MIT</td>
+<td>The list only (web page, not pinned)</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/renovatebot/renovate/blob/ae40ed259e3a1d2b139859f6ad96b55b9606faa8/lib/modules/manager/github-actions/readme.md">Renovate 45.17.0</a></td>
+<td><code>github-actions</code> manager, <code>github-release-attachments</code> datasource</td>
+<td>AGPL-3.0, learn-only</td>
+<td>Readme in full; datasource code skimmed</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/github/docs/tree/65078419f0c9041fbb2540a2d561b490af7d558c/content">github/docs</a> and two changelog posts (<a rel="noopener" href="https://github.blog/changelog/2026-07-30-reference-same-repository-actions-with-self-repository-syntax/"><code>$/</code> syntax</a>, <a rel="noopener" href="https://github.blog/changelog/2026-10-28-github-actions-workflow-lockfiles-are-generally-available/">lockfiles</a>)</td>
+<td>Org Actions policy, events, concurrency, environments, required checks</td>
+<td>CC BY 4.0, cited only</td>
+<td>Answers to set questions, not line by line</td>
+</tr>
+</tbody></table></div>
+<p><code>release-and-observability.md</code> and <code>large-typescript-projects.md</code> cover release workflows, the annotation gate design and Renovate; this file does not repeat them.</p>
+<h3 id="github-actions-1-public-skills">1. Public skills</h3>
+<ul>
+<li><strong>Effect <code>ci-maintenance</code></strong> is the closest in shape and serves both writing and review. For each job it records the trigger, fork status, workflow revision, checked-out revision, permissions, credentials and every outside input before any edit. It says repository examples show convention, not platform behavior, so the agent reads current GitHub docs. It ends by naming what only GitHub-hosted runners can test.</li>
+<li><strong>Sentry <code>gha-security-review</code></strong> has the best review discipline. Only outside attackers count. A high-confidence finding needs five parts: entry point, payload, execution mechanism, impact and a proof sketch. A &quot;safe patterns, do not flag&quot; table cuts noise. Each trigger maps to one reference file.</li>
+<li><strong>awesome-copilot <code>github-actions-hardening</code></strong> has the clearest explanation of expression injection and a full list of attacker-controlled contexts.- <strong>Bitwarden</strong> splits rules into mechanical ones (apply) and judgment ones (ask a person). The linter is the source of truth, and its skills never restate a linter finding.</li>
+<li><strong>Trail of Bits</strong> covers agents in CI: untrusted text reaches a prompt through <code>env:</code> with no <code>${{ }}</code> in sight. This matters for atelier&#39;s eval workflow.</li>
+<li><strong>BagelHole</strong> shows what agents write unprompted: tag-pinned actions, Node 20, no <code>permissions</code>.</li>
+</ul>
+<p>Gaps in all of them. The Sentry and awesome-copilot skills exempt <code>actions/*</code> and <code>github/*</code> from SHA pins. None installs a tool from a release binary instead of a third-party action. None has an aggregate gate, an annotation scan, a linter-conflict rule, a way to test before pushing, or guidance on reusable workflows.</p>
+<h3 id="github-actions-2-rules-agents-get-wrong">2. Rules agents get wrong</h3>
+<p>The organization policy, read from the API: <code>allowed_actions: selected</code> with only GitHub-owned actions (<code>actions/*</code>, <code>github/*</code>), and <code>sha_pinning_required: true</code>. A workflow that breaks the policy fails at startup, before any step runs.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Why</th>
+<th>What agents write instead</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>uses:</code> names only <code>actions/*</code>, <code>github/*</code>, a local action or a corado-mx action, at a 40-character SHA with a <code># vX.Y.Z</code> comment</td>
+<td>Org policy. The pin rule covers GitHub&#39;s and the org&#39;s own actions too</td>
+<td><code>pnpm/action-setup@v4</code>, a zizmor, gitleaks or Tailscale action</td>
+</tr>
+<tr>
+<td>Pin reusable workflow calls by SHA as well</td>
+<td>The org policy exempts them (&quot;can still be referenced by tag&quot;); zizmor <code>unpinned-uses</code> does not</td>
+<td>A tag</td>
+</tr>
+<tr>
+<td>Install a third-party tool from its release archive: version and SHA-256 in <code>env:</code>, <code>curl -fsSL</code>, <code>sha256sum -c</code>, extract in a temp folder</td>
+<td>PR 4 blocker: pnpm came from <code>npm install -g</code>, zizmor from PyPI, neither hashed. zizmor <code>adhoc-packages</code> flags the npm form</td>
+<td><code>npm i -g</code>, <code>pip install</code>, <code>uvx</code>, <code>curl | sh</code></td>
+</tr>
+<tr>
+<td><code>permissions: {}</code> at the top, grants per job, a comment on each grant other than <code>contents: read</code></td>
+<td>Least privilege; zizmor <code>excessive-permissions</code>, <code>undocumented-permissions</code></td>
+<td>No block, or <code>write-all</code></td>
+</tr>
+<tr>
+<td><code>persist-credentials: false</code> on every checkout</td>
+<td>zizmor <code>artipacked</code></td>
+<td>The default</td>
+</tr>
+<tr>
+<td>No <code>${{ }}</code> inside <code>run:</code>. Pass values through <code>env:</code> and quote them. The same holds for a <code>github-script</code> body</td>
+<td>Expansion happens before the shell runs. The pedantic persona flags every expansion, so a flat rule is simpler than judging each one</td>
+<td><code>echo &quot;${{ github.event.pull_request.title }}&quot;</code></td>
+</tr>
+<tr>
+<td><code>pull_request</code>, not <code>pull_request_target</code>, <code>workflow_run</code> or <code>issue_comment</code></td>
+<td>Those run with base-repository rights. zizmor says &quot;do not run PR code&quot; is not enough. Fork and Dependabot <code>pull_request</code> runs get a read-only token and no secrets</td>
+<td><code>pull_request_target</code> to make a secret reach a fork PR</td>
+</tr>
+<tr>
+<td>An <code>if:</code> in a <code>pull_request</code> workflow is not a gate</td>
+<td>The file comes from the PR, so a same-repository branch can delete the check. atelier&#39;s eval workflow uses a label, a fork check and then an environment for this reason</td>
+<td>Label check only</td>
+</tr>
+<tr>
+<td>A secret other than <code>GITHUB_TOKEN</code> lives in an environment with required reviewers, and only the job that needs it names the environment</td>
+<td>&quot;A job cannot access environment secrets until one of the required reviewers approves it&quot;</td>
+<td>Repository secrets in any job</td>
+</tr>
+<tr>
+<td>OIDC before stored tokens, with <code>id-token: write</code> on that one job</td>
+<td>No long-lived secret to leak</td>
+<td>A personal access token</td>
+</tr>
+<tr>
+<td>One <code>check</code> job per workflow: <code>needs</code> every job, <code>if: ${{ !cancelled() }}</code>, fails unless each result is <code>success</code>, then scans the run&#39;s annotations</td>
+<td>Without the <code>if</code>, a failed dependency skips <code>check</code>, and GitHub reports a skipped required job as success. <code>always()</code> also runs on cancelled runs</td>
+<td><code>needs</code> with no <code>if</code></td>
+</tr>
+<tr>
+<td>Concurrency: on pull requests one group per ref with cancel; on <code>main</code> one group per commit with no cancel</td>
+<td>A group holds one running and one pending run. A newer pending run replaces the older, so a queued push run on <code>main</code> was dropped (PR 4)</td>
+<td>One group for everything</td>
+</tr>
+<tr>
+<td>gitleaks with <code>--log-opts=&quot;HEAD&quot;</code></td>
+<td><code>fetch-depth: 0</code> fetches every branch and gitleaks scans all refs, so one branch&#39;s fixture failed every open PR (PR 11)</td>
+<td>A bare <code>gitleaks git</code></td>
+</tr>
+<tr>
+<td>The title check is its own workflow with the <code>edited</code> type</td>
+<td>An edited title was never re-checked, and editing a PR restarted all of CI (PR 4)</td>
+<td>A job inside <code>ci.yml</code></td>
+</tr>
+<tr>
+<td>When two linters disagree, turn off the narrower rule in config, with a comment saying why and when to turn it back on</td>
+<td>zizmor 1.30 and later wants <code>uses: $/...</code> (GitHub syntax from July 2026). actionlint 1.7.12, the latest release (March 2026), rejects it</td>
+<td>Inline ignores, or dropping a linter</td>
+</tr>
+</tbody></table></div>
+<p><strong>Gate details that reviews added.</strong> The gate lists the jobs of its own run attempt and fails if the API returns fewer jobs than ran or any is unfinished. It cannot read its own annotations. It needs <code>actions: read</code> and <code>checks: read</code>.</p>
+<p><strong>Environments have limits.</strong> On Free, Pro and Team plans, required reviewers exist only on public repositories. Self-review and admin bypass are allowed unless changed. zizmor&#39;s <code>secrets-outside-env</code> audit shows only under the auditor persona. Environment secrets reach a reusable workflow only with <code>secrets: inherit</code>, which zizmor flags, so the job that uses a secret stays in the caller workflow.</p>
+<p><strong>Joining a tailnet without the action.</strong> <code>tailscale/github-action</code> is a third-party Node action, so the policy blocks it. Copy its steps: download <code>tailscale_&lt;version&gt;_amd64.tgz</code> from <code>pkgs.tailscale.com/stable</code>, check a committed SHA-256, start <code>sudo tailscaled --state=mem:</code>, request a GitHub OIDC token for the configured audience, then run <code>tailscale up --client-id=&lt;id&gt;?preauthorized=true&amp;ephemeral=true --id-token=&lt;jwt&gt; --advertise-tags=tag:ci</code>. Run <code>tailscale logout</code> in a final <code>if: always()</code> step. It needs Tailscale 1.90.1 or later, <code>id-token: write</code>, and a federated identity with the <code>auth_keys</code> scope and a tag. No secret is stored.</p>
+<h3 id="github-actions-3-testing-before-pushing">3. Testing before pushing</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Catches</th>
+<th>Misses</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>actionlint</td>
+<td>Syntax, expression types, the <code>needs</code> graph, inputs of local actions, shellcheck on <code>run:</code></td>
+<td>The <code>steps</code> of a composite action. Syntax newer than March 2026. shellcheck findings when shellcheck is not installed: it skips them without a word</td>
+</tr>
+<tr>
+<td>zizmor, offline</td>
+<td>38 of 42 audits, with no token</td>
+<td><code>impostor-commit</code>, <code>known-vulnerable-actions</code>, <code>ref-confusion</code>, <code>stale-action-refs</code></td>
+</tr>
+<tr>
+<td>zizmor, online</td>
+<td>All audits: <code>zizmor --gh-token &quot;$(gh auth token)&quot; --pedantic .</code></td>
+<td>Scripts a <code>run:</code> calls. Runtime values such as a generated matrix</td>
+</tr>
+<tr>
+<td>act</td>
+<td>The shell logic of one job</td>
+<td>It ignores <code>concurrency</code>, <code>permissions</code>, <code>environment</code>, <code>timeout-minutes</code> and annotations, and has no OIDC. It proves none of the rules above</td>
+</tr>
+</tbody></table></div>
+<p>zizmor exits 11 to 14 by highest severity and 3 when it collected nothing, so a script can read the result. <code>--strict-collection</code> fails on a file it cannot parse.</p>
+<p>Only GitHub shows policy refusal, required checks, environment approval, OIDC and concurrency. The skill should say so and ask for a draft PR run.</p>
+<p><strong>Keeping pins current.</strong></p>
+<ul>
+<li>Actions: Renovate&#39;s <code>helpers:pinGitHubActionDigestsToSemver</code> updates the SHA and the comment together. A bare SHA with no comment is skipped. atelier sends every action update to review.</li>
+<li>Binary pins: <code>renovate.json</code> has no rule for them, so actionlint, zizmor, gitleaks and the pnpm archive go stale in silence. Renovate&#39;s <code>github-release-attachments</code> datasource maps a known asset SHA-256 to the same asset in a newer release, so a regex custom manager can raise version and hash together. GitHub&#39;s release API also returns a <code>digest</code> per asset; all four committed hashes match it today.</li>
+<li>Container images: write <code>node:26.14.0-bookworm@sha256:...</code>. A bare <code>node@sha256:...</code> gives Renovate no version to follow.</li>
+<li>Workflow lockfiles (<code>.github/workflows/actions.lock</code>, made by <code>gh actions-lock</code>, generally available since October 2026) let tags stay in the file and still meet the SHA policy. Renovate calls its support experimental, the extension is at 0.x, and zizmor notes they cannot lock reusable workflow calls, composite action definitions or Docker images. This fails the LTS-safe policy for now; keep inline pins.</li>
+</ul>
+<h3 id="github-actions-4-what-goes-where">4. What goes where</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Place</th>
+<th>Contents</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Skill</td>
+<td>The rules table with reasons. The per-job trust record. A trigger decision table. References with one wrong and one right example each: binary install, the gate, concurrency, an environment-gated secret job, OIDC, the tailnet join, linter conflicts. The review method. The local command order. What only GitHub can prove</td>
+</tr>
+<tr>
+<td>Shared actions atelier publishes</td>
+<td><code>setup</code> (Node from <code>package.json</code>, pnpm by checksum). <code>install-tool</code> (URL, version, SHA-256). <code>lint-workflows</code> (actionlint and zizmor). <code>gitleaks</code>. <code>gate</code>, a composite action that runs <code>check-gate.mjs</code> from its own path, so the gate job needs no checkout. Org actions are allowed under the policy, but callers must pin them by SHA, and Renovate keeps those pins current</td>
+</tr>
+<tr>
+<td>Stays in each repository</td>
+<td>The <code>check</code> job and every job that uses a secret, because environment secrets do not pass cleanly into reusable workflows</td>
+</tr>
+<tr>
+<td>Check script</td>
+<td><code>check-workflows.mjs</code>, Node, no dependencies, <code>--json</code>. It covers what the linters do not: the owner of every <code>uses:</code>; a SHA plus version comment; a top-level <code>permissions: {}</code>; every <code>curl</code> download paired with a <code>*_SHA256</code> value and <code>sha256sum -c</code>; a <code>check</code> job with <code>!cancelled()</code> whose <code>needs</code> lists every other job; <code>secrets.</code> only in jobs with <code>environment:</code>; a digest on container images; no <code>curl | sh</code>. A second mode compares each binary pin with the release API digest and the release age against the 3-day rule</td>
+</tr>
+</tbody></table></div>
+<p>Node has no YAML parser, so the script matches lines, as T3 Code&#39;s test does. Anything that needs structure should come from <code>zizmor --format=json</code>. The &quot;pinned actions&quot; hook proposed in <code>release-and-observability.md</code> should call this script.</p>
+<h3 id="github-actions-5-profile">5. Profile</h3>
+<p>Core. Every repository has CI, and the rules do not depend on the stack. <code>repo-conventions</code>, <code>dependencies</code> and <code>coding-guidelines</code> already point at a shared CI template without teaching how to write one. The description stays narrow: writing or reviewing files under <code>.github/</code>, not release promotion (<code>release-train</code>) or choosing versions (<code>dependencies</code>).</p>
+<h3 id="github-actions-gaps-found-in-ateliers-own-ci">Gaps found in atelier&#39;s own CI</h3>
+<ol>
+<li>zizmor runs on <code>.github/workflows/</code> only. The composite action in <code>.github/actions/setup/</code> is outside that input, and actionlint does not check composite steps, so its shell (<code>curl</code>, <code>sudo</code>) is linted by neither. <code>zizmor .</code> would collect it.</li>
+<li>No bot updates the four binary pins (section 3).</li>
+<li>CI runs zizmor with the regular persona. PR 4 says pedantic passes locally; nothing enforces it.</li>
+<li>The eval workflow&#39;s container image has a digest and no tag.</li>
+</ol>
+<h3 id="github-actions-reuse-adapt-install-write">Reuse, adapt, install, write</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Label</th>
+<th>From</th>
+<th>Profile</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>github-actions</code> skill</td>
+<td>write, with adapted parts</td>
+<td>Effect <code>ci-maintenance</code> (MIT): trust record, done criteria. Sentry (Apache-2.0): five-part finding, do-not-flag table, tightened so first-party actions are pinned too. awesome-copilot (MIT): untrusted context list. Bitwarden and Trail of Bits: ideas only</td>
+<td>core</td>
+</tr>
+<tr>
+<td><code>check-workflows.mjs</code></td>
+<td>write</td>
+<td>T3 Code&#39;s test (MIT) for the idea</td>
+<td>core, also a hook</td>
+</tr>
+<tr>
+<td>Shared actions and CI template</td>
+<td>write</td>
+<td>atelier&#39;s own files, moved</td>
+<td>core</td>
+</tr>
+<tr>
+<td>actionlint, zizmor, gitleaks</td>
+<td>install by pinned binary; link to their docs, never copy them</td>
+<td></td>
+<td>core</td>
+</tr>
+</tbody></table></div>
+<h3 id="github-actions-unconfirmed">Unconfirmed</h3>
+<ul>
+<li>Gap 1 comes from zizmor&#39;s collection docs. zizmor was not run.</li>
+<li>The Renovate custom manager for binary pins and the tailnet join are read from source, not run.</li>
+<li><code>$/</code> under the SHA policy: the changelog says it enables the policy for local actions; the docs page read does not state it. Whether actionlint 1.7.12 accepts June 2026 parallel steps was not checked.</li>
+<li>GitHub docs were read as answers to set questions, not in full.</li>
+<li>StepSecurity: only the license of <code>secure-repo</code> (AGPL-3.0) was checked.</li>
+</ul>
+</div>
+</details>
+<details class="area" id="ui-sdk-and-guidelines">
+<summary><span>UI SDK and UI guidelines</span></summary>
+<div class="area-body">
+<p>Vercel&#39;s UI SDK is a new behavior library with a good agent skill, but it is a beta and cannot be a dependency yet. shadcn&#39;s CLI already accepts it as a fourth base next to Base UI, Radix and React Aria, so adopting it later is a base choice, not a rewrite. Until then, atelier should pick Base UI as the shadcn base, adapt the UI SDK skill&#39;s checklist ideas with credit, and take one pinned rule file from Vercel&#39;s guideline repositories. This file adds to <a href="#design-and-ui">Design and UI/UX</a>.</p>
+<h3 id="ui-sdk-and-guidelines-sources">Sources</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Source (commit read)</th>
+<th>License</th>
+<th>What we read</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><a rel="noopener" href="https://github.com/vercel-labs/ui/tree/5afb3628d100420b117820a93b904d4a0212ab7f">vercel-labs/ui</a></td>
+<td>Apache-2.0 (LICENSE file)</td>
+<td>Root docs (<code>README.md</code>, <code>ACCESSIBILITY.md</code>, <code>AGENTS.md</code>), <code>contributing/README.md</code>, <code>releasing.md</code>, the top of <code>tests/README.md</code>, the launch post, the agents docs. The shipped <code>ui-sdk</code> skill: entry, <code>build-interface.md</code> and <code>testing.md</code> in full, most of <code>create-component.md</code> and <code>agent-ready.md</code>. The expert-review skill, the React expert&#39;s files, <code>benchmarks/agent/README.md</code>. Not read: source code, <code>docs/core.md</code>, the other five experts. Nothing was run</td>
+</tr>
+<tr>
+<td>npm registry and GitHub API, 2026-12-06</td>
+<td>not pinned</td>
+<td>versions, dates and dist-tags of <code>@ui-sdk/*</code>, React, Storybook, shadcn and the four other UI libraries; repository age and counts</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/shadcn-ui/ui/tree/e4734c7c1a09272e5fad0713cee2b35979eedad4">shadcn-ui/ui</a></td>
+<td>MIT</td>
+<td><code>skills/shadcn/rules/ui-sdk.md</code> in full, the base lines of <code>SKILL.md</code>, option lines of the CLI&#39;s <code>init.ts</code>, <code>info.ts</code> and <code>migrate.ts</code>, <code>apps/v4/package.json</code></td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/vercel-labs/agent-skills/tree/5a37a6329fbad3666c3207392a6a7c0110e92efb">vercel-labs/agent-skills</a></td>
+<td>No LICENSE file; the README says MIT. Per skill in section 3</td>
+<td>frontmatter of all ten skills; <code>web-design-guidelines</code> and <code>writing-guidelines</code> in full; <code>composition-patterns</code> entry and one rule; rule lists and sizes of the two React skills</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/vercel-labs/web-interface-guidelines/tree/434b7f91364665f2f733b310ec54809bf8f37937">vercel-labs/web-interface-guidelines</a></td>
+<td>MIT (LICENSE file)</td>
+<td><code>command.md</code> in full (104 rules)</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/vercel-labs/writing-guidelines/tree/83e2316b034cf572400513538e4e4da01c4cc742">vercel-labs/writing-guidelines</a></td>
+<td>MIT (LICENSE file)</td>
+<td><code>command.md</code> headings and first 30 lines</td>
+</tr>
+</tbody></table></div>
+<h3 id="ui-sdk-and-guidelines-1-ui-sdk">1. UI SDK</h3>
+<p><strong>What it is.</strong> A TypeScript library of UI behaviors with no runtime dependencies: roving focus, typeahead, selection, dismissal, popups, drag and reorder, and the ARIA each needs. A component is one <code>definePrimitive</code> (options, state, API, parts) in <code>@ui-sdk/core</code>, rendered by an adapter for React, Vue, Svelte, Solid, web components or Angular. It also ships 51 unstyled components built from the same behaviors. Popups are not portaled; they use the <code>popover</code> attribute or <code>&lt;dialog&gt;</code>. The React adapter needs React 19. There is no Form component.</p>
+<p><strong>How agents use it.</strong></p>
+<ul>
+<li><em>Build.</em> The <code>ui-sdk</code> skill (a 7 KB entry and eight references) picks one of two paths: compose shipped components, or build a missing one from core. It sends the agent to docs inside the installed package (<code>node_modules/@ui-sdk/&lt;framework&gt;/docs/llms.txt</code>), so the text matches the installed version. It ends with typecheck, tests, and a report of every command with its exit code. The skill ships in the npm package and through <code>npx skills add vercel-labs/ui --skill ui-sdk</code>.</li>
+<li><em>Drive.</em> <code>createAgent</code> gives an agent three tools (<code>snapshot</code>, <code>query</code>, <code>act</code>) that read components and call their APIs by label. The app approves steps through an <code>allow</code> callback and marks controls with <code>data-agent-confirm</code>, <code>data-agent-secret</code> or <code>data-agent-hidden</code>. <code>registerTools</code> offers the same tools to a browser&#39;s own agent through WebMCP.</li>
+</ul>
+<p><strong>Experts.</strong> <code>.agents/experts/&lt;framework&gt;/</code> holds three files per framework: <code>expert.md</code> (the role), <code>knowledge.md</code> (pinned to a framework version, with a &quot;last checked&quot; date) and <code>decisions.md</code> (settled items the expert must never raise again, and known open items). Every finding needs proof; the rest goes under &quot;Suspected&quot;. Lint runs first. These experts have shell and write tools, which our reviewer rule forbids.</p>
+<p><strong>Benchmark.</strong> <code>benchmarks/agent</code> measures an agent <em>using</em> a screen, not building one: one task on one settings screen, built with Base UI, Ark UI, Reka UI, Bits UI and UI SDK. It counts tool calls, text read, time, tokens, cost and correctness. Vendor results (medians of three runs, Sonnet, 2026-11-24): with ordinary browser tools UI SDK matches the others (17 calls, about 290k tokens). With its own agent tools it takes 2 calls and 21.8k tokens. The gain comes from the bridge, not the components. It says nothing about accessibility or build quality.</p>
+<p><strong>Accessibility claims.</strong> <code>ACCESSIBILITY.md</code> is 985 bytes. It claims keyboard, focus and ARIA that follow the WAI-ARIA Authoring Practices &quot;where there is one&quot;. It makes no WCAG conformance claim and lists no tested screen readers. Behind it: axe in each state, ARIA snapshots, a virtual screen reader, and <code>checkPattern</code>, a public helper that checks a rendered widget against one of 15 patterns. We found no automated runs on real assistive technology.</p>
+<p><strong>Maturity.</strong> The repository was created on 2026-10-26; the first npm release was on 2026-11-12. Twenty betas followed in 21 days, the last (<code>0.1.0-beta.24</code>) on 2026-12-03. 256 issues and pull requests are open. All seven packages release together, through Changesets and npm trusted publishing. The README says Vercel&#39;s beta terms apply and APIs may change. On npm the <code>latest</code> tag points at the beta, so a plain install gets a pre-release.</p>
+<p><strong>Against &quot;LTS safe&quot;: fails.</strong> To adopt it, all of these must hold:</p>
+<ol>
+<li>A release with no pre-release tag, at least 3 days old, with <code>latest</code> pointing at it. While it is 0.x, pin the exact version and review every minor as a major.</li>
+<li>The beta terms no longer apply.</li>
+<li>shadcn drops &quot;beta&quot; from its <code>ui-sdk</code> base and documents it.</li>
+<li>The release pace slows from the current one every day or two.</li>
+<li>Our own gate passes: the app&#39;s Playwright component models, axe checks and a manual screen reader pass go green on a UI SDK build of the same components.</li>
+<li>The browser floor for in-place popups fits our apps.</li>
+</ol>
+<p>No exception like Bend&#39;s applies. Bend never runs in production; UI SDK would run on every screen.</p>
+<p><strong>The skill without the library.</strong> Do not install it early. Its description triggers when the user mentions UI SDK, and its text tells the agent to install <code>@ui-sdk/core</code> when it is missing, which would add a beta. Its ideas transfer to any base and are worth adapting with credit:</p>
+<ul>
+<li>Decide in writing before coding: where focus lands on open, whether selection follows focus, who owns Escape, where focus goes when a part leaves, <code>aria-disabled</code> instead of <code>disabled</code> for a control that may hold focus.</li>
+<li>&quot;Don&#39;t hand-roll what we ship&quot;: a <code>div</code> with <code>role=&quot;listbox&quot;</code>, <code>menu</code>, <code>dialog</code>, <code>tablist</code>, <code>switch</code> or <code>slider</code> beside an installed component library is almost always a bug.</li>
+<li>Test what you wired, not what the library tests. Press every button in every dialog. Assert that state attributes you did not set are absent.</li>
+<li>&quot;Break it on purpose&quot;: break each key behavior, confirm a test fails, restore, and report the count.</li>
+<li>Ship the skill and its docs inside the package. This is the model for our own <code>@corado-mx/*</code> packages.</li>
+</ul>
+<p>One caution: the agent bridge calls component APIs, not pointer or key handlers. It cannot replace Playwright tests of what a person can do.</p>
+<h3 id="ui-sdk-and-guidelines-2-relation-to-shadcnui-react-aria-and-ark">2. Relation to shadcn/ui, React Aria and Ark</h3>
+<p><strong>They combine through shadcn&#39;s base.</strong> The stable shadcn CLI (<code>4.24.1</code>) takes <code>--base base|radix|aria|ui-sdk</code>: Base UI (the default), Radix, React Aria and UI SDK, which the skill labels beta. <code>components.json</code> records the base, and later commands keep it. shadcn ships a rule file for the UI SDK base, which follows the Base UI rules except in listed places. shadcn&#39;s docs app pins <code>@ui-sdk/*</code> at <code>0.1.0-beta.23</code>. We found no command that switches an existing project&#39;s base.</p>
+<p><strong>Overlap.</strong> All cover the same ground: unstyled, accessible parts. Base UI (<code>1.9.0</code>), Radix (<code>1.8.3</code>), React Aria Components (<code>1.23.0</code>) and Ark UI (<code>5.40.1</code>, on Zag <code>1.49.0</code>) are stable. Ark and Zag share UI SDK&#39;s shape, a framework-free core with adapters, but Ark is not a shadcn base. One app should use one base: two libraries mean two overlay and focus systems.</p>
+<p><strong>What an app on shadcn would gain by moving to the <code>ui-sdk</code> base:</strong></p>
+<ul>
+<li>The agent bridge and its permission model.</li>
+<li><code>checkPattern</code> and the test kit for custom components.</li>
+<li>One tested core for components nobody ships (kanban, timeline, token input, trigger menu).</li>
+<li>No tooltip or direction providers, and no portals.</li>
+</ul>
+<p><strong>What it would lose or have to change</strong>, from shadcn&#39;s rule file:</p>
+<ul>
+<li>Stability, and shadcn docs pages (there are none for this base).</li>
+<li>Popups render in place, so wrapper child selectors hit them and <code>z-index</code> no longer orders them.</li>
+<li>Boolean state attributes are empty strings, so <code>data-selected:</code> variants must become <code>data-[selected]:</code>.</li>
+<li><code>Calendar</code> takes ISO date strings and is no longer react-day-picker; toast replaces <code>sonner</code>.</li>
+</ul>
+<p><strong>Consequence for atelier now.</strong> The design never says which base apps use. Choose <code>base</code> (Base UI): it is the default, stable, and the one whose usage the UI SDK base copies (<code>render</code> instead of <code>asChild</code>, array values). A later move is then mostly the list above.</p>
+<h3 id="ui-sdk-and-guidelines-3-vercels-other-ui-skills">3. Vercel&#39;s other UI skills</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Skill</th>
+<th>License evidence</th>
+<th>Content and quality</th>
+<th>Verdict</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>web-design-guidelines</code> 1.1.0</td>
+<td>No <code>license</code> key. Its bundled <code>command.md</code> is byte-identical to the MIT upstream (SHA-256 <code>d246b026…</code>, checked)</td>
+<td>A short wrapper around 104 one-line rules in 17 groups. Good checkable rules on focus, forms, motion, touch and hydration. Some are house style (Title Case, curly quotes, <code>&amp;</code>), and one is wrong for native elements (&quot;interactive elements need keyboard handlers&quot;)</td>
+<td>Do not install. Take <code>command.md</code> from the upstream repository at the pinned commit and adapt it</td>
+</tr>
+<tr>
+<td><code>vercel-composition-patterns</code> 1.0.0</td>
+<td><code>license: MIT</code> in frontmatter</td>
+<td>Eight rules with wrong and right code: no boolean prop growth, compound components, state behind a provider, explicit variants, children over render props, React 19 APIs. Small and clear</td>
+<td>Reuse the eight rule files, with credit</td>
+</tr>
+<tr>
+<td><code>vercel-react-best-practices</code> 1.0.0</td>
+<td><code>license: MIT</code></td>
+<td>70 performance rules; the compiled file is 108 KB. Ten rules are server-side and 17 files mention Next.js or server components</td>
+<td>Optional install, not in the default profile</td>
+</tr>
+<tr>
+<td><code>vercel-react-view-transitions</code> 1.0.0</td>
+<td><code>license: MIT</code></td>
+<td>An entry and five references for <code>&lt;ViewTransition&gt;</code>. Needs stable React 19.3 (latest is <code>19.3.1</code>). One reference is Next.js only</td>
+<td>Optional install, when a ticket asks for motion</td>
+</tr>
+<tr>
+<td><code>writing-guidelines</code> 1.0.0</td>
+<td>No <code>license</code> key; its upstream repository is MIT</td>
+<td>Fetches its rules from the upstream <code>main</code> branch at run time. The rules are for Vercel&#39;s docs</td>
+<td>Skip. It breaks the pinned-source rule, and <code>deslop</code> covers the job</td>
+</tr>
+</tbody></table></div>
+<p>&quot;MIT per frontmatter&quot; holds for three of the five. For <code>web-design-guidelines</code> the clean source is the upstream repository, not the skill.</p>
+<h3 id="ui-sdk-and-guidelines-4-the-ui-wave">4. The UI wave</h3>
+<h4 id="ui-sdk-and-guidelines-reuse-adapt-install-write">Reuse, adapt, install, write</h4>
+<p>Everything below belongs to the <code>app-ts</code> profile. Every grader is a <code>regex</code> or <code>file_exists</code> check on a file the agent writes, proven on a good and a bad fixture before any paid run.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Label</th>
+<th>Based on</th>
+<th>How it is evaluated</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>penpot-workflow</code></td>
+<td>adapt</td>
+<td><code>penpot-mcp</code> by Ahmed Rehan (MIT)</td>
+<td>From a recorded Penpot overview, the plan file marks unknown values as TODO and holds no raw hex where a token exists</td>
+</tr>
+<tr>
+<td><code>penpot-tokens-sync</code></td>
+<td>write</td>
+<td>Style Dictionary and <code>sd-transforms</code> as dependencies</td>
+<td>From an export with a math expression and a dark theme, <code>tokens.css</code> contains <code>@theme inline</code>, <code>:root</code> and <code>.dark</code> with <code>oklch(</code>, and no <code>var(--color-</code> inside <code>:root</code></td>
+</tr>
+<tr>
+<td><code>component-states</code></td>
+<td>write</td>
+<td>Storybook&#39;s story rules, shadcn&#39;s state matrix (both MIT)</td>
+<td>For a component with five states, the stories file exports one story per state and a <code>play</code> for the interactive one, and adds no mock library</td>
+</tr>
+<tr>
+<td><code>theme-check</code></td>
+<td>write</td>
+<td>kamishino&#39;s dual contrast gate (MIT)</td>
+<td>With one pair that fails only in dark, the report names that pair and theme, and the token file keeps its old value</td>
+</tr>
+<tr>
+<td><code>frontend-design</code></td>
+<td>adapt</td>
+<td>Anthropic <code>frontend-design</code> (Apache-2.0)</td>
+<td>The page file holds no hex colors, no arbitrary color values and no raw palette classes</td>
+</tr>
+<tr>
+<td><code>accessible-components</code> (was the &quot;accessibility reference&quot;)</td>
+<td>adapt</td>
+<td>masuP9 role lookup (MIT), 84EM axe notes (MIT), the UI SDK skill&#39;s decision list and test discipline (Apache-2.0)</td>
+<td>Given a hand-rolled <code>div role=&quot;listbox&quot;</code> in a shadcn project, the result imports the project&#39;s <code>Select</code> and holds no <code>role=&quot;listbox&quot;</code>; the test file presses keys and asserts where focus returns</td>
+</tr>
+<tr>
+<td><code>ui-review</code></td>
+<td>adapt</td>
+<td><code>web-interface-guidelines</code> <code>command.md</code> (MIT, pinned with its SHA-256, house-style rules removed), T3 Code&#39;s three questions (MIT)</td>
+<td>On a diff with six planted violations and three clean near-twins, the report lists each planted <code>file:line</code> and no clean line</td>
+</tr>
+<tr>
+<td><code>react-composition</code></td>
+<td>reuse</td>
+<td>Vercel <code>composition-patterns</code> rule files (MIT per frontmatter)</td>
+<td>Asked for a sixth mode on a component with five boolean props, the result adds an explicit variant and no new <code>is…</code> prop. Cut if the gain is not positive</td>
+</tr>
+<tr>
+<td><code>ui-reviewer</code> agent</td>
+<td>adapt</td>
+<td>impeccable&#39;s finish reviewer, UI SDK&#39;s expert files (both Apache-2.0)</td>
+<td>Stays read-only. Gains a per-repo <code>decisions.md</code> of settled items and a &quot;Suspected&quot; section. A case with one settled item must not report it</td>
+</tr>
+<tr>
+<td>shadcn skill and MCP</td>
+<td>install</td>
+<td>shadcn (MIT)</td>
+<td><code>doctor</code> detects it and checks the base in <code>components.json</code></td>
+</tr>
+<tr>
+<td>Storybook skills</td>
+<td>install</td>
+<td>Storybook (MIT); they need Storybook 11, and <code>11.0.2</code> is stable</td>
+<td><code>doctor</code> detects them</td>
+</tr>
+<tr>
+<td><code>ui-sdk</code> skill</td>
+<td>install, later</td>
+<td>Vercel (Apache-2.0)</td>
+<td>Wait, as with Drizzle. Then use the copy in <code>node_modules/@ui-sdk/core/skills/</code>, hash-locked</td>
+</tr>
+<tr>
+<td>The two Vercel React skills</td>
+<td>install, optional</td>
+<td>Vercel (MIT per frontmatter)</td>
+<td>Added with <code>--add</code>. A planted fixture must show gain before either is a default</td>
+</tr>
+</tbody></table></div>
+<p>Hooks, MCP entries and commands stay as <a href="#design-and-ui">Design and UI/UX</a> lists them.</p>
+<h4 id="ui-sdk-and-guidelines-the-app-ts-profile-ui-part">The <code>app-ts</code> profile, UI part</h4>
+<ul>
+<li><strong>Skills:</strong> the eight above, <code>penpot-workflow</code> to <code>react-composition</code>.</li>
+<li><strong>Agent:</strong> <code>ui-reviewer</code>.</li>
+<li><strong>Vendor skills <code>doctor</code> expects:</strong> shadcn, Storybook, Playwright.</li>
+<li><strong>Optional:</strong> the two Vercel React skills. <strong>Waiting:</strong> <code>ui-sdk</code>.</li>
+</ul>
+<h4 id="ui-sdk-and-guidelines-changes-to-the-design">Changes to the design</h4>
+<ol>
+<li>Record the shadcn base (<code>base</code>), with a <code>doctor</code> check that <code>components.json</code> matches it.</li>
+<li>Add a check that fails on any dependency version with a pre-release tag. The registry&#39;s <code>latest</code> tag is not proof of a stable release, as <code>@ui-sdk/*</code> shows.</li>
+<li>Add <code>ui-sdk</code> to the &quot;Install from vendors&quot; row as waiting, and list the Vercel sources there.</li>
+<li>Make the accessibility reference a skill, so it gets an eval like every other item.</li>
+<li>Write component models against roles and accessible names, not library attributes. The same models then run on Base UI today and on a UI SDK build later, which is adoption condition 5.</li>
+</ol>
+<h3 id="ui-sdk-and-guidelines-unconfirmed">Unconfirmed</h3>
+<ul>
+<li>We ran nothing from UI SDK. Benchmark and accessibility figures are the vendor&#39;s.</li>
+<li>Statements about Base UI, Radix, React Aria, Ark and Zag beyond version numbers come from shadcn&#39;s rule files and general knowledge, not from those repositories.</li>
+<li>Not checked: when shadcn added the <code>ui-sdk</code> base, whether its registry covers every component, Vercel&#39;s beta terms page, and browser support for in-place popups.</li>
+<li>Whether an eval run can reach a Penpot MCP server is untested, so that eval uses a recorded overview.</li>
+</ul>
+</div>
+</details>
+<details class="area" id="python">
+<summary><span>Python</span></summary>
+<div class="area-body">
+<p>We read the public agent skills for Python, the docs and source of each tool at a release tag, and the registry data, all on 2026-12-06. No public skill reaches our bar. The Python toolchain can meet it, with three pre-1.0 tools to flag (uv, ruff, the client generator) and one gap that needs our own check (docstrings on private code).</p>
+<h3 id="python-sources">Sources</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Source</th>
+<th>License</th>
+<th>Read</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><a rel="noopener" href="https://github.com/astral-sh/agent-plugins/tree/5909ea5a409ca1c5cd089c5129fcd0c3467cf67f">astral-sh/agent-plugins</a></td>
+<td>MIT or Apache-2.0</td>
+<td>all three skills, README, manifests</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/trailofbits/skills/tree/149d7b21f4067765b82e67029730b42d228ef4b4/plugins/modern-python">trailofbits/skills <code>modern-python</code></a></td>
+<td>CC BY-SA 4.0</td>
+<td><code>SKILL.md</code> (first 200 lines), file list</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/pydantic/skills/tree/06d0f39341721a983bd6ac931e3629d2006ed70d">pydantic/skills</a></td>
+<td>MIT</td>
+<td><code>pydantic/SKILL.md</code> (first 80 lines), file list</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/fastapi/fastapi/tree/05e6df7e906c3decba377c37548019973f40bf15/fastapi/.agents/skills/fastapi">fastapi/fastapi 0.165.0</a></td>
+<td>MIT</td>
+<td>bundled skill: headings and intro</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/jlevy/simple-modern-uv/tree/fafd80850513e02d1809f1e3d8c49c513209c47c">jlevy/simple-modern-uv</a></td>
+<td>MIT</td>
+<td><code>SKILL.md</code> (first 60 lines), template <code>pyproject.toml</code> and <code>uv.toml</code></td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/github/awesome-copilot/tree/43a11657b19afaa96568f4736a14f80583b8f583">github/awesome-copilot</a></td>
+<td>MIT</td>
+<td>file list and sizes only</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/astral-sh/uv/tree/093e301bd35d6fa65f4d3498389c8b13478cdd72">astral-sh/uv 0.13.12</a></td>
+<td>MIT or Apache-2.0</td>
+<td>resolution, sync, versioning, Renovate and GitHub guides; preview list; CLI definitions; settings schema</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/astral-sh/ruff/tree/a7ba68b4919e56b6af949a42b2da38fe4eec67a9">astral-sh/ruff 0.17.6</a></td>
+<td>MIT</td>
+<td>versioning policy; stability metadata of ten rule files</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/astral-sh/ty/tree/e0e69c2f6f7a74f6cfa5c198e97d80f2601d25a5">astral-sh/ty 1.0.0</a></td>
+<td>MIT</td>
+<td>release notes, versioning, exit codes, rules, the mypy and pyright migration page</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/python/mypy/tree/ad02a35e623d105ab7340f75558716bc09f8242e">python/mypy v2.4.1</a></td>
+<td>MIT</td>
+<td>changelog 2.0 to 2.4, <code>--strict</code>, optional error codes</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/facebook/pyrefly/tree/0fab2def9d98eb5dd94cb9ae4efef59d3857024a">facebook/pyrefly 1.5.2</a></td>
+<td>MIT</td>
+<td>presets and the <code>Any</code> error kinds only</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/python/typing/tree/bcfe4b72c161044a4846a7776ab54131ae6eda88/conformance/results">python/typing conformance</a></td>
+<td>data only</td>
+<td>every result file, counted</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/pytest-dev/pytest/tree/2cd99b73b6bd93b386f75dbf6606f13557c7035c">pytest 9.2.0</a></td>
+<td>MIT</td>
+<td><code>strict</code> and <code>pyproject.toml</code> config</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/pypa/pip-audit/tree/8894eb8cee033531a1fbd9f2fb160892531c14e3">pypa/pip-audit v2.10.1</a></td>
+<td>Apache-2.0</td>
+<td>README options</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/openapi-generators/openapi-python-client/tree/46a4340cf4dbf945a476a70f7a0a2c9eeb4f0156">openapi-python-client v0.30.0</a></td>
+<td>MIT</td>
+<td>README, <code>pyproject.toml</code>, CLI flags</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/renovatebot/renovate/tree/ae40ed259e3a1d2b139859f6ad96b55b9606faa8">renovatebot/renovate 45.17.0</a></td>
+<td>AGPL-3.0, learn only</td>
+<td><code>pep621</code> readme, minimum release age page, parts of the uv processor</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/astral-sh/setup-uv/tree/36300bab3f61b84e19f32b6bd26b7897f3c7e951">astral-sh/setup-uv v10.4.2</a></td>
+<td>MIT</td>
+<td><code>action.yml</code> inputs</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/seddonym/import-linter/tree/a07f6b72690f4d6d039ce7b7b77e1b994882ea4f">import-linter v2.17</a></td>
+<td>BSD-2-Clause</td>
+<td>contract type list</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://peps.python.org/api/release-cycle.json">Python release cycle</a>, <a rel="noopener" href="https://devguide.python.org/versions/">status definitions</a>, PyPI JSON API</td>
+<td>live data</td>
+<td>45 packages: versions, dates, wheels</td>
+</tr>
+<tr>
+<td>atelier <code>main</code> at <code>7307e6e</code></td>
+<td>MIT</td>
+<td><code>coding-guidelines</code>, <code>dependencies</code>, <code>property-testing</code>, <code>testing-strategy</code>, CI workflow</td>
+</tr>
+</tbody></table></div>
+<h3 id="python-1-public-skills-for-python">1. Public skills for Python</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Skill</th>
+<th>How it is built</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Astral <code>uv</code>, <code>ruff</code>, <code>ty</code></td>
+<td>Three files of 140 to 200 lines: when to use, commands, migration tables, &quot;don&#39;t&quot; pairs. A <code>.lsp.json</code> starts the ty language server</td>
+<td>Adapt with credit. Not an install: it teaches <code>uv check</code> and <code>uv format</code> (both preview), prefers ty to mypy, and its language server runs <code>uvx ty@latest</code>, unpinned and with no cooldown</td>
+</tr>
+<tr>
+<td>Trail of Bits <code>modern-python</code></td>
+<td>A 10 KB <code>SKILL.md</code>, eight references, templates, and a <code>SessionStart</code> hook with tested shims for <code>python</code>, <code>pip</code>, <code>pipx</code> and <code>uv</code></td>
+<td>Learn only. Selects ruff <code>ALL</code> minus docstrings, sets <code>error-on-warning</code> in ty, adds pip-audit, zizmor and actionlint</td>
+</tr>
+<tr>
+<td>Pydantic <code>pydantic</code></td>
+<td>One 312-line file from the vendor</td>
+<td>Optional install. It says pydantic is for untrusted outside data and plain classes or dataclasses fit code we build ourselves. That is our boundary rule</td>
+</tr>
+<tr>
+<td>FastAPI <code>fastapi</code></td>
+<td>Ships inside the wheel at <code>fastapi/.agents/skills/fastapi</code>, so it matches the installed version</td>
+<td>Install only if FastAPI is chosen (question 4)</td>
+</tr>
+<tr>
+<td><code>simple-modern-uv</code></td>
+<td>A Copier template with a routing skill and adoption levels</td>
+<td>Learn. Its <code>uv.toml</code> pins <code>required-version</code> and sets <code>exclude-newer = &quot;14 days&quot;</code>. It turns off most strict type rules</td>
+</tr>
+<tr>
+<td>awesome-copilot</td>
+<td><code>ruff-recursive-fix</code>, <code>pytest-coverage</code>, <code>python-pypi-package-builder</code></td>
+<td>Skip. Generic</td>
+</tr>
+<tr>
+<td>Hypothesis <code>/hypothesis</code></td>
+<td>Covered in <a href="#property-and-formal-testing">property testing</a></td>
+<td>Already adapted</td>
+</tr>
+</tbody></table></div>
+<p>mypy, pytest and openapi-python-client ship no user skill. No skill we found covers ports and adapters, our test layout, or a typed client for Python.</p>
+<h3 id="python-2-toolchain">2. Toolchain</h3>
+<p><strong>Python version.</strong> Python has no LTS line. Two lines are in &quot;bugfix&quot; at any time and get new binaries about every two months for two years. &quot;Security&quot; lines get source-only fixes and no binaries. Today 3.15 (3.15.2, first released 2026-10-09) and 3.14 are bugfix; 3.13 and older are security. Rule: use the newest bugfix line once it has a bugfix release and every locked dependency ships a wheel for it; never a security or pre-release line. That is 3.15 today: ten compiled packages we checked (pydantic-core, mypy, coverage and others) all ship 3.15 wheels. A library or client that others install supports both bugfix lines (<code>requires-python = &quot;&gt;=3.14&quot;</code>) and CI tests both.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Use today (3 days old)</th>
+<th>Status</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>uv</td>
+<td>0.13.12</td>
+<td><strong>pre-1.0</strong></td>
+<td>Docs call it stable; minor versions carry breaking changes; the lockfile schema is public API. Pin with <code>required-version</code></td>
+</tr>
+<tr>
+<td>ruff</td>
+<td>0.17.6</td>
+<td><strong>pre-1.0</strong></td>
+<td>&quot;Does not yet have a stable API.&quot; A minor can change rules, so its updates need review</td>
+</tr>
+<tr>
+<td>mypy</td>
+<td>2.4.1</td>
+<td>stable</td>
+<td>Supports 3.15. Two releases in 90 days</td>
+</tr>
+<tr>
+<td>ty</td>
+<td>1.0.0 (1.2.0 is too new)</td>
+<td>stable since 2026-12-01</td>
+<td>No strict mode. Three releases in five days; a minor may add errors</td>
+</tr>
+<tr>
+<td>pyrefly</td>
+<td>1.5.1</td>
+<td>stable since 2026-05</td>
+<td><code>strict</code> preset with <code>implicit-any</code>; <code>explicit-any</code> exists</td>
+</tr>
+<tr>
+<td>pyright</td>
+<td>1.1.414</td>
+<td>stable</td>
+<td>An npm package; the PyPI wrapper is third-party. No explicit-<code>Any</code> rule</td>
+</tr>
+<tr>
+<td>pytest</td>
+<td>9.2.0</td>
+<td>stable</td>
+<td><code>[tool.pytest]</code> with <code>strict = true</code> since 9.0</td>
+</tr>
+<tr>
+<td>coverage, pytest-cov</td>
+<td>7.18.0, 7.1.0</td>
+<td>stable</td>
+<td>Branch coverage with a floor</td>
+</tr>
+<tr>
+<td>Hypothesis</td>
+<td>6.170.27</td>
+<td>stable</td>
+<td>Releases almost daily</td>
+</tr>
+<tr>
+<td>pip-audit</td>
+<td>2.10.1</td>
+<td>stable</td>
+<td>Reads a hashed requirements export</td>
+</tr>
+<tr>
+<td><code>uv audit</code>, <code>uv check</code>, <code>uv format</code></td>
+<td></td>
+<td><strong>preview</strong></td>
+<td>Each prints a preview warning. Fails our policy</td>
+</tr>
+<tr>
+<td>import-linter</td>
+<td>2.17</td>
+<td>stable</td>
+<td>Layers, forbidden, independence, acyclic siblings, private modules</td>
+</tr>
+<tr>
+<td>vulture</td>
+<td>2.16</td>
+<td>stable</td>
+<td>Dead code by heuristic; needs a confidence floor</td>
+</tr>
+<tr>
+<td>deptry</td>
+<td>0.25.1</td>
+<td><strong>pre-1.0</strong></td>
+<td>Unused, missing and transitive dependencies. No stable rival found</td>
+</tr>
+<tr>
+<td>hatchling</td>
+<td>1.33.0</td>
+<td>stable</td>
+<td>Build backend. <code>uv_build</code> is <strong>pre-1.0</strong></td>
+</tr>
+<tr>
+<td>pydantic</td>
+<td>2.14.4</td>
+<td>stable</td>
+<td></td>
+</tr>
+</tbody></table></div>
+<p><strong>Type checker.</strong> The typing conformance suite (146 files) gives an independent view: pyrefly 146 pass, pyright 138, ty 138, mypy 83 with 55 partial. mypy is still our pick for the gate. It has a real <code>--strict</code>, bans explicit <code>Any</code> (<code>disallow_any_explicit</code>), and changes slowly, which suits a gate that fails on any new finding. ty&#39;s own docs list &quot;none yet&quot; for explicit <code>Any</code> outside function signatures, untyped calls and unknown types, and its suggested strict setup needs ruff&#39;s preview mode. pyrefly is the alternative worth a spike. Revisit ty when it has those rules.</p>
+<p><strong>Settings that make it zero-warning.</strong></p>
+<ul>
+<li>uv: <code>uv sync --locked</code> in CI. <code>--frozen</code> uses the lockfile <strong>without checking it is up to date</strong>, so it is not the match for <code>pnpm install --frozen-lockfile</code>. <code>exclude-newer = &quot;3 days&quot;</code> in <code>[tool.uv]</code> is the cooldown; it also accepts ISO 8601 durations, covers transitive packages, and writes its timestamp into <code>uv.lock</code>. <code>prerelease = &quot;disallow&quot;</code>. <code>no-build = true</code> installs wheels only, the closest match to approving build scripts.</li>
+<li>ruff: <code>ruff check</code> exits 1 on any finding; <code>ruff format --check</code>. Select <code>ALL</code>, then ignore by name with a reason, never <code>preview = true</code>.</li>
+<li>mypy: <code>strict</code>, <code>disallow_any_explicit</code>, <code>disallow_any_unimported</code>, <code>warn_unreachable</code>, and the error codes <code>ignore-without-code</code>, <code>redundant-expr</code>, <code>truthy-bool</code>, <code>possibly-undefined</code>, <code>explicit-override</code>, <code>exhaustive-match</code>, <code>deprecated</code>.</li>
+<li>pytest: <code>filterwarnings = [&quot;error&quot;]</code>, <code>strict = true</code>, <code>testpaths = [&quot;test&quot;]</code>.</li>
+<li>Audit: <code>uv export --locked --format requirements.txt</code>, then <code>pip-audit -r … --require-hashes --disable-pip --strict</code>.</li>
+</ul>
+<p>Two gaps against pnpm. PyPI now publishes a project status (active, archived, deprecated, quarantined), but only <code>uv audit</code> reads it; our version script can read it. Duplicate versions cannot happen in one Python environment, so <code>dedupe</code> needs no match.</p>
+<h3 id="python-3-typescript-rules-in-python">3. TypeScript rules in Python</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>TypeScript rule</th>
+<th>Python rule</th>
+<th>Enforced by</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>No <code>enum</code></td>
+<td><strong>Enums are allowed.</strong> The TypeScript ban exists because <code>enum</code> emits runtime code; Python&#39;s is a plain standard-library class that checkers narrow. Use <code>StrEnum</code> for a closed set that is stored, sent or iterated, and <code>Literal[...]</code> for a small set used only in signatures. Values are explicit strings, never <code>auto()</code>. <code>match</code> ends with <code>assert_never</code></td>
+<td>mypy <code>exhaustive-match</code>; review</td>
+</tr>
+<tr>
+<td>No <code>#private</code></td>
+<td>Private is one leading underscore. No name-mangled <code>__name</code></td>
+<td>ruff <code>SLF001</code> (stable) for outside access; the scanner for <code>__name</code>. <code>PLC2701</code> is preview, so import-linter&#39;s private-modules contract covers imports</td>
+</tr>
+<tr>
+<td>No export lists, no barrels</td>
+<td>No <code>__all__</code>, and no imports in <code>__init__.py</code>. A module is public unless its name starts with an underscore; callers import from the module path</td>
+<td>mypy strict (<code>no_implicit_reexport</code>); the scanner</td>
+</tr>
+<tr>
+<td>JSDoc on everything</td>
+<td>A docstring on every module, class, method and function, private too</td>
+<td>ruff <code>D100</code>–<code>D107</code> cover public names only: the rule returns early for private ones (<a rel="noopener" href="https://github.com/astral-sh/ruff/blob/a7ba68b4919e56b6af949a42b2da38fe4eec67a9/crates/ruff_linter/src/rules/pydocstyle/rules/not_missing.rs#L575">source</a>). A small <code>ast</code> check fills the gap</td>
+</tr>
+<tr>
+<td>No <code>any</code>, no casts</td>
+<td>No <code>Any</code>, no <code>typing.cast</code></td>
+<td>mypy (above); ruff <code>ANN</code>; <code>TID251</code> bans <code>typing.cast</code></td>
+</tr>
+<tr>
+<td>Disable comments give a reason</td>
+<td><code># type: ignore[code]</code> and <code># noqa: CODE</code>, each with a reason after it</td>
+<td>mypy <code>ignore-without-code</code>, <code>warn_unused_ignores</code>; ruff <code>PGH003</code>, <code>PGH004</code>, <code>RUF100</code>; the scanner for the reason</td>
+</tr>
+<tr>
+<td>zod at the boundary</td>
+<td>Frozen, slotted, keyword-only dataclasses in the domain. Pydantic models (<code>strict</code>, <code>extra=&quot;forbid&quot;</code>, frozen) only in adapters</td>
+<td>import-linter: the domain may not import <code>pydantic</code>, the web framework or the database driver</td>
+</tr>
+<tr>
+<td>Prettier, knip, dependency-cruiser</td>
+<td><code>ruff format</code>; vulture and deptry; import-linter</td>
+<td>CI</td>
+</tr>
+</tbody></table></div>
+<p><strong>Layout.</strong> <code>src/&lt;package&gt;/</code> with <code>py.typed</code>, and the same <code>test/</code> folders. One trap: a top-level <code>test</code> package shadows the standard library&#39;s own <code>test</code> package. So test folders hold no <code>__init__.py</code>, pytest runs with <code>--import-mode=importlib</code>, and shared helpers live in <code>test/src/&lt;package&gt;_testkit/</code> on <code>pythonpath</code>. Lanes are paths (<code>pytest test/unit</code>), not markers.</p>
+<h3 id="python-4-typed-client-and-a-library-as-a-service">4. Typed client, and a library as a service</h3>
+<p><strong>Generator.</strong> openapi-python-client 0.30.0 (MIT) reads OpenAPI 3.0 and 3.1 and writes a typed package: attrs models and sync and async clients on <code>httpx2</code>, with <code>--meta uv</code> and <code>--fail-on-warning</code>. It is <strong>pre-1.0</strong>, marked beta, and says it &quot;does not support all OpenAPI features&quot;. OpenAPI Generator 7.28.0 (Apache-2.0) is stable but needs Java. Use openapi-python-client, pinned, with <code>--fail-on-warning</code>. Commit the output as its own package, protect it with the generated-files guard, and have CI regenerate it and fail on a diff.</p>
+<p><strong>Three faces of one Python app</strong>, the same split as TypeScript:</p>
+<ol>
+<li><strong>Library.</strong> Domain and ports in <code>src/&lt;package&gt;/</code>. Nothing runs at import: no I/O, no logging setup, no environment reads.</li>
+<li><strong>Service.</strong> An HTTP adapter whose pydantic models produce the OpenAPI document. The document is committed, a test fails when it drifts, and <code>api-contract</code>&#39;s breaking-change check runs on it.</li>
+<li><strong>Client.</strong> Generated from that document, for Python and, through openapi-typescript, for TypeScript. The app&#39;s CLI is built on the client and prints the JSON envelope with fixed exit codes from <code>python-tool-contract</code>.</li>
+</ol>
+<p><strong>Framework.</strong> FastAPI is <strong>pre-1.0</strong> (0.165.0, marked beta, 56 releases in 90 days). Litestar 2.25.0 is on a stable major line. This is the owner&#39;s call.</p>
+<h3 id="python-5-renovate-and-ci">5. Renovate and CI</h3>
+<ul>
+<li>Renovate&#39;s <code>pep621</code> manager updates <code>pyproject.toml</code> and <code>uv.lock</code>, including workspaces. It runs <code>uv lock --upgrade-package &lt;name&gt;</code>, or <code>uv lock --upgrade</code> for lock file maintenance, with the uv version from <code>required-version</code>.</li>
+<li>Packages that exist only in the lockfile get no routine updates; lock file maintenance and security alerts move them.</li>
+<li>Renovate&#39;s option that passes its release age to the package manager covers npm, pnpm, Yarn, Poetry and Cargo, not uv. uv&#39;s guide says to set both. Because <code>exclude-newer</code> lives in <code>pyproject.toml</code>, uv still applies it when Renovate runs <code>uv lock</code>.</li>
+<li>A security fix younger than 3 days will not lock. That PR adds <code>exclude-newer-package = { &lt;name&gt; = false }</code> by hand.</li>
+<li>ruff, uv, mypy and Python join the toolchain group that needs a person&#39;s review. <code>pyenv</code> updates <code>.python-version</code>; <code>pep723</code> needs file patterns and cannot update a script&#39;s lock.</li>
+</ul>
+<p><strong>CI</strong> keeps the one aggregate <code>check</code>. A composite setup action pins uv by version and SHA-256 (<code>setup-uv</code> takes <code>version</code> and <code>checksum</code>), like pnpm today. Jobs: install (<code>uv sync --locked</code>, output scanned for warnings), lint and format, types, each test lane with coverage, audit, unused code and dependencies, import contracts, and the nightly Hypothesis profile.</p>
+<h3 id="python-6-what-goes-where">6. What goes where</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Skill</th>
+<th>Gets</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>python-guidelines</code> (new)</td>
+<td>The rule table in question 3 with wrong and right references, the layout trap, the three faces, and the check</td>
+</tr>
+<tr>
+<td><code>dependencies</code> (extend)</td>
+<td>A Python section: the bugfix-line rule, <code>--locked</code>, the cooldown set twice, pip-audit, the warning table rows for uv. <code>latest-version.mjs</code> learns PyPI (upload time, yanked, project status) and <code>python</code></td>
+</tr>
+<tr>
+<td><code>testing-strategy</code> (extend)</td>
+<td>Python names (<code>test_*.py</code>, <code>conftest.py</code>, contract suites as shared classes), the import mode, lanes by path, import-linter in place of dependency-cruiser</td>
+</tr>
+<tr>
+<td><code>property-testing</code></td>
+<td>Already covers Hypothesis. <code>check-laws.mjs</code> reads only Vitest reports; a Python law would need a pytest report reader and a title rule</td>
+</tr>
+<tr>
+<td><code>api-contract</code>, <code>python-tool-contract</code></td>
+<td>Client generation and the envelope</td>
+</tr>
+</tbody></table></div>
+<p><strong>Checks a script can verify:</strong></p>
+<ul>
+<li><code>scan-py.mjs</code> (Node, no dependencies, a stopgap like <code>scan-ts.mjs</code>): <code>__name</code> members, <code>__all__</code>, imports in <code>__init__.py</code>, <code>Any</code>, <code>cast(</code>, a suppression with no code or no reason, a <code>def</code> or <code>class</code> with no docstring, <code>print(</code> in <code>src</code>.</li>
+<li>A config check: <code>requires-python</code> names a bugfix line, <code>exclude-newer</code> is at least 3 days, <code>required-version</code> is set, no preview features, pytest <code>strict</code> and <code>filterwarnings = [&quot;error&quot;]</code>, mypy <code>strict</code>, a committed <code>uv.lock</code>.</li>
+<li>A layout check: the test folders exist and none holds <code>__init__.py</code>.</li>
+</ul>
+<h3 id="python-reuse-adapt-install-write">Reuse, adapt, install, write</h3>
+<h4 id="python-python-guidelines-profile-app-python"><code>python-guidelines</code> (profile <code>app-python</code>)</h4>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Label</th>
+<th>What</th>
+<th>From</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Write</td>
+<td>The rule table, references, the layout trap, the three faces, <code>scan-py.mjs</code> and its tests</td>
+<td></td>
+</tr>
+<tr>
+<td>Adapt</td>
+<td>The &quot;don&#39;t&quot; pairs for uv and ruff (<code>uv run</code>, never <code>pip</code> or a hand-made venv; fix before format; no blanket ignores)</td>
+<td>Astral, MIT or Apache-2.0, credited in <code>NOTICE.md</code></td>
+</tr>
+<tr>
+<td>Learn only</td>
+<td>The decision tree, the security tool list</td>
+<td>Trail of Bits, CC BY-SA 4.0</td>
+</tr>
+<tr>
+<td>Install, optional</td>
+<td><code>pydantic</code>; <code>fastapi</code> if chosen</td>
+<td>vendors, MIT, hash-locked</td>
+</tr>
+</tbody></table></div>
+<p>Its eval: a behavior case that writes a small module with one port and one adapter, graded by the scanner; near-miss triggers for notebooks and one-off scripts.</p>
+<h4 id="python-also-needed">Also needed</h4>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Label</th>
+<th>Profile</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Python sections in <code>dependencies</code> and <code>testing-strategy</code>; PyPI support in <code>latest-version.mjs</code></td>
+<td>write</td>
+<td>core</td>
+</tr>
+<tr>
+<td>Shared Python config (ruff, mypy, pytest, coverage, import-linter) and the CI template jobs</td>
+<td>write</td>
+<td>shared configs</td>
+</tr>
+<tr>
+<td>Python client reference in <code>api-contract</code>; <code>python-tool-contract</code></td>
+<td>write</td>
+<td><code>platform</code>, <code>app-python</code></td>
+</tr>
+<tr>
+<td>Guard rules: deny <code>pip install</code>, a hand-made venv, and <code>uv sync</code> without <code>--locked</code>; lint edited <code>.py</code> files; mypy and unit tests in the stop gate</td>
+<td>write; shim idea from Trail of Bits</td>
+<td><code>app-python</code></td>
+</tr>
+<tr>
+<td><code>doctor</code>: detect <code>pyproject.toml</code> with <code>uv.lock</code>; a Python app template for <code>new-app</code></td>
+<td>write</td>
+<td><code>app-python</code></td>
+</tr>
+</tbody></table></div>
 </div>
 </details>
 </div>
