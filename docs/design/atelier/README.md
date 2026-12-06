@@ -4,7 +4,7 @@ Status: draft, waiting for the owner's approval. No build work starts until this
 
 atelier is the agent kit for the corado-mx repositories. It gives Claude Code and Google Antigravity the same skills, subagents, hooks, commands and MCP server configs. It installs into each project, never into a user's global folders. It also defines the conventions every corado-mx repo follows, and ships the shared configs and checks that enforce them.
 
-This design builds on the research in [`docs/research/skill-collections/`](../../research/skill-collections/README.md). Links into that folder name the file that backs each choice.
+This design builds on the research in [`research/`](research/README.md), beside this file. Links into that folder name the file that backs each choice.
 
 ## Goals and limits
 
@@ -17,7 +17,7 @@ Goals:
 5. Copied work is credited, pinned to its source commit, and only taken where the license allows.
 6. Zero dependency errors, issues or warnings, on the latest safe versions (LTS runtimes, latest stable packages), in every repo from its first commit. CI fails on a warning; it never just prints one.
 
-Out of scope for now: skills for apps that do not exist yet, a public marketplace listing, a hosted docs site, and output styles (Antigravity has no equivalent; see [agent kit formats](../../research/skill-collections/agent-kit-formats-and-guardrails.md)).
+Out of scope for now: skills for apps that do not exist yet, a public marketplace listing, a hosted docs site, and output styles (Antigravity has no equivalent; see [agent kit formats](research/agent-kit-formats-and-guardrails.md)).
 
 ## What the kit contains
 
@@ -63,11 +63,11 @@ Planned now so the structure fits them. Each is ticketed only when its build ste
 
 | Step | Skills | Mostly |
 |---|---|---|
-| Server | `infra-ops` hub, `opentofu` (adapt antonbabenko), `ansible-change`, `caddy-route`, `tailscale-policy`, `bws-secrets`, `restore-drill`, `vps-bootstrap` (write), `podman-quadlet`, `restic-backup` (reuse), `server-hardening` (adapt) | write: no collection covers a single-server stack ([infrastructure](../../research/skill-collections/infrastructure-and-operations.md)) |
-| Skeleton: services | `hexagonal-architecture` (adapt citypaul), `composition-root`, `api-contract` (zod → OpenAPI → typed client → oasdiff), `drizzle-migrations` (add-only rules on top of the vendor skill), `python-tool-contract`, `new-package` (write) | write: the contract chain is uncovered ([programming](../../research/skill-collections/programming.md)) |
-| Skeleton: UI | `penpot-workflow` (adapt), `penpot-tokens-sync` (Penpot export → Style Dictionary with `sd-transforms`, both stable → `:root` and `.dark` OKLCH variables mapped through Tailwind's `@theme inline`, with drift and WCAG contrast gates), `component-states`, `theme-check` (write), `frontend-design` (adapt Anthropic), accessibility reference (reuse masuP9 and 84EM) | write: nothing connects Penpot tokens to Tailwind and stories ([design](../../research/skill-collections/design-and-ui.md)) |
-| Skeleton: tests | `playwright-models` (adapt, with our page and component model rules), `flaky-triage` (adapt voidmatcha), `contract-tests`, `integration-tests` (write) | adapt ([testing](../../research/skill-collections/testing-and-qa.md)) |
-| Skeleton: release | references added to `release-train` (image promotion with `crane tag`, breaking-change gates, rollback on one host), plus `flags` (flagd and flag expiry, write), `otel-instrumentation` (reuse Dash0) and `openfeature` (reuse) | write ([release](../../research/skill-collections/release-and-observability.md)) |
+| Server | `infra-ops` hub, `opentofu` (adapt antonbabenko), `ansible-change`, `caddy-route`, `tailscale-policy`, `bws-secrets`, `restore-drill`, `vps-bootstrap` (write), `podman-quadlet`, `restic-backup` (reuse), `server-hardening` (adapt) | write: no collection covers a single-server stack ([infrastructure](research/infrastructure-and-operations.md)) |
+| Skeleton: services | `hexagonal-architecture` (adapt citypaul), `composition-root`, `api-contract` (zod → OpenAPI → typed client → oasdiff), `drizzle-migrations` (add-only rules on top of the vendor skill), `python-tool-contract`, `new-package` (write) | write: the contract chain is uncovered ([programming](research/programming.md)) |
+| Skeleton: UI | `penpot-workflow` (adapt), `penpot-tokens-sync` (Penpot export → Style Dictionary with `sd-transforms`, both stable → `:root` and `.dark` OKLCH variables mapped through Tailwind's `@theme inline`, with drift and WCAG contrast gates), `component-states`, `theme-check` (write), `frontend-design` (adapt Anthropic), accessibility reference (reuse masuP9 and 84EM) | write: nothing connects Penpot tokens to Tailwind and stories ([design](research/design-and-ui.md)) |
+| Skeleton: tests | `playwright-models` (adapt, with our page and component model rules), `flaky-triage` (adapt voidmatcha), `contract-tests`, `integration-tests` (write) | adapt ([testing](research/testing-and-qa.md)) |
+| Skeleton: release | references added to `release-train` (image promotion with `crane tag`, breaking-change gates, rollback on one host), plus `flags` (flagd and flag expiry, write), `otel-instrumentation` (reuse Dash0) and `openfeature` (reuse) | write ([release](research/release-and-observability.md)) |
 | Install from vendors | Storybook, shadcn/ui, Playwright (`playwright-cli`), Drizzle (its skill ships only in a release candidate today, so we wait for a stable release), Turborepo, Sentry | `atelier doctor` detects them and says how to install. We never copy them. |
 
 Principle skills from pstack (MIT) and `codebase-design` from mattpocock (MIT) are candidates for reuse once evals show they help in our repos.
@@ -193,7 +193,7 @@ Package `@corado-mx/atelier`, run with `npx @corado-mx/atelier <command>`.
 
 **Three ways to use it.** As a child process (`npx … --json` from any language or CI), as a typed programmatic API, and as a custom CLI where a repo mounts extra commands beside the built-ins under one `--help`.
 
-**Framework.** None. Node's built-in `node:util` `parseArgs`, in token mode, kept in one adapter file, with our own command interface and a flag registry that fixes each flag's kind across commands. It is stable, has no dependencies, starts fastest, and is the only option that can report every refusal in one pass: no framework collects all errors, and citty, the fastest framework, silently ignored a mistyped `--dry-run` and ran for real. citty, Clipanion and Effect's CLI are also not on a stable release line. Commander (stable, ESM only) is the fallback if the hand-written layer grows too large. Prior art for the shape: GitHub CLI's options, factory and injectable run function, and gcx's written rules for agent-driven CLIs ([distribution](../../research/skill-collections/distribution-and-cli.md)).
+**Framework.** None. Node's built-in `node:util` `parseArgs`, in token mode, kept in one adapter file, with our own command interface and a flag registry that fixes each flag's kind across commands. It is stable, has no dependencies, starts fastest, and is the only option that can report every refusal in one pass: no framework collects all errors, and citty, the fastest framework, silently ignored a mistyped `--dry-run` and ran for real. citty, Clipanion and Effect's CLI are also not on a stable release line. Commander (stable, ESM only) is the fallback if the hand-written layer grows too large. Prior art for the shape: GitHub CLI's options, factory and injectable run function, and gcx's written rules for agent-driven CLIs ([distribution](research/distribution-and-cli.md)).
 
 ## Repo conventions
 
