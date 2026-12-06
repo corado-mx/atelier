@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Verifies a reviewer's findings against the review package: every finding quotes a line that is
-// in the packaged file at its `path:line`, every blocker sits on a changed line and names a
+// in the packaged file at its `path:line`, every blocker sits on an added line and names a
 // reachable trigger, the verdict matches the severities, and the reviewer is not the writer.
 // Usage: node check-findings.mjs <package-dir> <findings.json> [--json]
 // Exit codes: 0 every finding passes, 1 problems found, 2 usage error or unreadable input.
@@ -9,7 +9,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { sameModel } from './review-package.mjs';
+import { compareModels } from './models.mjs';
 
 /** Finding severities, most severe first. */
 export const SEVERITIES = ['blocker', 'should', 'nit'];
@@ -57,31 +57,20 @@ function squash(value) {
 }
 
 /**
- * Lists the new-side line numbers each file's hunks touch in a unified diff.
- * @param {string} patch Unified diff.
- * @returns {Map<string, [number, number][]>} Inclusive line ranges per file.
+ * Reads the added line numbers per file that the package manifest records.
+ * @param {Record<string, unknown>} manifest The parsed manifest.
+ * @returns {Map<string, Set<number>>} Added line numbers per file.
  */
-export function changedRanges(patch) {
-  /** @type {Map<string, [number, number][]>} */
-  const ranges = new Map();
-  /** @type {string | null} */
-  let current = null;
-  for (const line of patch.split('\n')) {
-    const file = /^\+\+\+ (?:b\/)?(.+)$/.exec(line);
-    if (file !== null) {
-      current = file[1] === '/dev/null' ? null : file[1];
-      continue;
-    }
-    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(line);
-    if (hunk !== null && current !== null) {
-      const start = Number(hunk[1]);
-      const count = hunk[2] === undefined ? 1 : Number(hunk[2]);
-      const list = ranges.get(current) ?? [];
-      list.push([start, start + Math.max(count, 1) - 1]);
-      ranges.set(current, list);
-    }
+export function manifestAddedLines(manifest) {
+  /** @type {Map<string, Set<number>>} */
+  const added = new Map();
+  const record = manifest.addedLines;
+  if (!isRecord(record)) return added;
+  for (const [path, lines] of Object.entries(record)) {
+    if (!Array.isArray(lines)) continue;
+    added.set(path, new Set(lines.filter((line) => Number.isInteger(line))));
   }
-  return ranges;
+  return added;
 }
 
 /**
@@ -112,9 +101,15 @@ export function checkFindings(packageDir, findings) {
   const writer = text(manifest, 'writer');
   const reviewer = text(findings, 'reviewer');
   if (reviewer === '') add('review', 'reviewer-missing', 'the review must name the reviewer model');
-  else if (sameModel(reviewer, writer)) {
+  else if (compareModels(reviewer, writer) === 'same') {
     add('review', 'same-model', `the reviewer ${reviewer} is the model that wrote the change`);
-  } else if (!sameModel(reviewer, text(manifest, 'reviewer'))) {
+  } else if (compareModels(reviewer, writer) === 'unsure') {
+    add(
+      'review',
+      'model-unsure',
+      `cannot tell ${reviewer} from the writer ${writer}; use full ids`,
+    );
+  } else if (compareModels(reviewer, text(manifest, 'reviewer')) !== 'same') {
     add(
       'review',
       'reviewer-mismatch',
@@ -124,7 +119,7 @@ export function checkFindings(packageDir, findings) {
   const files = Array.isArray(manifest.files)
     ? manifest.files.filter((file) => typeof file === 'string')
     : [];
-  const ranges = changedRanges(readFileSync(join(packageDir, 'diff.patch'), 'utf8'));
+  const added = manifestAddedLines(manifest);
   const list = Array.isArray(findings.findings) ? findings.findings : null;
   if (list === null)
     add('review', 'findings-missing', 'the review needs a "findings" array, empty when none');
@@ -182,14 +177,11 @@ export function checkFindings(packageDir, findings) {
           'a blocker names the reachable input or call sequence that triggers it',
         );
       }
-      const touched = (ranges.get(path) ?? []).some(
-        ([start, end]) => line >= start - QUOTE_SLACK && line <= end + QUOTE_SLACK,
-      );
-      if (!touched) {
+      if (!(added.get(path) ?? new Set()).has(line)) {
         add(
           id,
           'blocker-outside-diff',
-          `${path}:${line} is not a changed line; a pre-existing issue is not a blocker`,
+          `${path}:${line} is not an added or changed line; a pre-existing issue is not a blocker`,
         );
       }
     }

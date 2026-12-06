@@ -77,6 +77,6 @@ node <this-skill-folder>/scripts/check-comment.mjs <file> --kind review --model 
 ```
 
 Use `--kind review` for a review body and `--kind comment` for an inline comment or reply. Exit code
-0 means post it. Exit code 1 names each problem (missing note or model, review over 2,000 characters,
+0 means post it. Exit code 1 names each problem (missing note or model, review of 2,000 characters or more,
 no verdict or table, an @-mention, something that looks like a secret); fix it and run again. After
 posting, the step is done only when every post returned a URL.

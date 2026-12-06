@@ -21,8 +21,9 @@ its current head commit. For a branch or a pasted diff, go on.
 - **Writer:** the PR body's `Writer:` line, else the commits' `Co-Authored-By:` lines, else ask.
 - **Reviewer:** the `reviewer` role from `model-routing`.
 
-Never guess either one. If they name the same model (ignoring case, punctuation and effort words),
-print this and stop:
+Never guess either one. If they name the same model (ignoring case, punctuation, date stamps, effort
+words and provider prefixes, so "Opus 5.5 high" equals `claude-opus-5-5-20260101`), print this and
+stop. If one names only part of the other, such as "Opus", ask for full model ids first.
 
 ```text
 Review refused: the writer and the reviewer are the same model (<model id>).
@@ -39,8 +40,9 @@ node <this-skill-folder>/scripts/review-package.mjs --base <base-ref> --writer <
   --reviewer <reviewer-id> [--spec <ticket-or-spec-file>] [--report <author-report-file>] --json
 ```
 
-It writes the package to the system temp folder and prints its path, the effective diff size and the
-panel. The package holds the diff from the recorded base, the changed files, the project's standards
+It writes the package to a new folder in the system temp folder and prints its path, the effective
+diff size and the panel. A folder passed with `--out` must be new, empty or an earlier package; the
+script never deletes any other folder. The package holds the diff from the recorded base, the changed files, the project's standards
 files, the spec, the author's report marked unverified, the rubric, and `manifest.json` with both
 model ids. The script also refuses when the models match.
 
@@ -119,7 +121,7 @@ For each reviewer's JSON block, saved to a file, run:
 node <this-skill-folder>/scripts/check-findings.mjs <package-dir> <findings.json> --json
 ```
 
-Exit code 0 means every finding quotes its line, every blocker sits on a changed line with a trigger,
+Exit code 0 means every finding quotes its line, every blocker sits on an added line with a trigger,
 the verdict matches the severities, and the reviewer is not the writer. Exit code 1 names each
 problem. The review is done when every kept finding passes and the printed review shows the
 `Writer:` and `Reviewer:` lines with different models.

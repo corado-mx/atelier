@@ -8,13 +8,24 @@
 // Exit codes: 0 package written, 1 refused (see code), 2 usage error.
 
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-/** Effort words that may follow a model name, such as "Claude Opus 5.5 high". */
-const EFFORT_WORDS = /\s+(?:low|medium|high|xhigh|max)$/i;
+import { compareModels } from './models.mjs';
+
+/** File this script writes into every package folder, so it only ever deletes its own folders. */
+export const MARKER = '.atelier-review-package';
 
 /** Files that hold a project's written standards, read at the root and in every changed folder. */
 export const STANDARD_FILES = ['AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', 'CODING_STANDARDS.md'];
@@ -63,45 +74,82 @@ export const CONCERNS = [
  */
 
 /**
- * Normalizes a model name or id so "Claude Opus 5.5 high" and "claude-opus-5-5" compare equal.
- * @param {string} model Model name or id.
- * @returns {string} Lowercase letters and digits only.
- */
-export function normalizeModel(model) {
-  return model
-    .trim()
-    .replace(EFFORT_WORDS, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, '');
-}
-
-/**
- * Tells whether two model names or ids name the same model.
- * @param {string} a First model.
- * @param {string} b Second model.
- * @returns {boolean} True when they match after normalizing.
- */
-export function sameModel(a, b) {
-  return normalizeModel(a) !== '' && normalizeModel(a) === normalizeModel(b);
-}
-
-/**
- * Parses `git diff --numstat` output.
+ * Parses `git diff --numstat -z --no-renames` output, where each record is
+ * `<added>\t<removed>\t<path>` ending in a NUL, so paths are never quoted.
  * @param {string} text The output.
  * @returns {ChangedFile[]} One entry per changed path.
  */
 export function parseNumstat(text) {
   return text
-    .split('\n')
-    .filter((line) => line.trim() !== '')
-    .map((line) => {
-      const [added, removed, ...rest] = line.split('\t');
+    .split('\0')
+    .filter((record) => record.trim() !== '')
+    .map((record) => {
+      const [added, removed, ...rest] = record.split('\t');
       return {
         path: rest.join('\t'),
         added: added === '-' ? null : Number(added),
         removed: removed === '-' ? null : Number(removed),
       };
     });
+}
+
+/**
+ * Lists the new-side line numbers of the `+` lines in a one-file unified diff. Context and
+ * removed lines are not changes in the new file, so they are left out.
+ * @param {string} patch Unified diff of one file.
+ * @returns {number[]} Added line numbers, ascending.
+ */
+export function addedLines(patch) {
+  /** @type {number[]} */
+  const added = [];
+  let next = 0;
+  let inHunk = false;
+  for (const line of patch.split('\n')) {
+    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+    if (line.startsWith('diff --git ')) inHunk = false;
+    else if (hunk !== null) {
+      next = Number(hunk[1]);
+      inHunk = true;
+    } else if (!inHunk || line.startsWith('\\')) continue;
+    else if (line.startsWith('+')) added.push(next++);
+    else if (line.startsWith(' ')) next += 1;
+    else if (!line.startsWith('-')) inHunk = false;
+  }
+  return added;
+}
+
+/**
+ * Decides whether the package may be written to a folder, which this script then empties.
+ * A folder that holds the repository is never allowed, nor one inside it. An existing folder
+ * must be empty or carry this script's marker, so a caller-named folder is never deleted.
+ * @param {string} root Repository root.
+ * @param {string} out Package folder, absolute.
+ * @returns {{ code: string, message: string } | null} A refusal, or null when the folder is safe.
+ */
+export function checkOutFolder(root, out) {
+  const repoFromOut = relative(out, root);
+  if (repoFromOut === '' || (!repoFromOut.startsWith('..') && !isAbsolute(repoFromOut))) {
+    return {
+      code: 'out-contains-repo',
+      message: `${out} holds the repository; pick another folder`,
+    };
+  }
+  const outFromRoot = relative(root, out);
+  if (!outFromRoot.startsWith('..') && !isAbsolute(outFromRoot)) {
+    return {
+      code: 'out-inside-repo',
+      message: `write the package outside the repository, not ${out}`,
+    };
+  }
+  if (!existsSync(out)) return null;
+  if (!statSync(out).isDirectory()) {
+    return { code: 'out-not-a-folder', message: `${out} exists and is not a folder` };
+  }
+  if (readdirSync(out).length === 0 || existsSync(join(out, MARKER))) return null;
+  return {
+    code: 'out-not-empty',
+    message: `${out} is not empty and is not a review package; pick a new or empty folder`,
+  };
 }
 
 /**
@@ -178,8 +226,9 @@ function git(cwd, args) {
 /**
  * @typedef {object} PackageResult
  * @property {boolean} ok True when the package was written.
- * @property {string} code Stable code: ok, same-model, model-missing, not-a-repo, bad-ref,
- *   empty-diff, out-inside-repo, file-missing.
+ * @property {string} code Stable code: ok, same-model, model-unsure, model-missing, not-a-repo,
+ *   bad-ref, empty-diff, out-contains-repo, out-inside-repo, out-not-a-folder, out-not-empty,
+ *   file-missing.
  * @property {string} message One line for people.
  * @property {string | null} out The package folder, when written.
  * @property {Manifest | null} manifest The manifest, when written.
@@ -196,6 +245,7 @@ function git(cwd, args) {
  * @property {string[]} concerns Concerns the diff touches.
  * @property {Reviewer[]} panel Reviewers to dispatch, each with its concerns.
  * @property {string[]} files Changed files copied under files/.
+ * @property {Record<string, number[]>} addedLines Line numbers each copied file adds or changes.
  * @property {{ path: string, reason: string }[]} skipped Changed files not copied, and why.
  * @property {string[]} standards Standards files copied under standards/.
  * @property {string | null} spec The spec file in the package, or null.
@@ -236,10 +286,17 @@ export function buildPackage(options) {
   if (options.writer.trim() === '' || options.reviewer.trim() === '') {
     return refuse('model-missing', 'name both the writer and the reviewer model; never guess them');
   }
-  if (sameModel(options.writer, options.reviewer)) {
+  const models = compareModels(options.writer, options.reviewer);
+  if (models === 'same') {
     return refuse(
       'same-model',
       `the writer and the reviewer are the same model (${options.writer}); pick a different reviewer`,
+    );
+  }
+  if (models === 'unsure') {
+    return refuse(
+      'model-unsure',
+      `cannot tell whether ${options.writer} and ${options.reviewer} differ; name both by full model id`,
     );
   }
   const top = git(options.cwd, ['rev-parse', '--show-toplevel']);
@@ -261,7 +318,7 @@ export function buildPackage(options) {
     return refuse('bad-ref', `no merge base between ${options.base} and ${options.head}`);
   const baseSha = mergeBase.stdout.toString('utf8').trim();
   const diffArgs = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--no-renames'];
-  const numstat = git(root, [...diffArgs, '--numstat', baseSha, headSha]);
+  const numstat = git(root, [...diffArgs, '--numstat', '-z', baseSha, headSha]);
   const files = parseNumstat(numstat.stdout.toString('utf8'));
   if (files.length === 0)
     return refuse('empty-diff', `no changes between ${baseSha} and ${headSha}`);
@@ -274,16 +331,18 @@ export function buildPackage(options) {
   }
 
   const out = resolve(options.out ?? join(tmpdir(), `review-${headSha.slice(0, 12)}`));
-  const fromRoot = relative(root, out);
-  if (fromRoot === '' || (!fromRoot.startsWith('..') && !isAbsolute(fromRoot))) {
-    return refuse('out-inside-repo', `write the package outside the repository, not ${out}`);
-  }
+  const unsafe = checkOutFolder(root, out);
+  if (unsafe !== null) return refuse(unsafe.code, unsafe.message);
+  // Safe: the folder is new, empty, or one this script wrote (it carries the marker).
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
+  writeInside(out, MARKER, 'Written by the atelier pr-review skill. Safe to delete.\n');
 
   writeInside(out, 'diff.patch', git(root, [...diffArgs, baseSha, headSha]).stdout);
   /** @type {string[]} */
   const copied = [];
+  /** @type {Record<string, number[]>} */
+  const added = {};
   /** @type {{ path: string, reason: string }[]} */
   const skipped = [];
   for (const file of files) {
@@ -295,6 +354,8 @@ export function buildPackage(options) {
     else {
       writeInside(out, join('files', file.path), blob.stdout);
       copied.push(file.path);
+      const one = git(root, [...diffArgs, '-U0', baseSha, headSha, '--', `:(literal)${file.path}`]);
+      added[file.path] = addedLines(one.stdout.toString('utf8'));
     }
   }
   const folders = new Set(['']);
@@ -342,6 +403,7 @@ export function buildPackage(options) {
     concerns: plan.concerns,
     panel: plan.panel,
     files: copied,
+    addedLines: added,
     skipped,
     standards,
     spec: options.spec !== null ? 'spec.md' : null,

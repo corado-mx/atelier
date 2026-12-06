@@ -80,8 +80,8 @@ export const PHRASES = {
     'meticulous(?:ly)?',
     'comprehensive',
     'streamlin(?:e|es|ed|ing)',
-    'game[- ]changer',
-    'cutting[- ]edge',
+    'game(?:-| )changer',
+    'cutting(?:-| )edge',
     'holistic',
     'synergy',
     'landscape',
@@ -115,6 +115,26 @@ export const PHRASES = {
 /** Rules found outside the phrase lists. */
 export const OTHER_RULES = ['long-sentence', 'dash', 'emoji', 'inline-list'];
 
+/** Fenced code: 3 or more backticks or tildes, indented or not, closed by the same character at
+ * least as many times, or by the end of the text. */
+export const FENCE = /^[ \t]*((`|~)\2{2,})[^\n]*\n[\s\S]*?(?:^[ \t]*\1\2*[ \t]*$|(?![\s\S]))/gm;
+
+/** Emoji shown as pictures. Text symbols such as © and ™ are not emoji. */
+const EMOJI = /\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F/gu;
+
+/** A line that starts a list item, after any blockquote markers. */
+const LIST_ITEM = /^(?:[-*+]|\d+[.)])\s+/;
+
+/**
+ * Lets a phrase match across a line break: every space becomes `\s+`. Phrase sources never put a
+ * space inside a character class, so this is safe.
+ * @param {string} source Phrase source.
+ * @returns {string} The source with flexible spaces.
+ */
+function flexSpaces(source) {
+  return source.replaceAll(' ', '\\s+');
+}
+
 /**
  * @typedef {object} Finding
  * @property {string} rule Rule name: a key of PHRASES or one of OTHER_RULES.
@@ -136,18 +156,20 @@ export const OTHER_RULES = ['long-sentence', 'dash', 'emoji', 'inline-list'];
  * @returns {string} The regular expression source, to use with the `i` flag.
  */
 export function phrasePattern() {
-  const all = Object.values(PHRASES).flat();
+  const all = Object.values(PHRASES).flat().map(flexSpaces);
   return `\\b(?:${all.join('|')})\\b`;
 }
 
 /**
- * A regular expression that approximates the long-sentence rule on one line: more than
- * MAX_WORDS words with no sentence end and no table pipe between them.
+ * A regular expression that approximates the long-sentence rule: more than MAX_WORDS words with
+ * no sentence end and no table pipe between them. Words may continue on the next line, unless
+ * that line is blank or starts a list item, heading, quote or table row.
  * @param {number} maxWords Longest sentence allowed, in words.
  * @returns {string} The regular expression source.
  */
 export function longSentencePattern(maxWords = MAX_WORDS) {
-  return `(?:[^\\s.!?|]+[ \\t]+){${maxWords}}[^\\s.!?|]+`;
+  const gap = '(?:[ \\t]+|[ \\t]*\\n(?![ \\t]*(?:\\n|[-*+>#|]|\\d+[.)]))[ \\t]*)';
+  return `(?:[^\\s.!?|]+${gap}){${maxWords}}[^\\s.!?|]+`;
 }
 
 /**
@@ -164,7 +186,7 @@ export function stripSkipped(text) {
    */
   const blank = (match) => match.replace(/[^\n]/g, ' ');
   return text
-    .replace(/^(```|~~~)[^\n]*\n[\s\S]*?^\1[^\n]*$/gm, blank)
+    .replace(FENCE, blank)
     .replace(/<!--[\s\S]*?-->/g, blank)
     .replace(/`[^`\n]*`/g, blank)
     .replace(/\]\([^)\s]*\)/g, (match) => `]${blank(match.slice(1))}`)
@@ -181,6 +203,61 @@ function countWords(sentence) {
 }
 
 /**
+ * @typedef {object} Block
+ * @property {boolean} prose True for paragraphs and list items; false for headings and table rows.
+ * @property {string} text The block's lines joined with spaces.
+ * @property {{ offset: number, line: number }[]} starts Where each source line starts in `text`.
+ */
+
+/**
+ * Groups lines into blocks, so a hard-wrapped sentence is read as one sentence. A paragraph ends at
+ * a blank line, a heading, a table row or a new list item.
+ * @param {string[]} lines Lines with skipped parts blanked.
+ * @returns {Block[]} Blocks in input order.
+ */
+function toBlocks(lines) {
+  /** @type {Block[]} */
+  const blocks = [];
+  /** @type {Block | null} */
+  let current = null;
+  lines.forEach((raw, index) => {
+    const line = index + 1;
+    const content = raw.replace(/^\s*(?:>\s?)*/, '').trim();
+    if (content === '') {
+      current = null;
+      return;
+    }
+    if (content.startsWith('#') || content.startsWith('|')) {
+      blocks.push({ prose: false, text: content, starts: [{ offset: 0, line }] });
+      current = null;
+      return;
+    }
+    const item = LIST_ITEM.exec(content);
+    const text = item === null ? content : content.slice(item[0].length);
+    if (current === null || item !== null) {
+      current = { prose: true, text, starts: [{ offset: 0, line }] };
+      blocks.push(current);
+      return;
+    }
+    current.starts.push({ offset: current.text.length + 1, line });
+    current.text += ` ${text}`;
+  });
+  return blocks;
+}
+
+/**
+ * Finds the source line of a position in a block.
+ * @param {Block} block The block.
+ * @param {number} offset Position in `block.text`.
+ * @returns {number} 1-based source line.
+ */
+function lineAt(block, offset) {
+  let line = block.starts[0].line;
+  for (const start of block.starts) if (start.offset <= offset) line = start.line;
+  return line;
+}
+
+/**
  * Checks text against every rule.
  * @param {string} text Markdown or plain text.
  * @param {{ maxWords?: number }} [options] Longest sentence allowed, in words.
@@ -188,35 +265,39 @@ function countWords(sentence) {
  */
 export function checkText(text, options = {}) {
   const maxWords = options.maxWords ?? MAX_WORDS;
-  const clean = stripSkipped(text.replace(/\r\n/g, '\n'));
-  const lines = clean.split('\n');
+  const lines = stripSkipped(text.replace(/\r\n/g, '\n')).split('\n');
   /** @type {Finding[]} */
   const findings = [];
   const phraseRules = Object.entries(PHRASES).map(([rule, sources]) => ({
     rule,
-    pattern: new RegExp(`\\b(?:${sources.join('|')})\\b`, 'gi'),
+    pattern: new RegExp(`\\b(?:${sources.map(flexSpaces).join('|')})\\b`, 'gi'),
   }));
+  lines.forEach((raw, index) => {
+    for (const match of raw.matchAll(/\u2014|\s--\s/g)) {
+      findings.push({ rule: 'dash', line: index + 1, text: match[0].trim() });
+    }
+    for (const match of raw.matchAll(EMOJI)) {
+      findings.push({ rule: 'emoji', line: index + 1, text: match[0] });
+    }
+  });
   let words = 0;
   let sentences = 0;
   let longestSentence = 0;
-  lines.forEach((raw, index) => {
-    const line = index + 1;
+  for (const block of toBlocks(lines)) {
     for (const { rule, pattern } of phraseRules) {
-      for (const match of raw.matchAll(pattern)) findings.push({ rule, line, text: match[0] });
+      for (const match of block.text.matchAll(pattern)) {
+        findings.push({ rule, line: lineAt(block, match.index), text: match[0] });
+      }
     }
-    for (const match of raw.matchAll(/—|\s--\s/g)) {
-      findings.push({ rule: 'dash', line, text: match[0].trim() });
-    }
-    for (const match of raw.matchAll(/\p{Extended_Pictographic}/gu)) {
-      findings.push({ rule: 'emoji', line, text: match[0] });
-    }
-    const trimmed = raw.trim();
     // Headings and table rows are labels, not sentences.
-    if (trimmed === '' || trimmed.startsWith('#') || trimmed.startsWith('|')) return;
-    const prose = trimmed.replace(/^(?:>\s*)*(?:[-*+]\s+|\d+[.)]\s+)?/, '');
-    for (const sentence of prose.split(/(?<=[.!?])\s+/)) {
+    if (!block.prose) continue;
+    let cursor = 0;
+    for (const sentence of block.text.split(/(?<=[.!?])\s+/)) {
+      const offset = block.text.indexOf(sentence, cursor);
+      cursor = offset + sentence.length;
       const count = countWords(sentence);
       if (count === 0) continue;
+      const line = lineAt(block, offset);
       sentences += 1;
       words += count;
       longestSentence = Math.max(longestSentence, count);
@@ -231,7 +312,8 @@ export function checkText(text, options = {}) {
         findings.push({ rule: 'inline-list', line, text: sentence.slice(0, 60) });
       }
     }
-  });
+  }
+  findings.sort((a, b) => a.line - b.line);
   return { ok: findings.length === 0, words, sentences, longestSentence, findings };
 }
 
