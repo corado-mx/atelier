@@ -438,6 +438,17 @@ export function gainMeter(skill) {
 }
 
 /**
+ * Draws one problem or warning with an icon and a word, so it reads without its color.
+ * @param {'problem' | 'warning'} kind Fails the gate, or only worth a look.
+ * @param {string} text What it says.
+ * @returns {string} HTML list item.
+ */
+function note(kind, text) {
+  const [icon, word] = kind === 'problem' ? ['✕', 'Fails'] : ['!', 'Note'];
+  return `<li class="${kind}"><span aria-hidden="true">${icon}</span> <b>${word}:</b> ${esc(text)}</li>`;
+}
+
+/**
  * Draws one skill's section.
  * @param {SkillGain} skill The skill.
  * @returns {string} HTML.
@@ -451,8 +462,8 @@ function skillSection(skill) {
     `cases gained ${skill.signs.gained}, tied ${skill.signs.tied}, lost ${skill.signs.lost}`,
   ];
   const notes = [
-    ...skill.problems.map((p) => `<li class="problem">${esc(p)}</li>`),
-    ...skill.warnings.map((w) => `<li>${esc(w)}</li>`),
+    ...skill.problems.map((p) => note('problem', p)),
+    ...skill.warnings.map((w) => note('warning', w)),
   ];
   return `<section class="skill" data-skill="${esc(skill.skill)}" data-verdict="${esc(skill.verdict)}" data-gate-ok="${skill.ok}">
 <div class="skill-head"><h3 id="skill-${slug(skill.skill)}">${esc(skill.skill)}</h3>${pill(skill.verdict)}${skill.ok ? '' : ` ${passPill(false)}`}</div>
@@ -599,13 +610,24 @@ export function renderPage({ bench, history, pagePath }) {
     ['Claude Code', bench.versions.join(', ') || 'unknown'],
     ['Reports', String(bench.files.length)],
   ];
+  const failing = report.skills.filter((s) => !s.ok).length;
+  /** @type {string[]} */
+  const where = [];
+  if (report.problems.length > 0) where.push('the result as a whole has the problems listed below');
+  if (failing > 0) {
+    where.push(
+      failing === 1
+        ? '1 skill has a problem, listed in its section'
+        : `${failing} skills have a problem, listed in their sections`,
+    );
+  }
   const gate = report.ok
     ? '<p>The gain gate passes: every skill helps or is directional, and every trigger and safety case passed.</p>'
-    : `<p>The gain gate fails. ${report.skills.filter((s) => !s.ok).length} skills have a problem, listed in their sections.</p>`;
+    : `<p data-gate="fail">The gain gate fails: ${where.join(', and ')}.</p>`;
   const problems =
     report.problems.length === 0
       ? ''
-      : `<ul class="problems">${report.problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>`;
+      : `<ul class="problems notes">${report.problems.map((p) => note('problem', p)).join('')}</ul>`;
   const overview = report.skills
     .map(
       (s) =>

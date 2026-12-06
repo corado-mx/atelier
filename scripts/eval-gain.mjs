@@ -546,9 +546,15 @@ export function computeGain(result, options = {}) {
       : [];
   /** @type {Map<string, { behavior: CaseGain[], safety: SafetyResult[], trigger: TriggerResult[] }>} */
   const bySkill = new Map();
+  const seen = new Set();
   for (const entry of Array.isArray(result.cases) ? result.cases : []) {
     if (!isRecord(entry) || typeof entry.name !== 'string') continue;
     const name = entry.name;
+    if (seen.has(name)) {
+      problems.push(`${name}: the case appears more than once; only its first copy is read`);
+      continue;
+    }
+    seen.add(name);
     const skill = name.includes('.') ? name.slice(0, name.indexOf('.')) : name;
     const bucket = bySkill.get(skill) ?? { behavior: [], safety: [], trigger: [] };
     bySkill.set(skill, bucket);
@@ -567,9 +573,20 @@ export function computeGain(result, options = {}) {
 }
 
 /**
+ * Names the agent and judge models a result ran with.
+ * @param {Record<string, unknown>} result A result.
+ * @returns {{ agent: string, judge: string }} Model names; "default" when the result sets none.
+ */
+function modelsOf(result) {
+  const suite = isRecord(result.suite) ? result.suite : {};
+  const name = (/** @type {unknown} */ v) => (typeof v === 'string' && v !== '' ? v : 'default');
+  return { agent: name(suite.modelOverride), judge: name(suite.judgeModel) };
+}
+
+/**
  * Merges eval results run one case at a time into one result, so a skill's cases are read
- * together. A case named in more than one result marks the merge partial, since it would count
- * twice.
+ * together. The merge is partial when a case appears more than once (only its first copy is
+ * kept) or when the results ran with more than one agent or judge model.
  * @param {unknown[]} results Parsed eval results.
  * @returns {unknown} One result, or the only one given.
  */
@@ -580,6 +597,13 @@ export function mergeResults(results) {
   const reasons = [];
   if (records.length < results.length) reasons.push('a result is not a JSON object');
   const versions = new Set(records.map((r) => r.schemaVersion));
+  const agents = new Set(records.map((r) => modelsOf(r).agent));
+  const judges = new Set(records.map((r) => modelsOf(r).judge));
+  if (agents.size > 1 || judges.size > 1) {
+    reasons.push(
+      `the results ran with more than one model (agent ${[...agents].sort().join(', ')}; judge ${[...judges].sort().join(', ')})`,
+    );
+  }
   for (const r of records) {
     if (r.partial === true) reasons.push(String(r.partialReason ?? 'a run is partial'));
   }
@@ -595,7 +619,8 @@ export function mergeResults(results) {
     for (const entry of Array.isArray(r.cases) ? r.cases : []) {
       const name = isRecord(entry) ? entry.name : undefined;
       if (typeof name === 'string' && seen.has(name)) {
-        reasons.push(`${name} appears in more than one result`);
+        reasons.push(`${name} appears more than once; only its first copy is read`);
+        continue;
       }
       seen.add(name);
       cases.push(entry);
@@ -605,7 +630,15 @@ export function mergeResults(results) {
     schemaVersion: versions.size === 1 ? [...versions][0] : [...versions].join(', '),
     partial: reasons.length > 0,
     partialReason: reasons.length > 0 ? reasons.join('; ') : undefined,
-    suite: { plugins: [...plugins.values()] },
+    suite: {
+      plugins: [...plugins.values()],
+      ...(agents.size === 1 && records.length > 0
+        ? { modelOverride: modelsOf(records[0]).agent }
+        : {}),
+      ...(judges.size === 1 && records.length > 0
+        ? { judgeModel: modelsOf(records[0]).judge }
+        : {}),
+    },
     cases,
   };
 }

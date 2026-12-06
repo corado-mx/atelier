@@ -310,7 +310,7 @@ describe('report-html: marks and inputs come from the gate', () => {
     assert.equal(run([join(out, 'twice'), '--root', fixtures, '--out', page]).code, 0);
     assert.match(
       readFileSync(page, 'utf8'),
-      /data-partial><span>Status<\/span> incomplete: alpha\.behavior appears in more than one result/,
+      /data-partial><span>Status<\/span> incomplete: alpha\.behavior appears more than once/,
     );
   });
 
@@ -394,5 +394,32 @@ describe('report-html: marks and inputs come from the gate', () => {
     assert.equal(run([...args, '--history', blank]).code, 2);
     const undated = put('undated/result.json', { ...oneCase(behavior), startedAt: undefined });
     assert.equal(run([...args, '--history', dirname(undated)]).code, 2);
+  });
+
+  it('labels every problem and warning in words, not only in color', () => {
+    const html = readFileSync(join(out, 'history.html'), 'utf8');
+    const items = [...html.matchAll(/<li class="(problem|warning)">(.*?)<\/li>/g)];
+    assert.ok(items.some((m) => m[1] === 'problem') && items.some((m) => m[1] === 'warning'));
+    for (const [, kind, body] of items) {
+      assert.match(
+        body,
+        kind === 'problem'
+          ? /^<span[^>]*>✕<\/span> <b>Fails:<\/b>/
+          : /^<span[^>]*>!<\/span> <b>Note:<\/b>/,
+      );
+    }
+  });
+
+  it('points to the result-wide problems when no skill fails', () => {
+    const html = readFileSync(join(out, 'twice.html'), 'utf8');
+    assert.match(
+      html,
+      /<p data-gate="fail">The gain gate fails: the result as a whole has the problems listed below\.<\/p>/,
+    );
+    assert.doesNotMatch(html, /0 skills/);
+    assert.match(
+      html,
+      /<ul class="problems notes"><li class="problem">.*<b>Fails:<\/b> the run is partial \(alpha\.behavior appears more than once/,
+    );
   });
 });

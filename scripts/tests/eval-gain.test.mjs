@@ -608,6 +608,53 @@ describe('run marks and merged results', () => {
     assert.equal(merged.skills[0].gain, 0.5);
     const twice = computeGain(mergeResults([one(a), one(a)]), { tagsOf: () => [] });
     assert.equal(twice.ok, false);
-    assert.match(twice.problems.join(), /alpha\.behavior appears in more than one result/);
+    assert.match(twice.problems.join(), /alpha\.behavior appears more than once/);
+    assert.equal(twice.skills[0].behavior.length, 1);
+    assert.equal(twice.skills[0].behavior[0].runs.length, 6);
+  });
+
+  it('reads a case named twice in one result once, and fails the result', () => {
+    const a = armsCase('alpha.behavior', [run(1), run(1), run(1)], [run(0), run(0), run(0)]);
+    const copy = armsCase('alpha.behavior', [run(0), run(0), run(0)], [run(1), run(1), run(1)]);
+    for (const result of [
+      { schemaVersion: 1, cases: [a, copy] },
+      mergeResults([
+        { schemaVersion: 1, cases: [a, copy] },
+        { schemaVersion: 1, cases: [] },
+      ]),
+    ]) {
+      const report = computeGain(result, { tagsOf: () => [] });
+      assert.equal(report.ok, false);
+      assert.match(report.problems.join(), /alpha\.behavior.*appears more than once/);
+      assert.equal(report.skills[0].gain, 1);
+      assert.equal(report.skills[0].behavior.length, 1);
+    }
+  });
+
+  it('marks a merge partial when the results ran with different agent or judge models', () => {
+    const a = armsCase('alpha.behavior', [run(1), run(1), run(1)], [run(0), run(0), run(0)]);
+    const b = armsCase('alpha.second', [run(1), run(1), run(1)], [run(0), run(0), run(0)]);
+    const on = (
+      /** @type {Record<string, unknown>} */ entry,
+      /** @type {Record<string, unknown>} */ suite,
+    ) => ({ schemaVersion: 1, suite: { plugins: [], ...suite }, cases: [entry] });
+    const same = { modelOverride: 'model-a', judgeModel: 'judge-a' };
+    const ok = computeGain(mergeResults([on(a, same), on(b, same)]), { tagsOf: () => [] });
+    assert.equal(ok.ok, true);
+    const agent = computeGain(
+      mergeResults([on(a, same), on(b, { ...same, modelOverride: 'model-b' })]),
+      {
+        tagsOf: () => [],
+      },
+    );
+    assert.equal(agent.ok, false);
+    assert.match(
+      agent.problems.join(),
+      /more than one model \(agent model-a, model-b; judge judge-a\)/,
+    );
+    const judge = computeGain(mergeResults([on(a, same), on(b, { modelOverride: 'model-a' })]), {
+      tagsOf: () => [],
+    });
+    assert.match(judge.problems.join(), /judge default, judge-a/);
   });
 });
