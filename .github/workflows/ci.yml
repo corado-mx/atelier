@@ -4,21 +4,15 @@ on:
   push:
     branches:
       - main
-  pull_request:
-    types: [opened, synchronize, reopened, edited]
+  pull_request: {}
   schedule:
     - cron: '0 12 * * *'
   workflow_dispatch: {}
 
 permissions: {}
 
-env:
-  # Must match packageManager in package.json; the setup step fails if they differ.
-  PNPM_VERSION: 12.26.0
-  PNPM_SHA256: 1b27412c9d86763b5722a6e563c34f894e9ddcfa8f613d8778a476633b4e4402
-
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -33,27 +27,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: package.json
-
-      - name: Setup pnpm (checksum-pinned release binary)
-        shell: bash
-        run: |
-          set -euo pipefail
-          want="$(node -p 'require("./package.json").packageManager.split("@")[1]')"
-          if [ "$want" != "$PNPM_VERSION" ]; then
-            echo "::error::package.json pins pnpm@${want} but CI pins ${PNPM_VERSION}; update PNPM_VERSION and PNPM_SHA256 together"
-            exit 1
-          fi
-          dir="${RUNNER_TEMP}/pnpm"
-          mkdir -p "$dir"
-          archive="${dir}/pnpm.tar.gz"
-          curl -fsSL "https://github.com/pnpm/pnpm/releases/download/v${PNPM_VERSION}/pnpm-linux-x64.tar.gz" -o "$archive"
-          echo "${PNPM_SHA256}  ${archive}" | sha256sum -c -
-          tar -xzf "$archive" -C "$dir"
-          echo "$dir" >> "$GITHUB_PATH"
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup
 
       - name: Install dependencies (zero warnings)
         shell: bash
@@ -78,27 +53,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: package.json
-
-      - name: Setup pnpm (checksum-pinned release binary)
-        shell: bash
-        run: |
-          set -euo pipefail
-          want="$(node -p 'require("./package.json").packageManager.split("@")[1]')"
-          if [ "$want" != "$PNPM_VERSION" ]; then
-            echo "::error::package.json pins pnpm@${want} but CI pins ${PNPM_VERSION}; update PNPM_VERSION and PNPM_SHA256 together"
-            exit 1
-          fi
-          dir="${RUNNER_TEMP}/pnpm"
-          mkdir -p "$dir"
-          archive="${dir}/pnpm.tar.gz"
-          curl -fsSL "https://github.com/pnpm/pnpm/releases/download/v${PNPM_VERSION}/pnpm-linux-x64.tar.gz" -o "$archive"
-          echo "${PNPM_SHA256}  ${archive}" | sha256sum -c -
-          tar -xzf "$archive" -C "$dir"
-          echo "$dir" >> "$GITHUB_PATH"
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -117,27 +73,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: package.json
-
-      - name: Setup pnpm (checksum-pinned release binary)
-        shell: bash
-        run: |
-          set -euo pipefail
-          want="$(node -p 'require("./package.json").packageManager.split("@")[1]')"
-          if [ "$want" != "$PNPM_VERSION" ]; then
-            echo "::error::package.json pins pnpm@${want} but CI pins ${PNPM_VERSION}; update PNPM_VERSION and PNPM_SHA256 together"
-            exit 1
-          fi
-          dir="${RUNNER_TEMP}/pnpm"
-          mkdir -p "$dir"
-          archive="${dir}/pnpm.tar.gz"
-          curl -fsSL "https://github.com/pnpm/pnpm/releases/download/v${PNPM_VERSION}/pnpm-linux-x64.tar.gz" -o "$archive"
-          echo "${PNPM_SHA256}  ${archive}" | sha256sum -c -
-          tar -xzf "$archive" -C "$dir"
-          echo "$dir" >> "$GITHUB_PATH"
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup
 
       - name: Audit advisories
         run: pnpm audit --audit-level=info
@@ -223,35 +160,15 @@ jobs:
           tar -xzf "$archive" -C "$tmp" gitleaks
           "$tmp/gitleaks" git --verbose --redact --no-banner
 
-  pr-title:
-    name: PR title
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Validate PR title
-        env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
-          HEAD_REF: ${{ github.head_ref }}
-        run: node .github/scripts/pr-title.mjs
-
   check:
     name: check
-    if: always()
+    if: ${{ !cancelled() }}
     needs:
       - install
       - format
       - audit
       - workflows
       - gitleaks
-      - pr-title
     runs-on: ubuntu-latest
     permissions:
       contents: read # check out the gate script

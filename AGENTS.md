@@ -32,3 +32,9 @@ Public MIT repository (`corado-mx/atelier`) for the shared agent kit used across
 - Fill out `.github/pull_request_template.md`. Record copied or adapted MIT/Apache-2.0 files in `NOTICE.md`.
 
 Shared coding, review, testing, and workflow rules live in the atelier kit.
+
+## Toolchain updates
+
+To move pnpm to a new version, change `packageManager` in `package.json` and, in `.github/actions/setup/action.yml`, `PNPM_VERSION` and `PNPM_SHA256` (the sha256 digest of the release asset `pnpm-linux-x64.tar.gz`). CI fails when the two versions differ.
+
+Required checks on `main`: `check` (the aggregate gate in `ci.yml`) and `PR title`.

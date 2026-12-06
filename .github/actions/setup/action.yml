@@ -1,0 +1,33 @@
+name: Setup Node.js and pnpm
+description: Node from package.json engines, and pnpm from its checksum-pinned release binary.
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version-file: package.json
+
+    - name: Setup pnpm
+      shell: bash
+      env:
+        # Update both together with packageManager in package.json.
+        # The checksum is the sha256 digest of the release asset pnpm-linux-x64.tar.gz.
+        PNPM_VERSION: 12.26.0
+        PNPM_SHA256: 1b27412c9d86763b5722a6e563c34f894e9ddcfa8f613d8778a476633b4e4402
+      run: |
+        set -euo pipefail
+        want="$(node -p 'require("./package.json").packageManager.split("@")[1]')"
+        if [ "$want" != "$PNPM_VERSION" ]; then
+          echo "::error::package.json pins pnpm@${want} but .github/actions/setup pins ${PNPM_VERSION}; update PNPM_VERSION and PNPM_SHA256 together"
+          exit 1
+        fi
+        dir="${RUNNER_TEMP}/pnpm"
+        mkdir -p "$dir"
+        archive="${dir}/pnpm.tar.gz"
+        curl -fsSL "https://github.com/pnpm/pnpm/releases/download/v${PNPM_VERSION}/pnpm-linux-x64.tar.gz" -o "$archive"
+        echo "${PNPM_SHA256}  ${archive}" | sha256sum -c -
+        tar -xzf "$archive" -C "$dir"
+        sudo ln -sf "${dir}/pnpm" /usr/local/bin/pnpm
+        pnpm --version

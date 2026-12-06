@@ -11,3 +11,8 @@
 /.gitleaksignore @JavierCorado
 /.prettierignore @JavierCorado
 /.prettierrc.json @JavierCorado
+/.claude-plugin/ @JavierCorado
+/agents/ @JavierCorado
+/skills/ @JavierCorado
+/AGENTS.md @JavierCorado
+/CLAUDE.md @JavierCorado
