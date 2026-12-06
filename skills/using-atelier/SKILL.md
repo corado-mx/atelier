@@ -13,17 +13,21 @@ gets out of the way.
 
 Read the row's skill before you act on it. Never quote a skill you have not loaded in this session.
 
-| Skill               | Use it when                                                                                                               | Not for                                                       |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `using-atelier`     | You need to know which atelier skill fits, or how the kit is installed                                                    | Doing the task itself                                         |
-| `model-routing`     | Choosing which model writes, reviews or security-reviews a change, or dispatching work to a subagent or another host      | Comparing model prices or features in general                 |
-| `testing-strategy`  | Planning which tests a change needs, where each goes and which CI lane runs it, or a test fails for an unknown reason     | Writing one test test-first, or property-test mechanics       |
-| `property-testing`  | Writing fast-check or Hypothesis properties, stateful tests, replaying a failure, or pairing laws with `law:<name>` tests | Fuzzing binaries, mutation testing, example-based tests       |
-| `bend-verification` | A costly rule needs a formal law: a Bend model, its broken twin, the proof and its CI check                               | Running Bend programs, other proof tools, ordinary properties |
-| `tdd`               | Building a feature or fixing a bug test-first, one red-green slice at a time                                              | Adding tests to finished code, or planning the test stack     |
-| `handoff`           | Stopping mid-task, or passing work to another agent, model or host in a fresh session                                     | Summaries for people, PR descriptions, commit messages        |
-| `release-train`     | A person asks to promote a build to nightly or stable, or to roll a channel back; only a person starts it                 | Opening or merging pull requests, fixing CI                   |
-| `author-kit-item`   | Adding or changing a skill, subagent or hook in atelier itself                                                            | Writing skills for other plugins, or editing project code     |
+| Skill               | Use it when                                                                                                                    | Not for                                                       |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| `using-atelier`     | You need to know which atelier skill fits, or how the kit is installed                                                         | Doing the task itself                                         |
+| `model-routing`     | Choosing which model writes, reviews or security-reviews a change, or dispatching work to a subagent or another host           | Comparing model prices or features in general                 |
+| `repo-conventions`  | Creating a repo or package, writing `AGENTS.md` or `CLAUDE.md`, naming a branch, titling or merging a PR, placing a design doc | Code style inside files, dependency versions                  |
+| `coding-guidelines` | Writing or reviewing TypeScript, a CLI command, tests or page models, or fixing a lint finding on those rules                  | Repo layout, branch or PR rules                               |
+| `testing-strategy`  | Planning which tests a change needs, where each goes and which CI lane runs it, or a test fails for an unknown reason          | Writing one test test-first, or property-test mechanics       |
+| `property-testing`  | Writing fast-check or Hypothesis properties, stateful tests, replaying a failure, or pairing laws with `law:<name>` tests      | Fuzzing binaries, mutation testing, example-based tests       |
+| `bend-verification` | A costly rule needs a formal law: a Bend model, its broken twin, the proof and its CI check                                    | Running Bend programs, other proof tools, ordinary properties |
+| `tdd`               | Building a feature or fixing a bug test-first, one red-green slice at a time                                                   | Adding tests to finished code, or planning the test stack     |
+| `handoff`           | Stopping mid-task, or passing work to another agent, model or host in a fresh session                                          | Summaries for people, PR descriptions, commit messages        |
+| `release-train`     | A person asks to promote a build to nightly or stable, or to roll a channel back; only a person starts it                      | Opening or merging pull requests, fixing CI                   |
+| `dependencies`      | Adding or upgrading a package, Node, pnpm or TypeScript, reading a Renovate PR, or fixing an install, audit or lint warning    | Explaining package.json fields in general                     |
+| `design-doc`        | Writing or updating a design and its research as `docs/design/<feature>/DESIGN.html`                                           | ADRs, READMEs, PR descriptions                                |
+| `author-kit-item`   | Adding or changing a skill, subagent or hook in atelier itself                                                                 | Writing skills for other plugins, or editing project code     |
 
 Later waves add rows here. A row names one skill, when to use it, and the nearest task it is not for.
 

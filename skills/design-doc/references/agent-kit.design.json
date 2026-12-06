@@ -1,0 +1,56 @@
+{
+  "title": "atelier agent kit",
+  "lede": "One kit of skills, subagents, hooks and MCP configs for Claude Code and Google Antigravity, installed per project, plus the conventions and checks every corado-mx repository follows. The design comes first; the research behind it follows.",
+  "eyebrow": "corado-mx/atelier · design",
+  "brand": "atelier",
+  "path": "docs/design/agent-kit/DESIGN.html",
+  "meta": [
+    { "label": "Status", "value": "Approved 2026-12-06; update in review", "tone": "warn" },
+    { "label": "Install decision", "value": "B: guards committed" },
+    { "label": "Hosts", "value": "Claude Code, Antigravity" },
+    { "label": "First wave", "value": "19 skills, 10 hooks" },
+    { "label": "Updated", "value": "2026-12-06" }
+  ],
+  "design": "README.md",
+  "research": {
+    "overview": "research.md",
+    "areas": [
+      "planning-and-agent-workflow",
+      "design-and-ui",
+      "programming",
+      "testing-and-qa",
+      "infrastructure-and-operations",
+      "release-and-observability",
+      "agent-kit-formats-and-guardrails",
+      "distribution-and-cli",
+      "large-typescript-projects",
+      "property-and-formal-testing"
+    ]
+  },
+  "replace": {
+    "README.md": [
+      {
+        "from": "This design builds on the research beside it in this folder: an [overview](research.md) and one file per area. Links into that folder name the file that backs each choice.",
+        "to": "This design builds on the [research](#research) in the second part of this page. Links into it name the area that backs each choice."
+      }
+    ],
+    "research.md": [
+      {
+        "from": "This folder holds what we found.",
+        "to": "This part of the page holds what we found."
+      },
+      {
+        "from": "The design that builds on it is this folder's `README.md`, added in a separate pull request; the area files sit beside it. Where an area file says",
+        "to": "The design that builds on it is the first part of this page. Each area below opens on click. Where an area section says"
+      },
+      {
+        "from": "Each area file says how much",
+        "to": "Each area section says how much"
+      },
+      {
+        "from": "| Area | File |",
+        "to": "| Area | Section |"
+      }
+    ]
+  }
+}
