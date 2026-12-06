@@ -32,16 +32,11 @@ export class Cache {
   /** Values by key. */
   private readonly items = new Map<string, string>();
 
-  /** Most values kept at once. */
-  private readonly limit: number;
-
   /**
    * Creates an empty cache.
    * @param limit Most values kept at once.
    */
-  constructor(limit: number) {
-    this.limit = limit;
-  }
+  constructor(private readonly limit: number) {}
 
   /**
    * Reads one value.

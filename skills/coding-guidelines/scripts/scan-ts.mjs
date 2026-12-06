@@ -177,9 +177,12 @@ export function scanSource(source) {
      */
     const isDisabled = (rule) =>
       fromPrevious === 'all' || fromLine === 'all' || fromPrevious.has(rule) || fromLine.has(rule);
+    // A mapped type's key remapping (`[K in keyof T as Other<K>]`) is not a cast.
+    const withoutRemaps = line.replace(/(\[\s*[\w$]+\s+in\s+[^\]]*?)\bas\b/g, '$1  ');
     for (const rule of CODE_RULES) {
       if (rule.code === 'no-type-assertion' && isImportExportLine) continue;
-      if (!isDisabled(rule.code) && rule.pattern.test(line)) add(rule.code);
+      const target = rule.code === 'no-type-assertion' ? withoutRemaps : line;
+      if (!isDisabled(rule.code) && rule.pattern.test(target)) add(rule.code);
     }
     const disable = /eslint-disable(?:-next-line|-line)?\b(.*)$/.exec(raw[index]);
     if (disable !== null && !/\s--\s*\S/.test(disable[1])) add('disable-without-reason');

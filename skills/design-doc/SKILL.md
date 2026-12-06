@@ -68,14 +68,14 @@ prints the install command. It was tested with marked 18.4.0 and highlight.js 11
 
 The render command is the check. It exits 0 and writes the page only when every check passes:
 
-| Code                                                 | Fails when                                                                            |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `fence-language-missing`                             | a code fence names no language (reported as `file:line`)                              |
-| `fence-language-unknown`                             | highlight.js does not know the fence's language                                       |
-| `link-broken`                                        | a `#` link has no matching id, or a relative link has no file                         |
-| `link-draft`                                         | a link points at a `.md` draft the config does not list                               |
-| `script-external`                                    | the page would load a script from elsewhere                                           |
-| `draft-missing`, `replace-mismatch`, `title-missing` | a listed draft is missing, a replacement does not match once, or a draft has no title |
+| Code                                                 | Fails when                                                                                           |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `fence-language-missing`                             | a code fence names no language (reported as `file:line`)                                             |
+| `fence-language-unknown`                             | highlight.js does not know the fence's language                                                      |
+| `link-broken`                                        | a `#` link has no matching id; a link is empty or absolute, leaves the page's folder, or has no file |
+| `link-draft`                                         | a link points at a `.md` draft the config does not list                                              |
+| `script-external`                                    | the page would load a script from elsewhere                                                          |
+| `draft-missing`, `replace-mismatch`, `title-missing` | a listed draft is missing, a replacement does not match once, or a draft has no title                |
 
 On exit 1 nothing is written: fix every failure it lists in the drafts or the config, and render
 again. Then open the page and read it once in both themes.

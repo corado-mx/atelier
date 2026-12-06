@@ -219,6 +219,39 @@ describe('review fixes: render', () => {
   });
 });
 
+describe('second review fixes: render', () => {
+  it('F1: escapes every config and text value, quotes included', () => {
+    const { html } = renderPage({
+      config: {
+        ...baseConfig,
+        title: 'A <b>bold</b> title',
+        meta: [{ label: 'L<i>', value: 'V & W', tone: 'warn" onclick="alert(1)' }],
+        text: { footer: '<img src=x onerror=alert(1)>' },
+      },
+      src: drafts(goodDrafts),
+      pagePath: 'x',
+      deps,
+    });
+    assert.doesNotMatch(html, /onclick="alert|<img src=x|<b>bold<\/b>|<i>/);
+    assert.match(html, /class="warn&quot; onclick=&quot;alert\(1\)"/);
+    assert.match(html, /<title>A &lt;b&gt;bold&lt;\/b&gt; title<\/title>/);
+  });
+
+  it('F4: refuses an empty, absolute or escaping link', () => {
+    const page = join(dir, 'page');
+    mkdirSync(page, { recursive: true });
+    writeFileSync(join(dir, 'outside.txt'), 'x');
+    const failures = checkPage(
+      '<a href="">a</a><a href="/etc/hosts">b</a><a href="../outside.txt">c</a>',
+      page,
+    );
+    assert.deepEqual(
+      failures.map((f) => f.code),
+      ['link-broken', 'link-broken', 'link-broken'],
+    );
+  });
+});
+
 describe('validateConfig: every problem at once', () => {
   it('lists each missing or wrong key', () => {
     const { config, problems } = validateConfig({ title: '', meta: 'x', text: { nope: 'x' } });

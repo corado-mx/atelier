@@ -10,7 +10,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -253,7 +253,12 @@ export function slug(text) {
  * @returns {string} Escaped text.
  */
 function esc(text) {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 /**
@@ -404,7 +409,7 @@ export function renderPage({ config, src, pagePath, deps }) {
               ? hljs.highlight(code, { language: name, ignoreIllegals: true }).value
               : esc(code);
           const label = LANG_LABEL[language] ?? (language || 'Text');
-          return `<figure class="code"><figcaption><span>${label}</span><button type="button" class="copy" aria-label="Copy ${label} code">Copy</button></figcaption><pre><code class="hljs">${body}</code></pre></figure>\n`;
+          return `<figure class="code"><figcaption><span>${esc(label)}</span><button type="button" class="copy" aria-label="Copy ${esc(label)} code">Copy</button></figcaption><pre><code class="hljs">${body}</code></pre></figure>\n`;
         },
       },
     });
@@ -496,27 +501,27 @@ export function renderPage({ config, src, pagePath, deps }) {
     const areasBlock =
       areas.length === 0
         ? ''
-        : `<h3 id="areas">${text.areasHeading}</h3>
-<p class="part-note">${text.areasNote}</p>
+        : `<h3 id="areas">${esc(text.areasHeading)}</h3>
+<p class="part-note">${esc(text.areasNote)}</p>
 <div class="areas">
 ${areasHtml}
 </div>
 `;
     researchPart = `<section id="research-part" aria-labelledby="research">
-<h2 id="research">${text.researchGroup}</h2>
+<h2 id="research">${esc(text.researchGroup)}</h2>
 ${researchHtml}
 ${areasBlock}</section>
 `;
-    researchNav = `<p class="nav-group">${text.researchGroup}</p><ol>${navLink(['research', text.overviewLink])}${areas.map((a) => navLink([a, esc(titles[a])])).join('')}</ol>`;
+    researchNav = `<p class="nav-group">${esc(text.researchGroup)}</p><ol>${navLink(['research', esc(text.overviewLink)])}${areas.map((a) => navLink([a, esc(titles[a])])).join('')}</ol>`;
   }
 
   const nav = `
-${hasDesign ? `<p class="nav-group">${text.designGroup}</p><ol>${designToc.map(navLink).join('')}</ol>` : ''}
+${hasDesign ? `<p class="nav-group">${esc(text.designGroup)}</p><ol>${designToc.map(navLink).join('')}</ol>` : ''}
 ${researchNav}`;
   const meta = config.meta
     .map(
       ({ label, value, tone }) =>
-        `<li${tone ? ` class="${esc(tone)}"` : ''}><span>${label}</span> ${value}</li>`,
+        `<li${tone ? ` class="${esc(tone)}"` : ''}><span>${esc(label)}</span> ${esc(value)}</li>`,
     )
     .join('');
 
@@ -524,7 +529,7 @@ ${researchNav}`;
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>${config.title}</title>
+<title>${esc(config.title)}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600&display=swap">
@@ -532,19 +537,19 @@ ${researchNav}`;
 <body><div class="layout">
 <aside class="rail" aria-label="Contents">
   <details class="toc" open><summary>Contents</summary>
-  <p class="brand">${config.brand}</p><p class="path">${esc(pagePath)}</p>
+  <p class="brand">${esc(config.brand)}</p><p class="path">${esc(pagePath)}</p>
   <nav>${nav}</nav>
   </details>
 </aside>
 <main class="doc">
 <header class="masthead">
-  <p class="eyebrow">${config.eyebrow}</p>
-  <h1>${config.title}</h1>
-  <p class="lede">${config.lede}</p>
+  <p class="eyebrow">${esc(config.eyebrow)}</p>
+  <h1>${esc(config.title)}</h1>
+  <p class="lede">${esc(config.lede)}</p>
   <ul class="meta">${meta}</ul>
 </header>
 ${hasDesign ? `<article id="design">\n${designHtml}</article>\n` : ''}
-${researchPart}<footer>${text.footer}</footer>
+${researchPart}<footer>${esc(text.footer)}</footer>
 </main>
 </div>
 <script>${SCRIPT}</script>
@@ -597,20 +602,30 @@ export function checkPage(html, outDir) {
   for (const href of new Set(hrefs)) {
     if (href.startsWith('#') || /^[a-z][a-z0-9+.-]*:|^\/\//i.test(href)) continue;
     const path = href.split('#')[0].split('?')[0];
-    if (/\.md$/i.test(path)) {
+    if (path.trim() === '' || path.startsWith('/') || path.startsWith('\\')) {
+      failures.push({
+        code: 'link-broken',
+        message: `"${href}" must be a relative link to a file next to the page`,
+      });
+    } else if (/\.md$/i.test(path)) {
       failures.push({
         code: 'link-draft',
         message: `"${href}" points at a draft; link a draft that the config lists, or link the page`,
       });
     } else {
       const decoded = tryDecode(path, decodeURI);
-      if (decoded === null || !existsSync(resolve(outDir, decoded))) {
+      const target = decoded === null ? '' : resolve(outDir, decoded);
+      const fromPage = relative(outDir, target);
+      const inside = decoded !== null && fromPage !== '..' && !fromPage.startsWith(`..${sep}`);
+      if (decoded === null || !inside || !existsSync(target)) {
         failures.push({
           code: 'link-broken',
           message:
             decoded === null
               ? `"${href}" has a malformed percent escape`
-              : `"${href}" does not resolve next to the page`,
+              : inside
+                ? `"${href}" does not resolve next to the page`
+                : `"${href}" leaves the page's folder`,
         });
       }
     }

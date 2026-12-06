@@ -81,8 +81,15 @@ and workflows (actionlint, zizmor, any warning annotation).
 
 ## Check
 
-For every version you wrote, run the script with `--check <version>`; each must exit 0. Then run, in
-the repo, and expect exit 0 with no warning in the output:
+For every version you wrote, run the script with `--check <version>`; each must exit 0, except:
+
+| Exception                                           | What `--check` says    | What to do instead                                               |
+| --------------------------------------------------- | ---------------------- | ---------------------------------------------------------------- |
+| An older release chosen to fit the runtime or peers | `not-latest`           | Name the newer release and why it does not fit in the PR body    |
+| A security fix younger than 3 days                  | `too-new`              | Run with `--min-age-days 0`; it must exit 0. Never auto-merge it |
+| Bend 2 and Lean                                     | not a registry package | Pinned by hand to an exact version and archive SHA-256           |
+
+Then run, in the repo, and expect exit 0 with no warning in the output:
 
 ```sh
 pnpm install --frozen-lockfile

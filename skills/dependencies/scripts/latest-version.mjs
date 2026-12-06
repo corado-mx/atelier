@@ -33,6 +33,19 @@ const STABLE = /^v?(\d+)\.(\d+)\.(\d+)$/;
  * @property {string} message One line for people.
  */
 
+/** Milliseconds a registry or release-index request may take. */
+export const FETCH_TIMEOUT_MS = 15_000;
+
+/**
+ * Reads a publish date. A bare date (Node's release index) counts from the end of that day in
+ * UTC, so a release is never treated as older than it is.
+ * @param {string} date ISO date or date-time.
+ * @returns {number} Milliseconds since the epoch, or NaN.
+ */
+export function publishedAt(date) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T23:59:59.999Z`) : Date.parse(date);
+}
+
 /**
  * Compares two stable versions.
  * @param {string} a Version.
@@ -96,7 +109,7 @@ export function pickVersion({ candidates, ceiling, now, minAgeDays, check }) {
    * @param {Candidate} c Candidate.
    * @returns {boolean} True when published before the cutoff.
    */
-  const oldEnough = (c) => c.published !== '' && Date.parse(c.published) <= cutoff;
+  const oldEnough = (c) => c.published !== '' && publishedAt(c.published) <= cutoff;
   const usable = candidates
     .filter((c) => STABLE.test(c.version) && c.deprecated === null && c.lts && oldEnough(c))
     .filter(
@@ -143,7 +156,10 @@ export async function main(argv, io = {}) {
   const fetchJson =
     io.fetchJson ??
     (async (url) => {
-      const response = await fetch(url, { headers: { accept: 'application/json' } });
+      const response = await fetch(url, {
+        headers: { accept: 'application/json' },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
       if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
       return response.json();
     });
@@ -166,7 +182,8 @@ export async function main(argv, io = {}) {
     parsed = { values: {}, positionals: [] };
   }
   const name = parsed.positionals[0];
-  const minAge = Number(parsed.values['min-age-days'] ?? MIN_AGE_DAYS);
+  const minAgeText = parsed.values['min-age-days'] ?? String(MIN_AGE_DAYS);
+  const minAge = /^\d+(?:\.\d+)?$/.test(String(minAgeText)) ? Number(minAgeText) : Number.NaN;
   if (parsed.positionals.length !== 1 || name === undefined || !(minAge >= 0)) {
     process.stderr.write(
       'usage: latest-version.mjs <package|node> [--check <version>] [--min-age-days <n>] [--registry <url>] [--json]\n',

@@ -73,6 +73,15 @@ function stripCode(text) {
 export function checkAgentFiles(root, files) {
   /** @type {Failure[]} */
   const failures = [];
+  for (const file of files.filter((path) => basename(path) === 'CLAUDE.md')) {
+    if (!existsSync(join(dirname(file), 'AGENTS.md'))) {
+      failures.push({
+        code: 'agents-md-missing',
+        file: relative(root, file),
+        message: 'move its text into an AGENTS.md beside it and leave only "@AGENTS.md" here',
+      });
+    }
+  }
   for (const file of files.filter((path) => basename(path) === 'AGENTS.md')) {
     const rel = relative(root, file);
     const claude = join(dirname(file), 'CLAUDE.md');
@@ -169,11 +178,14 @@ export function checkDesignDocs(root, files) {
     const rel = parts.join('/');
     const inDesign = parts[0] === 'docs' && parts[1] === 'design';
     const name = basename(file);
-    if (/^design\.(?:md|html)$/i.test(name) && !(inDesign && parts.length === 4)) {
+    const misplaced =
+      /^design\.(?:md|html)$/i.test(name) &&
+      !(inDesign && parts.length === 4 && name === 'DESIGN.html');
+    if (misplaced) {
       failures.push({
         code: 'design-doc-place',
         file: rel,
-        message: 'a design lives at docs/design/<feature>/DESIGN.html',
+        message: 'a design lives at docs/design/<feature>/DESIGN.html, with that exact case',
       });
     }
     if (!inDesign) continue;
@@ -184,7 +196,7 @@ export function checkDesignDocs(root, files) {
         message: `name the folder for the feature, not the repository "${repo}"`,
       });
     }
-    if (parts.length === 4 && DRAFT_NAMES.has(name.toLowerCase())) {
+    if (!misplaced && parts.length === 4 && DRAFT_NAMES.has(name.toLowerCase())) {
       failures.push({
         code: 'design-draft-committed',
         file: rel,

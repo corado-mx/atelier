@@ -97,8 +97,8 @@ node <this-skill-folder>/scripts/check-repo.mjs --json --title "<PR title>"
 ```
 
 It reads the checked-out branch (pass `--branch <name>` to check another) and fails on: an
-`AGENTS.md` with no one-line `CLAUDE.md` beside it, an `AGENTS.md` that imports from outside the repo
-or names a personal path, a design doc outside `docs/design/<feature>/DESIGN.html` or named for the
+`AGENTS.md` with no one-line `CLAUDE.md` beside it, a `CLAUDE.md` with no `AGENTS.md` beside it, an `AGENTS.md` that imports from outside the repo
+or names a personal path, a design doc outside `docs/design/<feature>/DESIGN.html` (exact case) or named for the
 repository, a design draft (`README.md`, `design.md` or `research.md`) in a design folder that
 git tracks or would track, a branch without the ticket id, or a title that breaks the
 pattern. Exit code 0 means pass; fix every failure it lists and run it again.

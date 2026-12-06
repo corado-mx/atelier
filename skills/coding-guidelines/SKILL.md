@@ -33,9 +33,10 @@ the check wins: read the repo's lint config, not a copy of it.
 | No unused files, exports or dependencies                                                                                                                              | knip, in default and `--production` mode                                                                                    |                                                        |
 | No circular imports                                                                                                                                                   | dependency-cruiser                                                                                                          |                                                        |
 
-Classes: declare `readonly` fields and assign them in the constructor body. Constructor parameter
-properties (`constructor(private readonly db: Db)`) break under `useDefineForClassFields` when a field
-initializer reads them, and they hide the field from the JSDoc rule.
+Constructor parameter properties (`constructor(private readonly db: Db)`) are allowed: the
+composition root relies on them, which is why `enum` is banned by a lint rule and not by
+`erasableSyntaxOnly`. Page and component models are the exception: they assign `readonly` parts in
+the constructor body (see UI test models below).
 
 ## CLI commands
 

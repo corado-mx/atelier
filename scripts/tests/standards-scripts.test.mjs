@@ -9,8 +9,10 @@ import { scanSource } from '../../skills/coding-guidelines/scripts/scan-ts.mjs';
 import {
   fromNodeIndex,
   fromRegistry,
+  FETCH_TIMEOUT_MS,
   main as latestVersion,
   pickVersion,
+  publishedAt,
 } from '../../skills/dependencies/scripts/latest-version.mjs';
 import {
   checkBranch,
@@ -206,6 +208,88 @@ describe('review fixes: check-repo', () => {
       failures.map((f) => f.file),
       ['docs/design/billing-export/research.md'],
     );
+  });
+});
+
+describe('second review fixes', () => {
+  /**
+   * Lists findings as "line:code".
+   * @param {string} source TypeScript source.
+   * @returns {string[]} Findings.
+   */
+  const found = (source) => scanSource(source).map((f) => `${f.line}:${f.code}`);
+
+  it('F2: parameter properties are allowed outside page and component models', () => {
+    const source = [
+      '/** Wires the app. */',
+      'export class Root {',
+      '  /**',
+      '   * Keeps the database.',
+      '   * @param db The database.',
+      '   */',
+      '  constructor(private readonly db: Db) {}',
+      '}',
+    ].join('\n');
+    assert.deepEqual(found(source), []);
+    const skill = readFileSync('skills/coding-guidelines/SKILL.md', 'utf8');
+    assert.match(skill, /parameter properties[^.]*are allowed/);
+  });
+
+  it('F3: a bare release date counts from the end of its day; an empty age is refused', async () => {
+    const now = new Date('2026-12-06T12:00:00Z');
+    assert.equal(publishedAt('2026-12-03'), Date.parse('2026-12-03T23:59:59.999Z'));
+    const index = fromNodeIndex([
+      { version: 'v26.14.0', date: '2026-11-10', lts: 'Name' },
+      { version: 'v26.15.0', date: '2026-12-03', lts: 'Name' },
+    ]);
+    assert.equal(pickVersion({ ...index, now, minAgeDays: 3, check: 'v26.15.0' }).code, 'too-new');
+    assert.ok(FETCH_TIMEOUT_MS > 0);
+    const original = process.stderr.write;
+    process.stderr.write = () => true;
+    try {
+      assert.equal(await latestVersion(['node', '--min-age-days', ''], { now }), 2);
+      assert.equal(await latestVersion(['node', '--min-age-days', '-1'], { now }), 2);
+    } finally {
+      process.stderr.write = original;
+    }
+  });
+
+  it('F5: a mapped type key remap is not a cast', () => {
+    assert.deepEqual(found('type Pick2<T> = { [K in keyof T as Exclude<K, "id">]: T[K] };'), [
+      '1:jsdoc-missing',
+    ]);
+    assert.deepEqual(found('const a = b as Foo;'), ['1:no-type-assertion']);
+  });
+
+  it('F6: the no-cast grader ignores comments and prose, and finds casts', () => {
+    const grader = readFileSync('evals/coding-guidelines.behavior/graders/no-cast.md', 'utf8');
+    const pattern = /^pattern: '(.*)'$/m.exec(grader)?.[1] ?? '';
+    const re = new RegExp(pattern.replace(/''/g, "'"), 'm');
+    for (const cast of ['const o = raw as Order;', 'const s = v as string;', 'x as { a: 1 }']) {
+      assert.ok(re.test(cast), cast);
+    }
+    for (const text of [
+      '/** Treated as Order when valid. */',
+      ' * Moves the order as a whole.',
+      'const n = 1; // keep as Number',
+      'const S = ["a"] as const;',
+    ]) {
+      assert.ok(!re.test(text), text);
+    }
+  });
+
+  it('F7: a CLAUDE.md without AGENTS.md, and a lowercase design.html, fail', () => {
+    const root = repo({
+      'CLAUDE.md': '# Rules\n',
+      'docs/design/rate-limits/design.html': '<!doctype html>',
+    });
+    assert.deepEqual(codes(root), ['agents-md-missing', 'design-doc-place']);
+  });
+
+  it('F8: the dependencies check documents its exceptions', () => {
+    const skill = readFileSync('skills/dependencies/SKILL.md', 'utf8');
+    assert.match(skill, /--min-age-days 0/);
+    assert.match(skill, /`not-latest`/);
   });
 });
 
