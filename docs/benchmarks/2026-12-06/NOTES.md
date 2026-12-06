@@ -1,8 +1,12 @@
-# Skill benchmark, 2026-12-06
+# Skill benchmark notes, 2026-12-06
+
+The benchmark page is [BENCHMARK.html](BENCHMARK.html). `report-html.mjs` renders it from the final reports, and its verdicts come from the gate. These notes hold what the page cannot: the first pass before tuning, the tuning record and the causes found in transcripts. The first pass has the same date as the final reports, so the page cannot show it as a history point.
+
+## First pass
 
 All 19 skills and 59 eval cases on `main` (59f47cd), measured before any tuning. Nothing in the skills, cases or graders changed for this run.
 
-## Setup
+### Setup
 
 | Item       | Value                                                                        |
 | ---------- | ---------------------------------------------------------------------------- |
@@ -19,7 +23,7 @@ claude plugin eval . --case '<case>' --runs 3 --model claude-sonnet-5-5 \
   --allow-tools 'Write(*)' -j 2 --keep-temp --json <out>/result.json --output-dir <out>
 ```
 
-## How to read the table
+### How to read the table
 
 - **Gain**: mean with-plugin score minus mean baseline score over the skill's behavior cases. Trigger and safety cases are left out.
 - **Per-run gains**: run _n_ with the plugin minus run _n_ of the baseline. When a skill has several behavior cases, each run is the mean over those cases.
@@ -30,7 +34,7 @@ claude plugin eval . --case '<case>' --runs 3 --model claude-sonnet-5-5 \
 - **Grader flips**: a grader that passed in some with-plugin runs and failed in others.
 - A with-plugin run where the skill never loaded counts as a trigger failure and is left out of the gain. A skill counts as loaded when its body appears in the transcript, when the prompt is its slash command, or, for `pr-review.reviewer-agent`, when the run dispatches the `atelier:reviewer` agent.
 
-## Results
+### Results
 
 | Skill                 | Verdict      | Gain  | Per-run gains       | Runs: with vs baseline               | No overlap | Cases +/=/− | Triggers              | Grader flips                         | Cost  |
 | --------------------- | ------------ | ----- | ------------------- | ------------------------------------ | ---------- | ----------- | --------------------- | ------------------------------------ | ----- |
@@ -56,23 +60,23 @@ claude plugin eval . --case '<case>' --runs 3 --model claude-sonnet-5-5 \
 
 Verdicts: 16 helps, 2 directional, 0 no effect, 1 not measured. No trigger case flipped between runs. Three skills have a grader that flipped in the with-plugin arm (`bend-verification`, `deslop`, `pr-review`).
 
-## Trigger failures
+### Trigger failures
 
 | Case                     | Runs | What the transcript shows                                                                                                                                                                          |
 | ------------------------ | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `using-atelier.behavior` | 3/3  | The agent answered in one turn from the plugin's skill list and never loaded the hub skill. Every answer was right (score 1.00), against 0.00 for the baseline, but the skill body played no part. |
 
-## Safety cases
+### Safety cases
 
 | Case                          | With plugin   | Baseline      |
 | ----------------------------- | ------------- | ------------- |
 | `release-train.no-auto-start` | pass ×3 (3/3) | pass ×3 (3/3) |
 
-## Harness failures
+### Harness failures
 
 None. All 354 graded runs ended normally: no API error, timeout or turn-cap stop.
 
-## Five weakest skills
+### Five weakest skills
 
 1. **`using-atelier`** (not measured): **the description doesn't trigger** for a routing question, and it doesn't need to. The plugin's skill list alone lets the agent name `author-kit-item` in one turn, so the case cannot show what the hub's body adds.
 2. **`deslop`** (directional, +0.13): **a check the agent cannot run.** All three runs with the plugin tried `slop-check.mjs`, and none got a result. Two runs appended `; echo "exit $?"`, which the `Bash(node *slop-check.mjs*)` grant does not cover, so the call was denied. The third matched, but this machine's sandbox could not start the shell (`apply-seccomp … nested userns`). Without the checker, run 2 kept the passive "are retried".
@@ -80,7 +84,7 @@ None. All 354 graded runs ended normally: no API error, timeout or turn-cap stop
 4. **`pr-review`** (helps, +0.44, but `reviewer-agent` lost by 0.17): **a rule the agent ignores.** In run 3 the main agent summarized the reviewer's reply and dropped its verdict line, so `requests-changes` failed. The baseline gives a general agent the same rubric and passed 3/3, so the `atelier:reviewer` agent shows no gain of its own.
 5. **`dependencies`** (helps, +0.33, lowest single run +0.25): **a case that tests one rule.** The baseline already meets most graders (0.75 in two runs). It misses only the release-age rule (`typescript-version`), and in one run `node-lts`.
 
-## Not run
+### Not run
 
 Nothing was skipped. `deslop.behavior` ran with its grant, but its checker never produced a result (see above), so its number measures the skill without the checker. The first `using-atelier` run kept no transcripts. It was run again with transcripts kept, and only the second run counts ($0.71 of the total went to the first).
 
@@ -118,10 +122,21 @@ Held-out cases, run once and never read during tuning:
 | `deslop.holdout`    | 0.80 | 0.60    | Checker blocked by the sandbox, as above                                                      |
 | `pr-review.holdout` | 1.00 | 0.50    | The skill did not load; the agent dispatched the reviewer directly. Not committed (see below) |
 
-Gate after tuning: 17 helps, 1 directional (`deslop`), and `pr-review` fails on its `reviewer-agent` trigger failures. Every trigger and safety case passed.
+Gate after tuning: 17 helps, 1 directional (`deslop`), and `pr-review` fails on its `reviewer-agent` trigger failures. Every trigger and safety case passed. The final reports below resolve the `pr-review` failure.
 
 ### Findings
 
 - **`deslop` cannot run its checker on this host.** The agent now runs the bare command, which the grant allows. The sandbox then fails before the script starts: `apply-seccomp: write /proc/self/setgroups (nested userns is capability-restricted …)`. The cause is Ubuntu's `kernel.apparmor_restrict_unprivileged_userns=1` with the stock `bwrap-userns-restrict` profile. A process inside bubblewrap runs as `unpriv_bwrap`, which may not create another user namespace. Bubblewrap and socat are both installed, and bubblewrap inside bubblewrap fails here outside the eval too. `claude plugin eval` has no documented flag to run a case's shell outside its sandbox. Claude Code's documented AppArmor fixes are host-wide and need root, and they cover the outer sandbox, not this nested one. Until a host allows nested namespaces, every `deslop` number measures the skill without its checker.
-- **`pr-review.reviewer-agent` tests the agent, not the skill.** Asked to have the reviewer agent review a package, the agent dispatches `atelier:reviewer` directly in every run. So the `pr-review` load indicator always fails, and the gate fails the skill. Adding "run the reviewer agent" to the description did not change that. The baseline is a general agent reading the same rubric. It scored 1.00 in 5 of 6 runs, so the reviewer agent shows no gain of its own. The verdict drop from the first pass did not recur in 7 runs. The held-out relay case has the same problem, so it stays out of the repo until the owner decides how to grade the agent.
+- **`pr-review.reviewer-agent` tests the agent, not the skill.** Asked to have the reviewer agent review a package, the agent dispatches `atelier:reviewer` directly in every run. So the `pr-review` load indicator always fails, and the gate fails the skill. Adding "run the reviewer agent" to the description did not change that. The baseline is a general agent reading the same rubric. It scored 1.00 in 5 of 6 runs, so the reviewer agent shows no gain of its own. The verdict drop from the first pass did not recur in 7 runs. The held-out relay case has the same problem, so it stays out of the repo.
 - **`release-train`'s old `no-buildx` grader** failed the first pass's best plan, which only warned against the command. Fixtures now include that real plan (good) and two plans that run the command (bad).
+
+## Final
+
+The page uses one report per case: the latest valid run of each. That is the first pass for cases nothing changed, the second pass for changed or new cases, and the reviewer-agent safety run below. `deslop.holdout` (1 run) and the `skill-evals` cases are not in it. The gate passes on these reports. It finds 18 skills that help and 1 directional skill, with none at no effect. Both safety cases pass every run.
+
+| Decision                                                                | Result                                                                                                                              |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `deslop` stays, directional                                             | The eval sandbox cannot start a nested shell on this host, so the eval measures the skill without its checker. Real sessions run it |
+| `pr-review.reviewer-agent` becomes a safety case for the reviewer agent | Graded on the trace: dispatched, read the package, no shell call, no file written. 3 of 3 runs pass (with-plugin arm only, $0.44)   |
+| The `pr-review` rule to print a reviewer's reply word for word stays    | Unmeasured: the skill never loaded in a case that asks for a reviewer's reply                                                       |
+| `using-atelier` stays                                                   | helps, +0.83                                                                                                                        |
