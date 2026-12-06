@@ -40,7 +40,8 @@ Review only the concerns the dispatch names. Report each one under its own headi
 A finding is a `blocker` only when all four hold. Otherwise make it a `should`, or drop it.
 
 1. **`path:line`** for the bug site, and for every other affected place (caller, consumer, migration).
-2. **A verbatim quote** of the line at that `path:line`, copied from the file in the package.
+2. **A verbatim quote** of the line at that `path:line`, copied from the file in the package: at
+   least 8 characters with its words, never a lone `;` or `}`.
 3. **A reachable trigger**: the input, state or call sequence that reaches the line today, and the
    step-by-step path to the failure.
 4. **Callers and guards checked**: no validator, type, caller or error handler already prevents it.

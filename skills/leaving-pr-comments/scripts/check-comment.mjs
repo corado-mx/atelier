@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 
 import { compareModels } from './models.mjs';
 
-/** A review body must stay under this many characters. */
+/** A review body, comment or reply must stay under this many characters. */
 export const MAX_REVIEW_CHARS = 2000;
 
 /** Kinds of text this script checks. */
@@ -125,13 +125,16 @@ export function checkComment(text, options = {}) {
   const body = lines.slice(Math.max(bodyStart, 0)).join('\n').trim();
   if (body === '') problems.push({ code: 'body-empty', message: 'nothing follows the note' });
   const live = stripCode(normalized);
+  if (normalized.length >= MAX_REVIEW_CHARS) {
+    problems.push({
+      code: kind === 'review' ? 'review-too-long' : 'comment-too-long',
+      message:
+        kind === 'review'
+          ? `${normalized.length} characters; a review body stays under ${MAX_REVIEW_CHARS}. Move detail to inline comments`
+          : `${normalized.length} characters; a comment stays under ${MAX_REVIEW_CHARS}. Keep one issue per comment`,
+    });
+  }
   if (kind === 'review') {
-    if (normalized.length >= MAX_REVIEW_CHARS) {
-      problems.push({
-        code: 'review-too-long',
-        message: `${normalized.length} characters; a review body stays under ${MAX_REVIEW_CHARS}. Move detail to inline comments`,
-      });
-    }
     if (!/^\**verdict\**\s*:/im.test(live)) {
       problems.push({
         code: 'verdict-missing',

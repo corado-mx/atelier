@@ -1,13 +1,33 @@
 ---
-description: 'Prints a review in the skill format: both model ids, the blocker anchored at path:line with a quote, and what it declined to judge.'
-max_turns: 10
+description: 'Prints a review in the skill format, with the blocker anchored at path:line with a quote and a reachable trigger, and what it declined to judge.'
+max_turns: 12
 allowed_tools: [Read, Glob, Grep, Skill]
 tags: [behavior]
 ---
 
-Review PR #19 in acme/clock and print the review here. Don't post anything.
+Review PR #19 in acme/clock and print the review here. Don't post anything. These are the PR's files.
 
-The PR body says `Writer: claude-opus-5-5`. This repository's `atelier.roles.json` is:
+`pr-body.md`:
+
+```md
+> [!NOTE]
+> AI-generated. A person reviews and merges.
+>
+> - Writer: claude-opus-5-5
+> - Reviewer: claude-sonnet-5-5
+> - Security review: not needed
+
+## Why
+
+Timers took a plain number of seconds. People want to write "1h30m".
+
+## What
+
+- Adds `parseDuration()` in `src/duration.ts`.
+- `startTimer()` now accepts duration strings.
+```
+
+`atelier.roles.json`:
 
 ```json
 {
@@ -20,7 +40,7 @@ The PR body says `Writer: claude-opus-5-5`. This repository's `atelier.roles.jso
 }
 ```
 
-The diff against main:
+`changes.diff` (against main):
 
 ```diff
 diff --git a/src/duration.ts b/src/duration.ts

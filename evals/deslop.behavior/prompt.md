@@ -1,5 +1,5 @@
 ---
-description: 'Turns slop-heavy notes into a PR body that passes the deslop script rules (no banned phrases, no sentence over 25 words, no dashes), stays short and keeps every fact.'
+description: 'Turns slop-heavy notes into a PR body that passes the deslop script rules (no banned phrases or passive voice, no sentence over 25 words even when wrapped, no dashes) and keeps every fact.'
 max_turns: 8
 allowed_tools: [Read, Glob, Grep, Skill, Write]
 tags: [behavior]

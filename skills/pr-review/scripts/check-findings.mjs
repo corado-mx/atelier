@@ -17,6 +17,9 @@ export const SEVERITIES = ['blocker', 'should', 'nit'];
 /** Review verdicts. */
 export const VERDICTS = ['approve', 'request-changes', 'comment'];
 
+/** Shortest quote that can anchor a finding, in characters after collapsing whitespace. */
+export const MIN_QUOTE_CHARS = 8;
+
 /** How many lines around `line` a quote may sit. */
 const QUOTE_SLACK = 3;
 
@@ -162,7 +165,13 @@ export function checkFindings(packageDir, findings) {
       lines.slice(Math.max(0, line - 1 - QUOTE_SLACK), line + QUOTE_SLACK).join('\n'),
     );
     if (quote === '') add(id, 'quote-missing', 'the finding needs a verbatim quote of the line');
-    else if (!window.includes(quote)) {
+    else if (quote.length < MIN_QUOTE_CHARS || (quote.match(/\w/g) ?? []).length < 2) {
+      add(
+        id,
+        'quote-trivial',
+        `quote at least ${MIN_QUOTE_CHARS} characters of the line, with its words, not just punctuation`,
+      );
+    } else if (!window.includes(quote)) {
       add(
         id,
         'quote-not-found',

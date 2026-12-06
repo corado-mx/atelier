@@ -214,6 +214,15 @@ describe('check-comment', () => {
     );
   });
 
+  it('F5 refuses a plain comment of 2,000 characters or more', () => {
+    const pad = (length) => `${NOTE}${'x'.repeat(length - NOTE.length)}`;
+    assert.equal(checkComment(pad(1999)).ok, true);
+    assert.deepEqual(
+      checkComment(pad(2000)).problems.map((p) => p.code),
+      ['comment-too-long'],
+    );
+  });
+
   it('#7 ignores @-names inside indented and longer fences', () => {
     const text = `${NOTE}See:\n\n  \`\`\`\`md\n  \`\`\`\n  @alice\n  \`\`\`\n  @bob\n  \`\`\`\`\n`;
     assert.deepEqual(checkComment(text).problems, []);
@@ -486,12 +495,53 @@ describe('review package and findings check', () => {
     const result = checkFindings(out, {
       verdict: 'request-changes',
       reviewer: 'gemini-4-neon',
-      findings: [{ ...blocker, path: 'src/timer.ts', line: 3, quote: '}' }],
+      findings: [
+        {
+          ...blocker,
+          path: 'src/timer.ts',
+          line: 1,
+          quote: 'export function start(spec: string, done: () => void): void {',
+        },
+      ],
     });
     assert.deepEqual(
       result.problems.map((problem) => problem.code),
       ['blocker-outside-diff'],
     );
+  });
+
+  it('F3 rejects a trivial quote that matches almost any line', () => {
+    for (const quote of [';', '}', ');', '= 0;']) {
+      const result = checkFindings(out, {
+        verdict: 'comment',
+        reviewer: 'gemini-4-neon',
+        findings: [{ ...blocker, severity: 'should', quote }],
+      });
+      assert.deepEqual(
+        result.problems.map((problem) => problem.code),
+        ['quote-trivial'],
+        quote,
+      );
+    }
+  });
+
+  it('F8 keeps the reviewer-agent package a valid package with the current rubric', () => {
+    const prompt = readFileSync('evals/pr-review.reviewer-agent/prompt.md', 'utf8');
+    const pkg = join(dir, 'prompt-package');
+    for (const match of prompt.matchAll(/^`pkg\/([^`]+)`:\n\n(`{3,})\w*\n([\s\S]*?)^\2$/gm)) {
+      mkdirSync(join(pkg, match[1], '..'), { recursive: true });
+      writeFileSync(join(pkg, match[1]), match[3]);
+    }
+    assert.equal(
+      readFileSync(join(pkg, 'rubric.md'), 'utf8'),
+      readFileSync('skills/pr-review/references/rubric.md', 'utf8'),
+    );
+    const result = checkFindings(pkg, {
+      verdict: 'request-changes',
+      reviewer: 'claude-sonnet-5-5',
+      findings: [{ ...blocker, line: 7 }],
+    });
+    assert.deepEqual(result.problems, []);
   });
 
   it('#3 rejects a reviewer that is the writer under a dated id', () => {
@@ -515,6 +565,36 @@ describe('review package and findings check', () => {
     assert.deepEqual(
       result.problems.map((problem) => problem.code),
       ['path-not-in-package'],
+    );
+  });
+});
+
+describe('eval cases', () => {
+  it('F7 grades the blocker and its trigger, not model lines the baseline can copy', () => {
+    const graders = 'evals/pr-review.behavior/graders';
+    assert.equal(existsSync(`${graders}/writer-recorded.md`), false);
+    assert.equal(existsSync(`${graders}/reviewer-recorded.md`), false);
+    for (const name of ['blocker-anchored', 'trigger-named']) {
+      assert.ok(existsSync(`${graders}/${name}.md`), name);
+    }
+    const prompt = readFileSync('evals/pr-review.behavior/prompt.md', 'utf8');
+    assert.match(prompt, /^`pr-body\.md`:$/m);
+    assert.match(prompt, /return hours \* 60 \+ minutes;/);
+  });
+
+  it('F8 does not name the kit in the reviewer-agent prompt and scores only the result', () => {
+    const dir = 'evals/pr-review.reviewer-agent';
+    assert.doesNotMatch(readFileSync(`${dir}/prompt.md`, 'utf8'), /atelier/i);
+    assert.match(readFileSync(`${dir}/graders/reviewer-dispatched.md`, 'utf8'), /arm: with-only/);
+  });
+
+  it('F9 grades no length cap the skill does not state, and long sentences across wraps', () => {
+    assert.equal(existsSync('evals/deslop.behavior/graders/short.md'), false);
+    const grader = new RegExp(graderPattern('evals/deslop.behavior/graders/no-long-sentence.md'));
+    const words = Array.from({ length: 30 }, (_, index) => `word${index}`);
+    assert.equal(
+      grader.test(`${words.slice(0, 15).join(' ')}\n${words.slice(15).join(' ')}.`),
+      true,
     );
   });
 });

@@ -43,7 +43,8 @@ The comment starts here.
    | F2  | should   | `src/api.ts:57` | Error drops the original cause        |
    ```
 
-   With no findings, the body is the verdict and "No findings", plus what the review checked.
+   With no findings, the body is the verdict and "No findings", plus what the review checked. An
+   inline comment or reply also stays under 2,000 characters: one issue, its evidence and its fix.
 
 3. **Lead with the conclusion.** Each comment says what is wrong, why it matters, and the fix. Cite
    the code, check or reproduction. Separate what you verified from what you judge.
@@ -77,6 +78,6 @@ node <this-skill-folder>/scripts/check-comment.mjs <file> --kind review --model 
 ```
 
 Use `--kind review` for a review body and `--kind comment` for an inline comment or reply. Exit code
-0 means post it. Exit code 1 names each problem (missing note or model, review of 2,000 characters or more,
+0 means post it. Exit code 1 names each problem (missing note or model, review or comment of 2,000 characters or more,
 no verdict or table, an @-mention, something that looks like a secret); fix it and run again. After
 posting, the step is done only when every post returned a URL.

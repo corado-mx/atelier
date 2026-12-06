@@ -121,7 +121,7 @@ For each reviewer's JSON block, saved to a file, run:
 node <this-skill-folder>/scripts/check-findings.mjs <package-dir> <findings.json> --json
 ```
 
-Exit code 0 means every finding quotes its line, every blocker sits on an added line with a trigger,
+Exit code 0 means every finding quotes its line (8 characters or more), every blocker sits on an added line with a trigger,
 the verdict matches the severities, and the reviewer is not the writer. Exit code 1 names each
 problem. The review is done when every kept finding passes and the printed review shows the
 `Writer:` and `Reviewer:` lines with different models.
