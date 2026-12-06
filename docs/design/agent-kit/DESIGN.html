@@ -240,9 +240,9 @@
 </tr>
 <tr>
 <td><code>leaving-pr-comments</code></td>
-<td>reuse</td>
+<td>adapt</td>
 <td>tstack (MIT)</td>
-<td>Posting rules: one comment per issue, name the reviewing model, confirm GitHub returned a URL.</td>
+<td>Posting rules: one comment per issue, confirm GitHub returned a URL. Every review and comment an agent posts opens with a <code>&gt; [!NOTE]</code> that says it is AI-generated and names the model. A review body is a verdict plus a findings table, under 2,000 characters; detail goes in inline comments at the line, never in a long summary.</td>
 </tr>
 <tr>
 <td><code>deslop</code></td>
@@ -746,8 +746,14 @@ evals/&lt;skill&gt;.&lt;case&gt;/   at the plugin root, where claude plugin eval
 <p>pnpm settings in <code>pnpm-workspace.yaml</code>: <code>strictPeerDependencies</code>, <code>engineStrict</code>, <code>minimumReleaseAge: 4320</code> (pnpm counts minutes), a <code>catalog:</code> for shared versions, an explicit allow list of packages that may run install scripts, and dependency-installed agent skills turned off for every package, not package by package. Vendor skills we choose to install are hash-locked by <code>atelier</code> instead.</p>
 <p>The shared CI template in atelier carries these checks, so a new repo gets them by default. Most install warnings now have a native fatal setting. For the rest (unused overrides, Node runtime warnings, unannotated stderr), the install step scans its own output and fails on any warning. The aggregate <code>check</code> job lists the run&#39;s jobs and reads each one&#39;s annotations through GitHub&#39;s API (<code>actions: read</code>, <code>checks: read</code>), and fails if any has the warning level. None of the large projects we studied goes this far; this is stricter than common practice, on purpose. <code>minimumReleaseAge</code> is set both in Renovate and in <code>pnpm-workspace.yaml</code>, so a manual <code>pnpm add</code> respects it too. A scheduled audit also runs daily, so a new advisory is found even when no PR is open.</p>
 <h3 id="pull-requests">Pull requests</h3>
-<p>Squash merge only, with a Conventional Commit title, checked by a workflow. Branch names start with the ticket id. A size label on every PR, counted in effective lines (no tests, lockfiles, generated files or whitespace), where extra-large fails unless a <code>size-exception</code> label gives a reason. <code>install</code> adds the PR template as a kit-owned file, <code>.github/pull_request_template.md</code>. It is adapted from tRPC&#39;s (MIT: plain-English rules, a word limit, the regression check line and the model line) and t3code&#39;s (MIT: before and after captures, uploaded to GitHub and never committed), with vercel/ai&#39;s (Apache-2.0) reproduce-then-rerun check. The <code>Outcome</code> section shows the result instead of describing it. The model check reads the <code>Writer:</code> and <code>Reviewer:</code> lines, and the two must differ.</p>
-<figure class="code"><figcaption><span>Markdown</span><button type="button" class="copy" aria-label="Copy Markdown code">Copy</button></figcaption><pre><code class="hljs">&lt;!--
+<p>Squash merge only, with a Conventional Commit title that ends with the ticket id, such as <code>docs: design the atelier agent kit (COR-107)</code>, checked by a workflow. Linear links the PR from that id, and the id stays in the squashed commit on <code>main</code>. Branch names start with the ticket id. A size label on every PR, counted in effective lines (no tests, lockfiles, generated files or whitespace), where extra-large fails unless a <code>size-exception</code> label gives a reason. <code>install</code> adds the PR template as a kit-owned file, <code>.github/pull_request_template.md</code>. It is adapted from tRPC&#39;s (MIT: plain-English rules, a word limit, the regression check line and the model line) and t3code&#39;s (MIT: before and after captures, uploaded to GitHub and never committed), with vercel/ai&#39;s (Apache-2.0) reproduce-then-rerun check. The <code>Outcome</code> section shows the result instead of describing it. It opens with a note that says the PR is AI-generated; the model check reads its <code>Writer:</code> and <code>Reviewer:</code> lines, and the two must differ.</p>
+<figure class="code"><figcaption><span>Markdown</span><button type="button" class="copy" aria-label="Copy Markdown code">Copy</button></figcaption><pre><code class="hljs"><span class="hljs-quote">&gt; [!NOTE]</span>
+<span class="hljs-quote">&gt; AI-generated. A person reviews and merges. &lt;!-- Delete this note if no agent took part. --&gt;</span>
+<span class="hljs-quote">&gt; - Writer: &lt;!-- model and effort, such as Claude Opus 5.5 high --&gt;</span>
+<span class="hljs-quote">&gt; - Reviewer: &lt;!-- model and effort, not the writer&#x27;s --&gt;</span>
+<span class="hljs-quote">&gt; - Security review: &lt;!-- model, or &quot;not needed&quot; --&gt;</span>
+
+&lt;!--
 Write plainly: short common words, active voice, bullets over paragraphs.
 Under 200 words, not counting code, links and media. A section with nothing to say gets &quot;None&quot;.
 Run <span class="hljs-code">`deslop`</span> on this body before posting.
@@ -777,15 +783,10 @@ Say what you could not check. &quot;Tests pass&quot; is not enough; CI shows tha
 <span class="hljs-section">## Risk</span>
 &lt;!-- What could break, and how to roll back. &quot;None&quot; is fine. --&gt;
 
-<span class="hljs-section">## Agents</span>
-Writer: &lt;!-- model and effort, such as Claude Opus 5.5 high --&gt;
-Reviewer: &lt;!-- model and effort, not the writer&#x27;s --&gt;
-Security review: &lt;!-- model, or &quot;not needed&quot; --&gt;
-
 Part of &lt;!-- ticket id --&gt;</code></pre></figure>
 <p> Security-sensitive changes, including any hook, get an extra review from the security reviewer role.</p>
 <p>CODEOWNERS requires a human for <code>.github/</code>, the agent configuration paths (<code>.claude/</code>, <code>.agents/</code>, <code>.atelier/</code>, <code>atelier.lock.json</code>, <code>.mcp.json</code>) and the gate policy files. GitHub runs a pull request&#39;s own workflow files, so this review, not the workflow, is what stops a PR from weakening its own gate.</p>
-<p>Bot pull requests follow their own rule. Renovate and the Changesets release PR are exempt from the ticket-branch and model-record rules. Renovate patch and minor updates merge on a green <code>check</code> with no review; majors, and any bot PR that touches workflows or hooks, wait for a human.</p>
+<p>Bot pull requests follow their own rule. Renovate and the Changesets release PR are exempt from the ticket-id rules for branches and titles and from the model-record rule. Renovate patch and minor updates merge on a green <code>check</code> with no review; majors, and any bot PR that touches workflows or hooks, wait for a human.</p>
 <h2 id="testing-the-kit">Testing the kit</h2>
 <div class="table"><table>
 <thead>
