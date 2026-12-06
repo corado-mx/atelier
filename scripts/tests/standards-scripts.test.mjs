@@ -1,0 +1,226 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, describe, it } from 'node:test';
+
+import { scanSource } from '../../skills/coding-guidelines/scripts/scan-ts.mjs';
+import {
+  fromNodeIndex,
+  fromRegistry,
+  main as latestVersion,
+  pickVersion,
+} from '../../skills/dependencies/scripts/latest-version.mjs';
+import {
+  checkBranch,
+  checkRepo,
+  checkTitle,
+} from '../../skills/repo-conventions/scripts/check-repo.mjs';
+
+const dir = mkdtempSync(join(tmpdir(), 'standards-scripts-'));
+after(() => rmSync(dir, { recursive: true, force: true }));
+
+/**
+ * Writes files into a new repository folder and returns its path.
+ * @param {Record<string, string>} files Relative path to text.
+ * @returns {string} The folder.
+ */
+function repo(files) {
+  const root = mkdtempSync(join(dir, 'repo-'));
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
+  return root;
+}
+
+/**
+ * Lists the failure codes of a repository check.
+ * @param {string} root Repository folder.
+ * @returns {string[]} Codes, sorted.
+ */
+function codes(root) {
+  return checkRepo({ root, branch: null, title: null })
+    .failures.map((f) => f.code)
+    .sort();
+}
+
+describe('check-repo: agent files, design docs, branch and title', () => {
+  it('passes a repo with AGENTS.md, a one-line CLAUDE.md and a feature design page', () => {
+    const root = repo({
+      'package.json': '{"name":"@acme/billing"}',
+      'AGENTS.md': '# billing\n\nRun `pnpm test`. Uses @corado-mx/atelier.\n',
+      'CLAUDE.md': '@AGENTS.md\n',
+      'packages/api/AGENTS.md': '# api\n',
+      'packages/api/CLAUDE.md': '@AGENTS.md',
+      'docs/design/rate-limits/DESIGN.html': '<!doctype html>',
+      'docs/design/rate-limits/flow.svg': '<svg/>',
+    });
+    assert.deepEqual(codes(root), []);
+  });
+
+  it('fails a missing or long CLAUDE.md, a personal path and an import from outside', () => {
+    const root = repo({
+      'AGENTS.md': '# x\n\nNotes in ~/notes/x.\n\n@../shared/rules.md\n',
+      'CLAUDE.md': '@AGENTS.md\n\nAlso use the gh account someone.\n',
+      'packages/api/AGENTS.md': '# api\n',
+    });
+    assert.deepEqual(codes(root), [
+      'agents-import-outside',
+      'agents-personal-path',
+      'claude-md-missing',
+      'claude-md-not-one-line',
+    ]);
+  });
+
+  it('fails a design doc in the wrong place, named for the repo, or committed as a draft', () => {
+    const root = repo({
+      'package.json': '{"name":"@acme/billing"}',
+      'docs/DESIGN.md': '# x\n',
+      'docs/design/billing/DESIGN.html': '<!doctype html>',
+      'docs/design/rate-limits/README.md': '# draft\n',
+    });
+    assert.deepEqual(codes(root), [
+      'design-doc-place',
+      'design-draft-committed',
+      'design-named-for-repo',
+    ]);
+  });
+
+  it('accepts ticket branches and exempt branches, and refuses others', () => {
+    for (const ok of ['cor-110-repo-setup', 'COR-120-x', 'main', 'renovate/node-26.x']) {
+      assert.deepEqual(checkBranch(ok), [], ok);
+    }
+    for (const bad of ['feature/retry', 'fix-cor-110', 't3/cor-120-x']) {
+      assert.equal(checkBranch(bad)[0]?.code, 'branch-name', bad);
+    }
+  });
+
+  it('checks the PR title pattern', () => {
+    assert.deepEqual(checkTitle('COR-107 docs: design the atelier agent kit'), []);
+    assert.deepEqual(checkTitle('COR-9 feat(cli)!: drop the old flag'), []);
+    for (const bad of ['feat: x', 'COR-107: design', 'cor-107 docs: x', 'COR-107 docs:x']) {
+      assert.equal(checkTitle(bad)[0]?.code, 'pr-title', bad);
+    }
+  });
+});
+
+describe('scan-ts: the reference examples', () => {
+  const refs = 'skills/coding-guidelines/references';
+  const scannable = [
+    'no-enum',
+    'no-private-fields',
+    'no-default-exports',
+    'no-export-lists',
+    'jsdoc-everywhere',
+    'no-any-or-casts',
+    'disable-reasons',
+  ];
+  for (const name of scannable) {
+    const text = readFileSync(join(refs, `${name}.md`), 'utf8');
+    const wrong = /^Wrong[^\n]*\n\n```ts\n([\s\S]*?)```/m.exec(text)?.[1];
+    const right = /^Right[^\n]*\n\n```ts\n([\s\S]*?)```/m.exec(text)?.[1];
+    it(`${name}: finds the wrong example and passes the right one`, () => {
+      assert.ok(wrong !== undefined && right !== undefined, 'both examples exist');
+      assert.ok(scanSource(wrong).length > 0, 'the wrong example has findings');
+      assert.deepEqual(scanSource(right), []);
+    });
+  }
+
+  it('ignores strings and comments, and multi-line signatures', () => {
+    const source = [
+      '/** Says hi. */',
+      'export class Greeter {',
+      '  /**',
+      '   * Greets.',
+      '   * @param name Who.',
+      '   */',
+      '  greet(',
+      '    name: string,',
+      '  ): string {',
+      '    return `enum #x ${name} as Foo`; // export default any',
+      '  }',
+      '}',
+    ].join('\n');
+    assert.deepEqual(scanSource(source), []);
+  });
+
+  it('every reference file is listed in the skill', () => {
+    const skill = readFileSync('skills/coding-guidelines/SKILL.md', 'utf8');
+    for (const file of readdirSync(refs)) assert.ok(skill.includes(`references/${file}`), file);
+  });
+});
+
+describe('latest-version: newest stable, old enough, within the latest tag', () => {
+  const now = new Date('2026-12-06T00:00:00Z');
+  const doc = {
+    'dist-tags': { latest: '2.1.0' },
+    time: {
+      '1.9.0': '2026-01-01T00:00:00Z',
+      '2.0.0': '2026-11-01T00:00:00Z',
+      '2.0.1': '2026-11-20T00:00:00Z',
+      '2.1.0': '2026-12-05T00:00:00Z',
+      '3.0.0-rc.1': '2026-11-02T00:00:00Z',
+      '1.9.1': '2026-11-25T00:00:00Z',
+    },
+    versions: {
+      '1.9.0': {},
+      '1.9.1': {},
+      '2.0.0': {},
+      '2.0.1': { deprecated: 'broken build' },
+      '2.1.0': {},
+      '3.0.0-rc.1': {},
+    },
+  };
+  const source = fromRegistry(doc);
+
+  it('skips a deprecated, a too-new and a pre-release version', () => {
+    const verdict = pickVersion({ ...source, now, minAgeDays: 3, check: null });
+    assert.equal(verdict.use, '2.0.0');
+  });
+
+  it('names why a checked version is refused', () => {
+    /** @type {Record<string, string>} */
+    const expected = {
+      '2.1.0': 'too-new',
+      '2.0.1': 'deprecated',
+      '3.0.0-rc.1': 'pre-release',
+      '1.9.1': 'not-latest',
+      '9.9.9': 'unknown-version',
+      '2.0.0': 'ok',
+    };
+    for (const [version, code] of Object.entries(expected)) {
+      assert.equal(pickVersion({ ...source, now, minAgeDays: 3, check: version }).code, code);
+    }
+  });
+
+  it('picks the newest LTS Node release and refuses a Current one', () => {
+    const index = fromNodeIndex([
+      { version: 'v27.2.0', date: '2026-11-01', lts: false },
+      { version: 'v26.14.0', date: '2026-11-10', lts: 'Name' },
+      { version: 'v26.15.0', date: '2026-12-05', lts: 'Name' },
+    ]);
+    assert.equal(pickVersion({ ...index, now, minAgeDays: 3, check: null }).use, '26.14.0');
+    assert.equal(pickVersion({ ...index, now, minAgeDays: 3, check: 'v27.2.0' }).code, 'not-lts');
+  });
+
+  it('reads the registry through the given fetcher and exits 1 on a refused version', async () => {
+    /** @type {string[]} */
+    const urls = [];
+    const original = process.stderr.write;
+    process.stderr.write = () => true;
+    try {
+      const code = await latestVersion(['@acme/x', '--check', '2.1.0'], {
+        fetchJson: async (url) => {
+          urls.push(url);
+          return doc;
+        },
+        now,
+      });
+      assert.equal(code, 1);
+    } finally {
+      process.stderr.write = original;
+    }
+    assert.deepEqual(urls, ['https://registry.npmjs.org/@acme%2Fx']);
+  });
+});
