@@ -23,19 +23,21 @@ Write the plan as JSON before any write to Linear. The check script reads it; pe
 }
 ```
 
-| Operation       | Fields                                                                                                                           | What it does                                         |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `list-teams`    | none                                                                                                                             | Look up the teams, when the team is not known        |
-| `list-statuses` | `team`                                                                                                                           | Look up the team's workflow statuses                 |
-| `list-labels`   | `team`                                                                                                                           | Look up the team's labels                            |
-| `search-issues` | `team`, `query`, `for` (the ref or refs this search covers)                                                                      | Look for an existing issue, open or closed           |
-| `read-issue`    | `issue`                                                                                                                          | Read an issue and its comments                       |
-| `create-issue`  | `ref`, `team`, `title`, `status`, `labels`, `parent`, `description` or `descriptionFile`, `statusReason` (only when not Backlog) | Create one issue                                     |
-| `update-issue`  | `issue`, then only the fields that change: `status`, `addLabels`, `removeLabels`, `description` or `descriptionFile`             | Change one issue                                     |
-| `add-relation`  | `issue`, then `blockedBy` or `relatedTo` (a ref from this plan or an issue id)                                                   | A blocker that must finish first, or a related issue |
-| `add-comment`   | `issue`, `body` or `bodyFile`                                                                                                    | Comment on an issue                                  |
+| Operation       | Fields                                                                                                                                     | What it does                                         |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
+| `list-teams`    | none                                                                                                                                       | Look up the teams, when the team is not known        |
+| `list-statuses` | `team`                                                                                                                                     | Look up the team's workflow statuses                 |
+| `list-labels`   | `team`                                                                                                                                     | Look up the team's labels                            |
+| `search-issues` | `team`, `query`, `for` (the ref or refs this search covers)                                                                                | Look for an existing issue, open or closed           |
+| `read-issue`    | `issue`                                                                                                                                    | Read an issue and its comments                       |
+| `create-issue`  | `ref`, `team`, `title`, `status`, `labels`, `parent`, `description` or `descriptionFile`, `statusReason` (only when not Backlog)           | Create one issue                                     |
+| `update-issue`  | `issue`, then only the fields that change: `status`, `addLabels`, `removeLabels`, `assignee`, `parent`, `description` or `descriptionFile` | Change one issue                                     |
+| `add-relation`  | `issue`, then `blockedBy` or `relatedTo` (a ref from this plan or an issue id)                                                             | A blocker that must finish first, or a related issue |
+| `add-comment`   | `issue`, `body` or `bodyFile`                                                                                                              | Comment on an issue                                  |
 
 - `ref` is a short name for an issue this plan creates. Relations and `parent` use it until Linear
   returns the real id.
-- `descriptionFile` and `bodyFile` are relative to the plan file.
+- `parent` is a ref created earlier in the plan or an issue id, like the issues a relation names.
+- `descriptionFile` and `bodyFile` are relative to the plan file. Comment bodies are checked for
+  ticket ids, conversation words and secrets.
 - Order matters: the check reads the operations top to bottom, the way they will run.

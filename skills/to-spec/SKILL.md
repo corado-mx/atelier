@@ -7,7 +7,8 @@ argument-hint: 'Which Linear team gets the spec?'
 # To spec
 
 Turn what the conversation already settled into a spec someone can build from, then publish it.
-Do not interview the user: write down what you know, and mark what is still open.
+Do not interview the user: write down what you know, and mark what is still open. The one exception
+is step 2.
 
 ## Steps
 
@@ -15,8 +16,8 @@ Do not interview the user: write down what you know, and mark what is still open
    type and module names) and respect its recorded decisions in the area you touch.
 2. **Find the test seams.** Name the highest place where the feature can be tested from the outside.
    Prefer seams that exist; propose a new one only when none fits, as high as possible. Fewer is
-   better; one is ideal. Ask the user to confirm the seams in one short question, unless they said
-   not to ask.
+   better; one is ideal. Ask one short question only when the seams are unclear and the user has
+   not said not to ask; otherwise state them in the spec.
 3. **Write the spec** with the template below, at the path the user names, relative to the current
    folder. Only when they named none, use the system temp folder, as `spec-<short-slug>.md`. It
    follows the `linear-workflow` ticket rules, so it reads well to someone who never saw this

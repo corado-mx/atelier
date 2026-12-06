@@ -10,32 +10,39 @@ discussion in two.
 ## Wrong
 
 ```json
-[
-  {
-    "op": "create-issue",
-    "ref": "login-flake",
-    "team": "WEB",
-    "status": "To Do",
-    "labels": ["bug"]
-  }
-]
+{
+  "team": "WEB",
+  "operations": [
+    {
+      "op": "create-issue",
+      "ref": "login-flake",
+      "team": "WEB",
+      "status": "To Do",
+      "labels": ["bug"]
+    }
+  ]
+}
 ```
 
 ## Right
 
 ```json
-[
-  { "op": "list-statuses", "team": "WEB" },
-  { "op": "list-labels", "team": "WEB" },
-  { "op": "search-issues", "team": "WEB", "query": "login redirect flaky", "for": "login-flake" },
-  {
-    "op": "create-issue",
-    "ref": "login-flake",
-    "team": "WEB",
-    "status": "Backlog",
-    "labels": ["Bug"]
-  }
-]
+{
+  "team": "WEB",
+  "operations": [
+    { "op": "list-statuses", "team": "WEB" },
+    { "op": "list-labels", "team": "WEB" },
+    { "op": "search-issues", "team": "WEB", "query": "login redirect flaky", "for": "login-flake" },
+    {
+      "op": "create-issue",
+      "ref": "login-flake",
+      "team": "WEB",
+      "status": "Backlog",
+      "labels": ["Bug"],
+      "descriptionFile": "login-flake.md"
+    }
+  ]
+}
 ```
 
 If the search finds a match, update or comment on that issue instead of creating one. If you cannot
