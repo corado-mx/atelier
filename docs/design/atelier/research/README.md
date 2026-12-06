@@ -2,7 +2,7 @@
 
 atelier is an agent kit for Claude Code and Google Antigravity: skills, subagents, hooks, slash commands, MCP server configs and a small CLI, installed per project. Before writing it, we studied how strong public collections are built. We read their actual skill files, scripts, hooks, evals and install code, not only their READMEs.
 
-This folder holds what we found. It is research, not a design. The design that builds on it will live in `docs/design/atelier/`, in a separate pull request. Where an area file says "atelier's proposed conventions", it means the conventions proposed in the atelier design (`docs/design/atelier/`, separate pull request).
+This folder holds what we found. It is research, not a design. It sits inside the atelier design folder, and the design that builds on it is the folder's `README.md`, added in a separate pull request. Where an area file says "atelier's proposed conventions", it means the conventions proposed in that design.
 
 ## How we did it
 
