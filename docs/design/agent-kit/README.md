@@ -172,7 +172,7 @@ Two other routes work as fallbacks, at no extra cost: the repo keeps a `skills`-
 
 ### What goes into git
 
-This is the decision the owner needs to make. See [Decision needed](#decision-needed).
+Decided: option B. Guards are committed and skills are installed. See [Decision](#decision).
 
 ## The atelier CLI
 
@@ -322,7 +322,7 @@ Each outcome is checkable. No build tickets exist yet; one ticket per outcome is
 
 Later waves follow the server and skeleton steps.
 
-## Decision needed
+## Decision
 
 **What of the installed kit goes into each repository's git history?**
 
@@ -333,9 +333,9 @@ Committing anything that registers hooks has a cost too. Claude Code runs projec
 | Option | Committed | Trade-off |
 |---|---|---|
 | A. Everything git-excluded | nothing | Matches the current rule. No hook arrives through git, so a malicious PR cannot add one. But every new worktree and clone runs unguarded until `install`, hooks live in `.claude/settings.local.json`, and nobody can review which guards a repo runs. |
-| B. Guards committed, skills installed (recommended) | `atelier.lock.json`, the hook registrations in `.claude/settings.json` and `.agents/hooks.json`, and the bundled guard `.atelier/guard.mjs` | Guards work in every worktree and clone, offline, with no npm call per tool use. CI checks that the committed guard and registrations match, byte for byte, the files in the published package version named in the lock, so they cannot drift or be edited by hand. CODEOWNERS sends any change to those paths to a human, and Renovate never auto-merges kit updates. Skills and agents stay git-excluded: in repos with a `package.json`, `@corado-mx/atelier` is a pinned devDependency and a `prepare` script runs `atelier install` after `pnpm install`; elsewhere the `SessionStart` card tells the agent to run the pinned `npx` install. `doctor` reports a lock with missing skill files as "not installed", not as an error. |
+| B. Guards committed, skills installed (chosen) | `atelier.lock.json`, the hook registrations in `.claude/settings.json` and `.agents/hooks.json`, and the bundled guard `.atelier/guard.mjs` | Guards work in every worktree and clone, offline, with no npm call per tool use. CI checks that the committed guard and registrations match, byte for byte, the files in the published package version named in the lock, so they cannot drift or be edited by hand. CODEOWNERS sends any change to those paths to a human, and Renovate never auto-merges kit updates. Skills and agents stay git-excluded: in repos with a `package.json`, `@corado-mx/atelier` is a pinned devDependency and a `prepare` script runs `atelier install` after `pnpm install`; elsewhere the `SessionStart` card tells the agent to run the pinned `npx` install. `doctor` reports a lock with missing skill files as "not installed", not as an error. |
 | C. The whole installed kit committed | everything | Every clone is complete with no install step, and skill text is reviewed in each repo. But each repo carries a copy of the kit, every update is a large diff, and the same hook-file risk as B applies. |
 
 Under B and C, contributors are told to review untrusted pull requests without starting an agent in the checkout, or in a sandbox, because the checkout's hooks would run.
 
-**Recommendation: B.** It keeps guards everywhere work happens, makes every guard change visible and human-approved, and keeps per-repo diffs small. It changes the current "git-excluded" rule for four files, which is why it needs the owner's approval.
+**Decided: B.** It keeps guards everywhere work happens, makes every guard change visible and human-approved, and keeps per-repo diffs small. It replaces the earlier "everything git-excluded" rule for four files.
