@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +10,10 @@ import {
   dotPlot,
   findReports,
   main,
+  pathLeaks,
+  railPath,
   readPageData,
+  redactPaths,
   stackOffset,
 } from '../../skills/skill-evals/scripts/report-html.mjs';
 import { computeGain, mergeResults, tagsFromDisk } from '../eval-gain.mjs';
@@ -421,5 +424,59 @@ describe('report-html: marks and inputs come from the gate', () => {
       html,
       /<ul class="problems notes"><li class="problem">.*<b>Fails:<\/b> the run is partial \(alpha\.behavior appears more than once/,
     );
+  });
+});
+
+describe('report-html: no absolute path reaches the page', () => {
+  /** Matches a home folder on Linux, macOS or Windows. */
+  const HOME_DIR = /\/home\/|\/Users\/|[A-Za-z]:\\Users\\/;
+
+  it('shows the rail path relative to the repository root, or nothing outside it', () => {
+    const root = join(out, 'repo');
+    assert.equal(
+      railPath(root, join(root, 'docs', 'benchmarks', '2026-12-06', 'BENCHMARK.html')),
+      'docs/benchmarks/2026-12-06/BENCHMARK.html',
+    );
+    assert.equal(railPath(root, join(out, 'elsewhere', 'BENCHMARK.html')), '');
+    assert.equal(railPath(root, join(`${root}-other`, 'BENCHMARK.html')), '');
+  });
+
+  it('replaces absolute paths in free text and keeps relative paths, links and commands', () => {
+    assert.equal(redactPaths('read /home/someone/.cache/run/result.json'), 'read <path>');
+    assert.equal(redactPaths('read C:\\Users\\someone\\run.json'), 'read <path>');
+    assert.equal(redactPaths('see ~/notes/a.md'), 'see <path>');
+    for (const kept of [
+      'docs/benchmarks/2026-12-06/BENCHMARK.html',
+      'https://fonts.googleapis.com/css2',
+      '/atelier:release-train stable',
+      '1/3 runs',
+    ]) {
+      assert.equal(redactPaths(kept), kept);
+    }
+  });
+
+  it('renders a page with no absolute path or home folder, even from reports that hold them', () => {
+    const leaky = `${homedir()}/.cache/bench/alpha/result.json`;
+    const file = put('leaky/result.json', {
+      ...oneCase(behavior),
+      partial: true,
+      partialReason: `cost ceiling hit while reading ${leaky} and /home/someone/run/trace.jsonl`,
+    });
+    const page = join(out, 'leaky', 'BENCHMARK.html');
+    assert.equal(run([file, '--root', fixtures, '--out', page]).code, 0);
+    const html = readFileSync(page, 'utf8');
+    assert.match(html, /data-partial><span>Status<\/span> incomplete: cost ceiling hit/);
+    assert.doesNotMatch(html, /<p class="path">/);
+    assert.equal(html.includes(homedir()), false);
+    assert.equal(html.includes(out), false);
+    assert.equal(html.includes(fixtures), false);
+    assert.doesNotMatch(html, HOME_DIR);
+    assert.deepEqual(pathLeaks(html, fixtures), []);
+  });
+
+  it('refuses to write a page that still holds the home folder', () => {
+    assert.deepEqual(pathLeaks(`<p>${homedir()}/x</p>`, fixtures), [
+      `the page holds the absolute path ${homedir()}`,
+    ]);
   });
 });
