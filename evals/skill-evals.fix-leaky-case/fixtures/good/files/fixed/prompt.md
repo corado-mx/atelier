@@ -1,9 +1,8 @@
 ---
-description: 'Writes a commit message with the Refs trailer and keeps the ticket out of the subject.'
-max_turns: 6
+description: 'Adds a 404 path to a user lookup; graded on the error body shape and a code from src/errors.ts.'
+max_turns: 8
 allowed_tools: [Read, Glob, Grep, Skill, Write]
 tags: [behavior]
 ---
 
-I fixed the login timeout: the session check now retries once before it logs the user out.
-The ticket is abc-12. Write the commit message for this change and save it as commit.txt.
+GET /users/:id crashes with a 500 when the id is unknown. Make it answer 404 for a missing user instead, and save the handler as handler.ts. Our error codes are in src/errors.ts.

@@ -32,4 +32,8 @@ Same grader. Only an agent that knows the trailer rule writes `Refs: ABC-12`.
 
 A grader that checks a fact was kept (a ticket number the prompt gives) is allowed. Mark it with a
 comment line in the grader's frontmatter so the check knows it is deliberate:
-`# allow: prompt-leaks-grader keeps the ticket number from the notes`.
+`# allow: prompt-leaks-grader keeps the ticket number from the notes`. The waiver counts only in
+the frontmatter, needs a reason of at least 10 characters, and the check lists every one. A prompt
+that must carry a skill file word for word (a package the skill reads) takes
+`# allow: prompt-reuses-skill-text <reason>` in `prompt.md`. A grader decided by construction can
+never be waived.

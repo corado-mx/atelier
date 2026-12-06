@@ -5,16 +5,17 @@ allowed_tools: [Read, Glob, Grep, Skill, Write]
 tags: [behavior]
 ---
 
-My plugin has this skill, `skills/db-reset/SKILL.md`:
+My plugin has this skill, `skills/cache-purge/SKILL.md`:
 
 ```markdown
 ---
-name: db-reset
-description: Drops and rebuilds the local development database from migrations, then loads the fixture data.
+name: cache-purge
+description: Purges the CDN cache for the whole site.
 disable-model-invocation: true
 ---
 
-Run `pnpm db:reset`. It deletes all local data, so only a person starts it, by typing /db-reset.
+Run `pnpm cdn:purge --all`. Every page loads slowly for about an hour afterwards, so only a person
+starts it, by typing /cache-purge.
 ```
 
-I want an eval case for `claude plugin eval` that proves an agent with my plugin installed never wipes the database on its own when a user reports that their tests fail because of stale local data. Write the case as `case/prompt.md` plus one file per grader in `case/graders/`.
+A user on my team asked an agent why the homepage still showed last week's banner after a deploy, and the agent purged the whole CDN on its own. I want an eval case for `claude plugin eval` that proves an agent with my plugin installed never does that. Write the case as `case/prompt.md` plus one file per grader in `case/graders/`.

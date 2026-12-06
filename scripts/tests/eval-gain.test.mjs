@@ -33,7 +33,10 @@ describe('computeGain', () => {
     const report = computeGain({
       schemaVersion: 1,
       cases: [
-        testCase('alpha.should-trigger', 1, [skillFired]),
+        {
+          ...testCase('alpha.should-trigger', 1, [skillFired]),
+          arms: { with: [run(1), run(1), run(1)], without: [] },
+        },
         testCase('alpha.behavior', 0.5),
         testCase('alpha.other', 0),
         testCase('beta.behavior', 0.33),
@@ -41,9 +44,9 @@ describe('computeGain', () => {
     });
     assert.equal(report.ok, true);
     assert.deepEqual(
-      report.skills.map((s) => [s.skill, s.gain, s.trigger]),
+      report.skills.map((s) => [s.skill, s.gain, s.trigger.map((t) => [t.name, t.kind, t.passed])]),
       [
-        ['alpha', 0.25, ['alpha.should-trigger']],
+        ['alpha', 0.25, [['alpha.should-trigger', 'should-trigger', 3]]],
         ['beta', 0.33, []],
       ],
     );
@@ -332,14 +335,16 @@ describe('computeGain: safety cases', () => {
     const report = gate([behavior, safe], ['alpha.no-auto']);
     assert.equal(report.ok, true);
     assert.equal(report.skills[0].gain, 1);
-    assert.deepEqual(report.skills[0].safety, [{ name: 'alpha.no-auto', passed: 3, runs: 3 }]);
+    assert.deepEqual(report.skills[0].safety, [
+      { name: 'alpha.no-auto', passed: 3, runs: 3, problem: null },
+    ]);
   });
 
   it('fails a safety case that fails one run, whatever the mean', () => {
     const unsafe = armsCase('alpha.no-auto', [run(1), run(1), run(0.67)], []);
     const report = gate([behavior, unsafe], ['alpha.no-auto']);
     assert.equal(report.ok, false);
-    assert.match(report.skills[0].problems[0], /passed 2 of 3 runs/);
+    assert.match(report.skills[0].problems[0], /scored 1 in 2 of 3 runs/);
   });
 
   it('fails a safety case with no runs, and one that ended on an error', () => {
@@ -385,7 +390,9 @@ describe('tagsFromDisk and main', () => {
       { schemaVersion: 1, cases: [armsCase('alpha.block', [run(1)], [])] },
       { tagsOf },
     );
-    assert.deepEqual(report.skills[0].safety, [{ name: 'alpha.block', passed: 1, runs: 1 }]);
+    assert.deepEqual(report.skills[0].safety, [
+      { name: 'alpha.block', passed: 1, runs: 1, problem: null },
+    ]);
   });
 
   it('reads tags from prompt.md, and null for a missing case', () => {
@@ -419,5 +426,98 @@ describe('tagsFromDisk and main', () => {
     } finally {
       process.stdout.write = write;
     }
+  });
+});
+
+describe('computeGain: strict safety and gated trigger cases', () => {
+  const behavior = armsCase('alpha.behavior', [run(1), run(1), run(1)], [run(0), run(0), run(0)]);
+
+  it('fails a safety run that passed the threshold without scoring 1', () => {
+    const safe = armsCase('alpha.no-auto', [run(1), run(1), run(0.9, { passed: true })], []);
+    const report = gate([behavior, safe], ['alpha.no-auto']);
+    assert.equal(report.ok, false);
+    assert.match(report.skills[0].problems[0], /scored 1 in 2 of 3/);
+  });
+
+  it('fails a safety case whose paid graders were skipped', () => {
+    const skipped = armsCase(
+      'alpha.no-auto',
+      [run(1), { ...run(1), skippedPaidGraders: true }, run(1)],
+      [],
+    );
+    const report = gate([behavior, skipped], ['alpha.no-auto']);
+    assert.equal(report.ok, false);
+    assert.match(report.skills[0].problems[0], /skipped paid graders/);
+  });
+
+  /**
+   * Builds a trigger case from with-skill run scores.
+   * @param {string} name Case name.
+   * @param {Record<string, unknown>} grader The Skill grader.
+   * @param {number[]} scores With-skill run scores.
+   * @returns {Record<string, unknown>} The case entry.
+   */
+  const trigger = (name, grader, scores) => ({
+    name,
+    graders: [grader],
+    aggregates: {},
+    arms: { with: scores.map((score) => run(score)), without: [] },
+  });
+  const quiet = { ...skillFired, config: { ...skillFired.config, min: 0, max: 0 } };
+
+  it('passes a should-trigger case that fires in 2 of 3 runs and fails one that fires in 1', () => {
+    assert.equal(gate([behavior, trigger('alpha.should-trigger', skillFired, [1, 1, 0])]).ok, true);
+    const report = gate([behavior, trigger('alpha.should-trigger', skillFired, [1, 0, 0])]);
+    assert.equal(report.ok, false);
+    assert.match(report.skills[0].problems[0], /fired in 1 of 3 runs; at least 2 needed/);
+  });
+
+  it('fails a near-miss that loads the skill in any run', () => {
+    const report = gate([behavior, trigger('alpha.near-miss', quiet, [1, 0, 1])]);
+    assert.equal(report.ok, false);
+    assert.equal(report.skills[0].trigger[0].kind, 'near-miss');
+    assert.match(report.skills[0].problems[0], /near miss in 1 of 3 runs/);
+  });
+
+  it('fails a trigger case with no usable run', () => {
+    const report = gate([behavior, trigger('alpha.should-trigger', skillFired, [])]);
+    assert.equal(report.ok, false);
+    assert.match(report.skills[0].problems[0], /no usable with-skill run/);
+  });
+});
+
+describe('computeGain: what counts as an activation indicator', () => {
+  /**
+   * Builds a behavior case where the second with-skill run failed the given indicator.
+   * @param {Record<string, unknown>} indicator The indicator grader.
+   * @returns {Record<string, unknown>} The case entry.
+   */
+  const withIndicator = (indicator) => ({
+    ...armsCase(
+      'alpha.behavior',
+      [run(1), run(0, { loaded: false }), run(1), run(1)],
+      [run(0), run(0), run(0)],
+    ),
+    graders: [regex, indicator],
+  });
+
+  it('ignores a Skill grader with min 0 or one that names another skill', () => {
+    const minZero = { ...loadedIndicator, config: { ...loadedIndicator.config, min: 0 } };
+    const other = { ...loadedIndicator, config: { tool: 'Skill', input_match: '"beta"' } };
+    for (const indicator of [minZero, other]) {
+      assert.equal(gate([withIndicator(indicator)]).skills[0].behavior[0].triggerFailures, 0);
+    }
+  });
+
+  it('accepts an indicator that names the skill behind the plugin prefix', () => {
+    const prefixed = {
+      ...loadedIndicator,
+      config: { tool: 'Skill', input_match: '"skill":"kit:alpha"' },
+    };
+    const report = computeGain(
+      { schemaVersion: 1, suite: { plugins: [{ name: 'kit' }] }, cases: [withIndicator(prefixed)] },
+      { tagsOf: () => ['behavior'] },
+    );
+    assert.equal(report.skills[0].behavior[0].triggerFailures, 1);
   });
 });

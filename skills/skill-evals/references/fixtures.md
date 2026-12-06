@@ -18,7 +18,10 @@ evals/<case>/fixtures/bad-<what>/...           one folder per known-bad run, sam
 
 Each written file also counts as one file-write call, so `tool_used` graders on file writes are
 proved too.
-An empty run (no reply, no files) is always added as a bad run. Graders that need a live run
+An empty run (no reply, no files) is always added as a bad run, but it proves nothing alone: a
+grader counts as proved only when it fails a `bad-*` run that holds what it reads (its file, a
+reply, written files). A `.*` pattern on a file fails only where the file is missing, so it never
+proves. Graders that need a live run
 (`llm`, `trace` targets, other tools) are listed, not proved.
 
 ## Wrong

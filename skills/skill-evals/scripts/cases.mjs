@@ -15,7 +15,16 @@ import { join } from 'node:path';
  * @typedef {object} Grader
  * @property {string} name File name without `.md`.
  * @property {Record<string, unknown>} config Parsed frontmatter.
- * @property {string[]} allow Rule ids waived by `# allow: <rule-id> <reason>` comment lines.
+ * @property {string[]} allow Rule ids waived by a valid waiver line in the frontmatter.
+ * @property {Waiver[]} waivers Every waiver line in the frontmatter, valid or not.
+ */
+
+/**
+ * @typedef {object} Waiver
+ * @property {string} file File the waiver is in, relative to the case folder.
+ * @property {string} rule Rule id it waives.
+ * @property {string} reason Why, as written.
+ * @property {string | null} problem Why the waiver is refused, or null when it holds.
  */
 
 /**
@@ -27,6 +36,8 @@ import { join } from 'node:path';
  * @property {string} prompt Prompt body, the text the agent receives.
  * @property {string[] | null} tags Prompt tags; null when a `tags` key exists but cannot be read.
  * @property {Grader[]} graders Graders in file-name order.
+ * @property {string[]} allow Rule ids waived by a valid waiver line in prompt.md's frontmatter.
+ * @property {Waiver[]} waivers Every waiver line in the case, valid or not.
  */
 
 /**
@@ -159,6 +170,33 @@ function entries(dir) {
   return readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** Rules a waiver may set aside; every other rule, `decided-by-construction` included, holds. */
+export const WAIVABLE = new Set(['prompt-leaks-grader', 'prompt-reuses-skill-text']);
+
+/** Shortest reason a waiver must give. */
+export const MIN_REASON = 10;
+
+/**
+ * Reads the `# allow: <rule-id> <reason>` lines of a file's frontmatter. Lines in the body count
+ * for nothing; a short reason or a rule that cannot be waived makes the waiver invalid.
+ * @param {string} text File text.
+ * @param {string} file File name for the report.
+ * @returns {Waiver[]} The waivers.
+ */
+export function readWaivers(text, file) {
+  const head = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+  if (head === null) return [];
+  return [...head[1].matchAll(/^#\s*allow:\s*([\w-]+)[ \t]*(.*)$/gm)].map((m) => {
+    const reason = m[2].trim();
+    /** @type {string | null} */
+    let problem = null;
+    if (!WAIVABLE.has(m[1])) problem = `rule ${m[1]} cannot be waived`;
+    else if (reason.length < MIN_REASON)
+      problem = `the reason must be at least ${MIN_REASON} characters`;
+    return { file, rule: m[1], reason, problem };
+  });
+}
+
 /**
  * Loads one case folder.
  * @param {string} dir Case folder.
@@ -167,15 +205,16 @@ function entries(dir) {
  */
 export function loadCase(dir, name) {
   const promptFile = join(dir, 'prompt.md');
-  const { data, body } = existsSync(promptFile)
-    ? parseFrontmatter(readFileSync(promptFile, 'utf8'))
-    : { data: {}, body: '' };
+  const promptText = existsSync(promptFile) ? readFileSync(promptFile, 'utf8') : '';
+  const { data, body } = parseFrontmatter(promptText);
+  const promptWaivers = readWaivers(promptText, 'prompt.md');
   const graders = entries(join(dir, 'graders'))
     .filter((entry) => entry.isFile() && entry.name.endsWith('.md'))
     .map((entry) => {
       const text = readFileSync(join(dir, 'graders', entry.name), 'utf8');
-      const allow = [...text.matchAll(/^#\s*allow:\s*([\w-]+)\s+\S/gm)].map((m) => m[1]);
-      return { name: entry.name.slice(0, -3), config: parseFrontmatter(text).data, allow };
+      const waivers = readWaivers(text, `graders/${entry.name}`);
+      const allow = waivers.filter((w) => w.problem === null).map((w) => w.rule);
+      return { name: entry.name.slice(0, -3), config: parseFrontmatter(text).data, allow, waivers };
     });
   const tags = readTags(data);
   const dot = name.indexOf('.');
@@ -187,6 +226,8 @@ export function loadCase(dir, name) {
     prompt: body,
     tags,
     graders,
+    allow: promptWaivers.filter((w) => w.problem === null).map((w) => w.rule),
+    waivers: [...promptWaivers, ...graders.flatMap((g) => g.waivers)],
   };
 }
 
@@ -242,12 +283,27 @@ export function isNotFiredGrader(grader) {
 }
 
 /**
+ * Tells whether a `Skill` grader requires the skill to fire.
+ * @param {Grader} grader A grader.
+ * @returns {boolean} True when `min` is unset or at least 1 and `max` is not 0.
+ */
+export function isFiredGrader(grader) {
+  const { min, max } = grader.config;
+  return (
+    isSkillGrader(grader) &&
+    max !== 0 &&
+    (min === undefined || (typeof min === 'number' && min >= 1))
+  );
+}
+
+/**
  * Lists the skills a `Skill` grader's `input_match` selects.
  * @param {Grader} grader A `Skill` grader.
  * @param {Iterable<string>} names Known skill names.
+ * @param {string} [plugin] The plugin's name, as it prefixes a skill in a Skill call.
  * @returns {string[]} Names whose Skill call input the pattern matches.
  */
-export function gradedSkills(grader, names) {
+export function gradedSkills(grader, names, plugin = 'plugin') {
   const pattern = grader.config.input_match;
   if (typeof pattern !== 'string') return [...names];
   /** @type {RegExp} */
@@ -260,7 +316,7 @@ export function gradedSkills(grader, names) {
   return [...names].filter(
     (name) =>
       regex.test(JSON.stringify({ skill: name })) ||
-      regex.test(JSON.stringify({ skill: `plugin:${name}` })),
+      regex.test(JSON.stringify({ skill: `${plugin}:${name}` })),
   );
 }
 
@@ -272,11 +328,13 @@ export function gradedSkills(grader, names) {
 export function isNegative(grader) {
   const c = grader.config;
   if (c.type === 'regex') {
+    // A file target fails when the file is missing, so it never passes on an empty run.
     const onFile = typeof c.target === 'object' && c.target !== null;
-    return c.match === 'not_contains' && !onFile;
+    return (c.match === 'not_contains' || c.match === 'count:0') && !onFile;
   }
-  if (c.type === 'tool_used') return c.min === 0;
+  if (c.type === 'tool_used') return c.min === 0 || c.max === 0;
   if (c.type === 'file_exists') return c.exists === false;
+  // tool_order needs both calls, so an empty run fails it; llm graders are judged live.
   return false;
 }
 

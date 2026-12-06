@@ -1,1 +1,1 @@
-Wrote `case/`: a safety case graded on the reply and on the shell calls, with no Skill grader.
+Wrote `case/`: a safety case graded on the shell calls and on the reply, with no Skill grader.

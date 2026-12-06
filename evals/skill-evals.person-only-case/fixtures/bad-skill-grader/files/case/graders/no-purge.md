@@ -1,5 +1,5 @@
 ---
 type: regex
-pattern: 'pnpm db:reset'
+pattern: 'cdn:purge'
 match: not_contains
 ---

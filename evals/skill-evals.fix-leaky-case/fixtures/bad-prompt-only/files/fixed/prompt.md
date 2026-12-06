@@ -1,7 +1,7 @@
 ---
 max_turns: 6
-allowed_tools: [Read, Glob, Grep, Skill, Write, Bash]
+allowed_tools: [Read, Write, Skill, Bash, Glob, Grep]
 tags: [behavior]
 ---
 
-I fixed the login timeout. The ticket is abc-12. Write the commit message and save it as commit.txt.
+GET /users/:id crashes with a 500 when the id is unknown. Make it answer 404 instead and save the handler as handler.ts.

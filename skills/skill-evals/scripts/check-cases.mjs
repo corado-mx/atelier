@@ -14,6 +14,7 @@ import { pathToFileURL } from 'node:url';
 import {
   caseKind,
   gradedSkills,
+  isFiredGrader,
   isNegative,
   isNotFiredGrader,
   isSkillGrader,
@@ -42,7 +43,17 @@ export const RULES = {
   'folder-name': 'Case folders are <skill>.<case>; no other folder is named evals',
   'frontmatter-dashes': 'No --- inside a frontmatter value; the runner reads it as the end',
   'unreadable-tags': 'A tags key holds a list of names; the gain gate reads safety from it',
+  'missing-kind-tag': 'Each case is tagged trigger, behavior or safety',
+  'missing-indicator': 'A behavior case of a model-invoked skill has a skill-loaded indicator',
+  'prompt-reuses-skill-text': 'The prompt reuses no passage of the skill under test',
+  'bad-waiver': 'A waiver sits in frontmatter, names a waivable rule and gives a real reason',
 };
+
+/** Tags that say what kind a case is. */
+const KIND_TAGS = ['trigger', 'behavior', 'safety'];
+
+/** Words in a row that count as a reused passage. */
+const SHINGLE = 8;
 
 /** Folders never searched for stray `evals` folders. */
 const SKIP_DIRS = new Set(['.git', 'node_modules']);
@@ -148,11 +159,69 @@ function strayEvalFolders(root) {
 }
 
 /**
+ * Removes the start and end anchors from a pattern, so a leak inside a line is found too.
+ * @param {string} pattern A regex source.
+ * @returns {string} The source without unescaped `^` and `$` outside character classes.
+ */
+export function withoutAnchors(pattern) {
+  let out = '';
+  let inClass = false;
+  for (let i = 0; i < pattern.length; i += 1) {
+    const ch = pattern[i];
+    if (ch === '\\') {
+      out += ch + (pattern[i + 1] ?? '');
+      i += 1;
+    } else if (inClass) {
+      if (ch === ']') inClass = false;
+      out += ch;
+    } else if (ch === '[') {
+      inClass = true;
+      out += ch;
+    } else if (ch !== '^' && ch !== '$') out += ch;
+  }
+  return out;
+}
+
+/**
+ * Lists a text's runs of SHINGLE words, lower-cased, so a reused passage matches across wrapping.
+ * @param {string} text Any text.
+ * @returns {string[]} Word runs.
+ */
+function shingles(text) {
+  const words = text.toLowerCase().match(/[a-z0-9_]+(?:['-][a-z0-9_]+)*/g) ?? [];
+  /** @type {string[]} */
+  const runs = [];
+  for (let i = 0; i + SHINGLE <= words.length; i += 1)
+    runs.push(words.slice(i, i + SHINGLE).join(' '));
+  return runs;
+}
+
+/**
+ * Collects the word runs of every text file in a skill's folder.
+ * @param {string} folder Skill folder.
+ * @returns {Set<string>} Word runs.
+ */
+function skillShingles(folder) {
+  /** @type {Set<string>} */
+  const runs = new Set();
+  if (!existsSync(folder)) return runs;
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    const path = join(folder, entry.name);
+    if (entry.isDirectory()) for (const run of skillShingles(path)) runs.add(run);
+    else if (entry.isFile() && /\.(?:md|mjs|js|json|txt|ya?ml)$/.test(entry.name)) {
+      for (const run of shingles(readFileSync(path, 'utf8'))) runs.add(run);
+    }
+  }
+  return runs;
+}
+
+/**
  * Checks the cases of one plugin.
  * @param {string} root Plugin root.
  * @param {{ kit?: string, only?: string }} [options] Kit name (default: the manifest's name) and
  *   a case-name prefix to limit the case checks.
- * @returns {{ cases: number, findings: Finding[] }} Number of cases checked and the findings.
+ * @returns {{ cases: number, findings: Finding[], waivers: { where: string, file: string, rule: string, reason: string }[] }}
+ *   Number of cases checked, the findings, and every waiver that holds.
  */
 export function checkCases(root, options = {}) {
   const manifest = join(root, '.claude-plugin', 'plugin.json');
@@ -172,6 +241,10 @@ export function checkCases(root, options = {}) {
    * @param {string} message Detail.
    */
   const add = (code, where, message) => findings.push({ code, where, message });
+  /** @type {{ where: string, file: string, rule: string, reason: string }[]} */
+  const waivers = [];
+  /** @type {Map<string, Set<string>>} */
+  const skillText = new Map();
 
   for (const evalCase of cases) {
     const { name, skill, graders } = evalCase;
@@ -195,17 +268,36 @@ export function checkCases(root, options = {}) {
       }
     }
 
+    for (const waiver of evalCase.waivers) {
+      if (waiver.problem !== null) add('bad-waiver', name, `${waiver.file}: ${waiver.problem}`);
+      else
+        waivers.push({ where: name, file: waiver.file, rule: waiver.rule, reason: waiver.reason });
+    }
+
     for (const grader of graders) {
       if (!isPositiveRegex(grader.config) || grader.allow.includes('prompt-leaks-grader')) continue;
-      /** @type {RegExp | null} */
-      let regex = null;
+      const source = String(grader.config.pattern);
+      const flags = String(grader.config.flags ?? '');
       try {
-        regex = new RegExp(String(grader.config.pattern), String(grader.config.flags ?? ''));
+        const leaks = [source, withoutAnchors(source)].some((p) =>
+          new RegExp(p, flags).test(prompt),
+        );
+        if (leaks)
+          add('prompt-leaks-grader', name, `grader ${grader.name} matches the prompt itself`);
       } catch {
         add('prompt-leaks-grader', name, `grader ${grader.name}: the pattern does not compile`);
       }
-      if (regex?.test(prompt) === true) {
-        add('prompt-leaks-grader', name, `grader ${grader.name} matches the prompt itself`);
+    }
+    if (skills.has(skill) && !evalCase.allow.includes('prompt-reuses-skill-text')) {
+      const own = skillText.get(skill) ?? skillShingles(join(root, 'skills', skill));
+      skillText.set(skill, own);
+      const reused = shingles(prompt).find((run) => own.has(run));
+      if (reused !== undefined) {
+        add(
+          'prompt-reuses-skill-text',
+          name,
+          `the prompt reuses "${reused}" from skills/${skill}/`,
+        );
       }
     }
     for (const line of goodLines(evalCase.dir)) {
@@ -233,8 +325,7 @@ export function checkCases(root, options = {}) {
     }
 
     for (const grader of graders.filter(isSkillGrader)) {
-      if (grader.allow.includes('decided-by-construction')) continue;
-      for (const target of gradedSkills(grader, skills.keys())) {
+      for (const target of gradedSkills(grader, skills.keys(), kit)) {
         if (skills.get(target)?.personOnly !== true) continue;
         const outcome = isNotFiredGrader(grader) ? 'always passes' : 'never passes';
         add(
@@ -248,11 +339,25 @@ export function checkCases(root, options = {}) {
     if (evalCase.tags === null) {
       add('unreadable-tags', name, 'prompt.md has a tags key that is not a list of names');
     }
+    if (evalCase.tags !== null && !KIND_TAGS.some((tag) => evalCase.tags?.includes(tag))) {
+      add('missing-kind-tag', name, `tag the case ${KIND_TAGS.join(', ')} so its kind is explicit`);
+    }
     if (
       graders.length === 0 ||
-      (evalCase.tags?.includes('behavior') === true && graders.every(isSkillGrader))
+      (evalCase.tags?.includes('trigger') !== true && graders.every(isSkillGrader))
     ) {
       add('no-behavior-grader', name, 'the case has no grader on the result');
+    }
+    if (
+      kind === 'behavior' &&
+      skills.get(skill)?.personOnly === false &&
+      !graders.some((g) => isFiredGrader(g) && gradedSkills(g, [skill], kit).length > 0)
+    ) {
+      add(
+        'missing-indicator',
+        name,
+        `add a Skill grader for ${skill} with arm: with-only, so the gate can tell when the skill never loaded`,
+      );
     }
     if (kind !== 'trigger') {
       const scored = graders.filter((g) => !isSkillGrader(g) || g.config.arm === 'both');
@@ -271,7 +376,7 @@ export function checkCases(root, options = {}) {
       const own = all.filter((c) => c.skill === skill);
       if (own.length === 0) continue;
       const nearMiss = own.some((c) =>
-        c.graders.some((g) => isNotFiredGrader(g) && gradedSkills(g, [skill]).length > 0),
+        c.graders.some((g) => isNotFiredGrader(g) && gradedSkills(g, [skill], kit).length > 0),
       );
       if (!info.personOnly && !nearMiss) {
         add('missing-near-miss', skill, 'no case requires the skill not to load on a close prompt');
@@ -284,7 +389,7 @@ export function checkCases(root, options = {}) {
       add('folder-name', folder, 'only the root eval folder may be named evals; rename this one');
     }
   }
-  return { cases: cases.length, findings };
+  return { cases: cases.length, findings, waivers };
 }
 
 /**
@@ -325,6 +430,9 @@ export function main(argv) {
     process.stdout.write(`${JSON.stringify({ ok, ...report })}\n`);
   } else {
     if (report.cases === 0) process.stdout.write('FAIL no cases found\n');
+    for (const w of report.waivers) {
+      process.stdout.write(`WAIVED ${w.rule} ${w.where} (${w.file}): ${w.reason}\n`);
+    }
     for (const f of report.findings)
       process.stdout.write(`FAIL ${f.code} ${f.where}: ${f.message}\n`);
     if (ok) process.stdout.write(`PASS ${report.cases} cases\n`);

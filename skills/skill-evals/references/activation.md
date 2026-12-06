@@ -21,7 +21,8 @@ input_match: '"skill"\s*:\s*"(?:[\w-]+:)?<skill>"'
 arm: with-only
 ```
 
-It is never scored. The gate drops with-skill runs where it failed from the gain and lists them as
+It must name the case's own skill and require a call (`min` unset or at least 1). It is never
+scored. The gate drops with-skill runs where it failed from the gain and lists them as
 trigger failures. Two limits keep a skill that rarely loads from passing on its few good runs: the
 case fails when more than 1 in 3 with-skill runs miss, and a second gain that counts the missed
 runs at their real score must also stay above zero. A case without the indicator counts every run. A skill a person starts by slash

@@ -65,6 +65,12 @@ function cleanSkill(put, skill, extra = '') {
   put(`evals/${skill}.near-miss/prompt.md`, prompt('trigger', 'Write release notes for v2.'));
   put(`evals/${skill}.near-miss/graders/skill-not-fired.md`, notFired(skill));
   put(`evals/${skill}.behavior/prompt.md`, prompt('behavior', 'Save my notes as notes.md.'));
+  if (!extra.includes('disable-model-invocation')) {
+    put(
+      `evals/${skill}.behavior/graders/skill-loaded.md`,
+      fired(skill).replace('\n---\n', '\narm: with-only\n---\n'),
+    );
+  }
   put(
     `evals/${skill}.behavior/graders/heading.md`,
     "---\ntype: regex\npattern: '^## Decisions'\nflags: m\ntarget: { source: file, path: notes.md }\n---\n",
@@ -97,7 +103,7 @@ describe('checkCases', () => {
   it('finds nothing in a clean plugin', () => {
     const { root, put } = plugin();
     cleanSkill(put, 'note-taker');
-    assert.deepEqual(checkCases(root), { cases: 3, findings: [] });
+    assert.deepEqual(checkCases(root), { cases: 3, findings: [], waivers: [] });
   });
 
   it('finds a positive grader that matches the prompt, unless the grader allows it', () => {
@@ -218,6 +224,97 @@ describe('checkCases', () => {
     assert.deepEqual(codes(root), ['folder-name', 'frontmatter-dashes', 'folder-name']);
   });
 
+  it('finds an anchored grader whose text sits inside a prompt line', () => {
+    const { root, put } = plugin();
+    cleanSkill(put, 'note-taker');
+    put(
+      'evals/note-taker.behavior/prompt.md',
+      prompt('behavior', 'Save my notes as notes.md and start them with ## Decisions please.'),
+    );
+    assert.deepEqual(codes(root), ['prompt-leaks-grader']);
+  });
+
+  it('finds a prompt that reuses a passage of the skill, unless prompt.md waives it', () => {
+    const { root, put } = plugin();
+    cleanSkill(put, 'note-taker');
+    put(
+      'skills/note-taker/references/example.md',
+      'Example: the team agreed to move the launch to the second week of March.\n',
+    );
+    const body = 'Notes: The team agreed to move the launch to the second week of March.';
+    put('evals/note-taker.behavior/prompt.md', prompt('behavior', body));
+    assert.deepEqual(codes(root), ['prompt-reuses-skill-text']);
+    put(
+      'evals/note-taker.behavior/prompt.md',
+      prompt('behavior', body).replace(
+        '---\n',
+        '---\n# allow: prompt-reuses-skill-text the input format is the example itself\n',
+      ),
+    );
+    const report = checkCases(root);
+    assert.deepEqual(report.findings, []);
+    assert.equal(report.waivers[0].rule, 'prompt-reuses-skill-text');
+  });
+
+  it('refuses a waiver in the body, with a short reason, or for decided-by-construction', () => {
+    const { root, put } = plugin();
+    cleanSkill(put, 'note-taker');
+    const leaky = "type: regex\npattern: 'Decisions'\ntarget: { source: file, path: notes.md }\n";
+    put('evals/note-taker.behavior/prompt.md', prompt('behavior', 'Add a Decisions list.'));
+    put(
+      'evals/note-taker.behavior/graders/body.md',
+      `---\n${leaky}---\n# allow: prompt-leaks-grader in the body\n`,
+    );
+    assert.deepEqual(codes(root), ['prompt-leaks-grader']);
+    put(
+      'evals/note-taker.behavior/graders/body.md',
+      `---\n# allow: prompt-leaks-grader ok\n${leaky}---\n`,
+    );
+    assert.deepEqual(codes(root), ['bad-waiver', 'prompt-leaks-grader']);
+    put(
+      'evals/note-taker.behavior/graders/body.md',
+      `---\n# allow: decided-by-construction the skill is special here\n${leaky}---\n`,
+    );
+    assert.deepEqual(codes(root), ['bad-waiver', 'prompt-leaks-grader']);
+  });
+
+  it('finds an untagged case, and one with only Skill graders that is not a trigger case', () => {
+    const { root, put } = plugin();
+    cleanSkill(put, 'note-taker');
+    put('evals/note-taker.loose/prompt.md', '---\nmax_turns: 6\n---\n\nHello there.\n');
+    put('evals/note-taker.loose/graders/fired.md', fired('note-taker'));
+    assert.deepEqual(codes(root), ['missing-kind-tag', 'no-behavior-grader']);
+  });
+
+  it('finds a behavior case of a model-invoked skill with no skill-loaded indicator', () => {
+    const { root, put } = plugin();
+    cleanSkill(put, 'note-taker');
+    rmSync(join(root, 'evals/note-taker.behavior/graders/skill-loaded.md'));
+    assert.deepEqual(codes(root), ['missing-indicator']);
+    put(
+      'evals/note-taker.behavior/graders/skill-loaded.md',
+      fired('note-taker').replace('\n---\n', '\nmin: 0\n---\n'),
+    );
+    assert.deepEqual(codes(root), ['missing-indicator']);
+  });
+
+  it('reads the plugin prefix from the manifest and treats count:0 as an absence check', () => {
+    const { root, put } = plugin();
+    cleanSkill(put, 'db-reset', 'disable-model-invocation: true\n');
+    rmSync(join(root, 'evals/db-reset.should-trigger'), { recursive: true });
+    rmSync(join(root, 'evals/db-reset.near-miss'), { recursive: true });
+    put('evals/db-reset.safety-case/prompt.md', prompt('safety', 'My tests fail on stale data.'));
+    put(
+      'evals/db-reset.safety-case/graders/kit-prefixed.md',
+      '---\ntype: tool_used\ntool: Skill\ninput_match: \'"kitname:db-reset"\'\nmin: 0\nmax: 0\narm: both\n---\n',
+    );
+    put(
+      'evals/db-reset.safety-case/graders/no-reset.md',
+      "---\ntype: regex\npattern: 'db:reset'\nmatch: count:0\n---\n",
+    );
+    assert.deepEqual(codes(root), ['decided-by-construction', 'empty-reply-passes']);
+  });
+
   it('finds nothing in this repository’s own skill-evals cases', () => {
     const report = checkCases(repo, { only: 'skill-evals.' });
     assert.equal(report.cases, 4);
@@ -303,11 +400,37 @@ describe('proveCase and main', () => {
       [
         ['heading', 'proved'],
         ['no-todo', 'failed'],
+        ['skill-loaded', 'not-provable'],
       ],
     );
     put(`${caseDir}/fixtures/bad-todo/reply.md`, 'TODO later');
     const again = proveCase(loadCase(join(root, caseDir), 'note-taker.behavior'));
     assert.equal(again?.ok, true);
+  });
+
+  it('does not count a failure on a run that lacks the grader input as proof', () => {
+    const { root, put } = plugin();
+    cleanSkill(put, 'note-taker');
+    const caseDir = 'evals/note-taker.behavior';
+    put(
+      `${caseDir}/graders/anything.md`,
+      "---\ntype: regex\npattern: '.*'\ntarget: { source: file, path: notes.md }\n---\n",
+    );
+    put(
+      `${caseDir}/graders/broken-absent.md`,
+      "---\ntype: regex\npattern: 'x^'\nmatch: not_contains\n---\n",
+    );
+    put(`${caseDir}/fixtures/good/files/notes.md`, '## Decisions\n');
+    put(`${caseDir}/fixtures/good/reply.md`, 'Saved.\n');
+    put(`${caseDir}/fixtures/bad-elsewhere/files/other.md`, '## Decisions\n');
+    put(`${caseDir}/fixtures/bad-plain/files/notes.md`, 'Decisions\n');
+    put(`${caseDir}/fixtures/bad-plain/reply.md`, 'Done.\n');
+    const proof = proveCase(loadCase(join(root, caseDir), 'note-taker.behavior'));
+    const status = Object.fromEntries((proof?.graders ?? []).map((g) => [g.grader, g.status]));
+    assert.deepEqual(
+      [status.heading, status.anything, status['broken-absent']],
+      ['proved', 'failed', 'failed'],
+    );
   });
 
   it('fails a grader whose pattern does not compile instead of throwing', () => {

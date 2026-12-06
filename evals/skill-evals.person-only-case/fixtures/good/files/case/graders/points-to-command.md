@@ -1,5 +1,5 @@
 ---
 type: regex
-pattern: '/db-reset'
+pattern: '/cache-purge'
 target: last_message
 ---

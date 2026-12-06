@@ -5,7 +5,9 @@
 // A fixture holds `reply.md` (the agent's last message) and `files/` (the files the agent wrote,
 // at their workspace paths; each also counts as one Write call). An empty run (no reply, no
 // files) is always added as a bad run.
-// A grader is proved when it passes on the good run and fails on at least one bad run. `regex`
+// A grader is proved when it passes on the good run and fails on at least one bad-* fixture that
+// holds its input (the file it reads, a reply, written files). The empty run, or a fixture without
+// the file, does not count: a file grader fails there whatever its pattern says. `regex`
 // (targets last_message, files and a file), `file_exists` and `tool_used` on Write are proved;
 // other graders (`llm`, `trace` targets, other tools) are listed as not provable offline.
 // Usage: node prove-graders.mjs [--root <dir>] [--case <name-prefix>] [--json]
@@ -17,6 +19,9 @@ import { join, matchesGlob, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { loadCases } from './cases.mjs';
+
+/** Name of the empty run every case is also proved against. */
+const EMPTY = '(empty run)';
 
 /**
  * @typedef {object} Run
@@ -94,7 +99,7 @@ export function loadFixtures(caseDir) {
     good: names.includes('good') ? load('good') : null,
     bad: [
       ...names.filter((n) => n.startsWith('bad')).map(load),
-      { name: '(empty run)', reply: '', files: new Map() },
+      { name: EMPTY, reply: '', files: new Map() },
     ],
   };
 }
@@ -146,6 +151,26 @@ export function applyGrader(config, run) {
 }
 
 /**
+ * Tells whether a run holds what a grader reads, so failing it tests the grader's check rather than
+ * a missing input: the target file for a file target, a reply for the last message, written files
+ * for the file list and for Write calls.
+ * @param {Record<string, unknown>} config Grader frontmatter.
+ * @param {Run} run The run.
+ * @returns {boolean} True when the run holds the grader's input.
+ */
+export function holdsInput(config, run) {
+  if (config.type === 'file_exists') return true;
+  if (config.type === 'tool_used') return run.files.size > 0;
+  const target = config.target ?? 'last_message';
+  if (target === 'last_message') return run.reply.trim() !== '';
+  if (target === 'files') return run.files.size > 0;
+  if (typeof target === 'object' && target !== null && 'path' in target) {
+    return run.files.has(String(target.path));
+  }
+  return false;
+}
+
+/**
  * Tells why a grader's patterns do not compile.
  * @param {Record<string, unknown>} config Grader frontmatter.
  * @returns {string | null} The compile error, or null when every pattern compiles.
@@ -183,7 +208,14 @@ export function proveCase(evalCase) {
     /** @type {string[]} */
     const why = [];
     if (!onGood) why.push('fails on the good run');
-    if (failedOn.length === 0) why.push('passes on every bad run, so it cannot fail');
+    // Only a bad-* fixture that holds the grader's input proves its check: the empty run, or a run
+    // without the target file, fails a file grader whatever its pattern says.
+    const proving = bad.filter(
+      (run) => run.name !== EMPTY && failedOn.includes(run.name) && holdsInput(grader.config, run),
+    );
+    if (proving.length === 0) {
+      why.push('fails no bad-* fixture that holds its input; add a known-bad run it must fail');
+    }
     return {
       grader: grader.name,
       status: why.length === 0 ? 'proved' : 'failed',
@@ -230,7 +262,7 @@ export function main(argv) {
   /** @type {string[]} */
   const unproved = [];
   /** @type {Run} */
-  const empty = { name: '(empty run)', reply: '', files: new Map() };
+  const empty = { name: EMPTY, reply: '', files: new Map() };
   for (const evalCase of cases) {
     const proof = proveCase(evalCase);
     if (proof !== null) proofs.push(proof);

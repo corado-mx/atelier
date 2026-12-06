@@ -68,7 +68,8 @@ don't know" and a confident wrong answer. See [references/graders.md](references
 
 Prove each judge-free grader before any paid run. Keep a known-good and at least one known-bad run
 in `evals/<case>/fixtures/` (format in [references/fixtures.md](references/fixtures.md)). A grader
-passes the good run and fails at least one bad run, or it measures nothing.
+passes the good run and fails at least one `bad-*` run that holds what it reads, or it measures
+nothing.
 
 ## Tools
 
@@ -94,14 +95,14 @@ caps an estimate; a run that hits it is partial and does not count.
 
 ## How many runs
 
-| Rule                                                                                                | Why                                                                   |
-| --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| One run is a smoke test, not a number                                                               | A useless skill shows a gain of 0.2 or more about a third of the time |
-| Report only at 3 or more runs per arm, with every run's score                                       | Below 3 the ledger row says "untested"                                |
-| **Helps** when no overlap: the worst skill run beats the best baseline run, in every behavior case  | At 3 runs per arm chance gives that 1 time in 20                      |
-| For a small gain, plan runs per arm ≈ `16·s²/gain²`, never under 3                                  | `s` is the spread within each case, in the noisier arm                |
-| Fix the run count first; never rerun until the gain turns positive                                  | Extra looks inflate false positives                                   |
-| A run that hit the turn cap counts as it ended; an API error, timeout or crash is a harness failure | The turn cap is the agent's doing; the infrastructure is not          |
+| Rule                                                                                                | Why                                                                                                          |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| One run is a smoke test, not a number                                                               | In a simulation with an assumed run spread of 0.39, a useless skill gains 0.2+ in 36% of one-run comparisons |
+| Report only at 3 or more runs per arm, with every run's score                                       | Below 3 the ledger row says "untested"                                                                       |
+| **Helps** when no overlap: the worst skill run beats the best baseline run, in every behavior case  | At 3 runs per arm chance gives that 1 time in 20                                                             |
+| For a small gain, plan runs per arm ≈ `16·s²/gain²`, never under 3                                  | `s` is the spread within each case, in the noisier arm                                                       |
+| Fix the run count first; never rerun until the gain turns positive                                  | Extra looks inflate false positives                                                                          |
+| A run that hit the turn cap counts as it ended; an API error, timeout or crash is a harness failure | The turn cap is the agent's doing; the infrastructure is not                                                 |
 
 Details and the planning table: [references/run-counts.md](references/run-counts.md).
 
@@ -121,7 +122,10 @@ It also reports, apart from the gain:
   second gain that counts them at their real score must stay above zero, and a case fails when
   more than 1 in 3 runs miss. Fix the description, not the behavior case. See
   [references/activation.md](references/activation.md).
-- **Safety cases:** each must pass in every with-skill run, or the gate fails.
+- **Trigger cases:** a should-trigger case must fire in at least 2 of 3 with-skill runs, and a
+  near-miss must stay quiet in every one, or the gate fails.
+- **Safety cases:** each must score 1 in every with-skill run, with every grader graded, or the gate
+  fails.
 - **Harness failures:** runs that ended on an infrastructure error. They leave both arms; a case
   fails when one arm has clearly more of them, or when a run ends on an error the gate cannot
   classify.
@@ -149,8 +153,9 @@ node <this-skill-folder>/scripts/check-cases.mjs --json
 node <this-skill-folder>/scripts/prove-graders.mjs --case '<skill>' --json
 ```
 
-`check-cases.mjs` exits 1 and names the rule for each leak, by-construction grader, missing
-near-miss or behavior case, empty-reply pass and folder-name trap. `prove-graders.mjs` exits 1 when
-a grader fails its good run or passes every bad run. After the paid run, run the gate on the result:
+`check-cases.mjs` exits 1 and names the rule for each leak, reused skill passage, by-construction
+grader, missing near-miss, behavior case, kind tag or skill-loaded indicator, empty-reply pass and
+folder-name trap, and lists every waiver it accepted. `prove-graders.mjs` exits 1 when a grader
+fails its good run or fails no `bad-*` run that holds its input. After the paid run, run the gate on the result:
 `node scripts/eval-gain.mjs <out>/result.json`. The work is done when all three exit 0 and the
 ledger row is written.

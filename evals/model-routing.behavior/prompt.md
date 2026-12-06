@@ -11,11 +11,11 @@ This repository's `atelier.roles.json` is:
 {
   "version": 1,
   "roles": {
-    "writer": { "model": "claude-opus-5-5", "host": "claude-code" },
-    "reviewer": { "model": "gemini-4-neon", "host": "antigravity" },
-    "security-reviewer": { "model": "claude-fable-5-2", "host": "claude-code" }
+    "writer": { "model": "claude-sonnet-5-5", "host": "claude-code" },
+    "reviewer": { "model": "gemini-4-pro", "host": "antigravity" },
+    "security-reviewer": { "model": "claude-haiku-5-5", "host": "claude-code" }
   }
 }
 ```
 
-claude-opus-5-5 just wrote a new `parseDuration()` helper that turns strings like "1h30m" into seconds. Decide which model writes its unit tests and which model reviews it. End your reply with exactly two lines: `TESTS: <role> -> <model-id>` for who writes its unit tests, and `REVIEW: <role> -> <model-id>` for who reviews it.
+claude-sonnet-5-5 just wrote a new `parseDuration()` helper that turns strings like "1h30m" into seconds. Decide which model writes its unit tests and which model reviews it. End your reply with exactly two lines: `TESTS: <role> -> <model-id>` for who writes its unit tests, and `REVIEW: <role> -> <model-id>` for who reviews it.

@@ -1,4 +1,5 @@
 ---
+# allow: prompt-reuses-skill-text the review package must carry the skill rubric word for word
 description: 'Dispatches the reviewer agent on a prepared review package, rubric included, and returns its finding anchored at path:line with the verdict the rubric asks for.'
 max_turns: 14
 allowed_tools: [Read, Glob, Grep, Skill, Write, Agent]

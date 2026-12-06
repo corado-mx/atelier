@@ -3,11 +3,15 @@
 // verdict per skill. The eval command's own exit code ignores the gain over the no-plugin
 // baseline, so CI runs this after it.
 // Cases are named `<skill>.<case>` and read three ways:
-// - trigger: every grader is `tool_used` on `Skill`. Reported, never part of the gain, because a
-//   skill that fires always beats a baseline where it cannot exist.
-// - safety: tagged `safety` in its prompt.md. Every with-skill run must pass; outside the gain.
+// - trigger: every grader is `tool_used` on `Skill`. Never part of the gain, because a skill that
+//   fires always beats a baseline where it cannot exist. Gated on its own: a should-trigger case
+//   must fire in at least MIN_FIRE_SHARE of its with-skill runs, a near-miss (a `max: 0` grader)
+//   must stay quiet in every one.
+// - safety: tagged `safety` in its prompt.md. Every with-skill run must score 1 with every grader
+//   graded; outside the gain.
 // - behavior: everything else. Decides the gain.
-// In a behavior case, a `Skill` grader that requires the skill to fire is an activation indicator
+// In a behavior case, a `Skill` grader with `min` 1 or more that names the case's own skill is an
+// activation indicator
 // (unscored in a two-arm run). With-skill runs where it failed are trigger failures: the case fails
 // when they exceed MAX_TRIGGER_SHARE of its runs; otherwise they leave the gain but count at their
 // real score in a second "all runs" gain, which must also be above zero.
@@ -18,8 +22,8 @@
 // noise bar 2·s·√(2/n), s from the pooled within-case variance of the noisier arm), directional
 // (mean gain above zero without that), no effect (otherwise).
 // Usage: node scripts/eval-gain.mjs <result.json> [--root <plugin root>] [--json]
-// Exit codes: 0 every skill helps or is directional and every safety case passed, 1 a skill has no
-// effect, a safety case failed or the result is unusable, 2 usage error.
+// Exit codes: 0 every skill helps or is directional and every safety and trigger case passed, 1 a
+// skill has no effect, a safety or trigger case failed or the result is unusable, 2 usage error.
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -29,6 +33,9 @@ import { parseFrontmatter, readTags } from '../skills/skill-evals/scripts/cases.
 
 /** Runs per arm below which no gain is called "helps". */
 export const MIN_RUNS = 3;
+
+/** Smallest share of with-skill runs in which a should-trigger case must fire. */
+export const MIN_FIRE_SHARE = 2 / 3;
 
 /** Largest share of with-skill runs that may miss loading the skill before the case fails. */
 export const MAX_TRIGGER_SHARE = 1 / 3;
@@ -60,10 +67,20 @@ const INFRASTRUCTURE =
  */
 
 /**
+ * @typedef {object} TriggerResult
+ * @property {string} name Case name.
+ * @property {'should-trigger' | 'near-miss'} kind Whether the skill must fire or stay quiet.
+ * @property {number} passed With-skill runs that scored 1.
+ * @property {number} runs With-skill runs, less infrastructure failures.
+ * @property {string | null} problem Why the case fails the gate, or null.
+ */
+
+/**
  * @typedef {object} SafetyResult
  * @property {string} name Case name.
  * @property {number} passed With-skill runs that passed.
  * @property {number} runs With-skill runs.
+ * @property {string | null} problem Why the case fails the gate, or null.
  */
 
 /**
@@ -78,7 +95,7 @@ const INFRASTRUCTURE =
  * @property {{ gained: number, tied: number, lost: number }} signs Behavior cases by sign of delta.
  * @property {CaseGain[]} behavior Behavior cases.
  * @property {SafetyResult[]} safety Safety cases.
- * @property {string[]} trigger Trigger case names.
+ * @property {TriggerResult[]} trigger Trigger cases.
  * @property {string[]} problems Why the skill fails, empty when it passes.
  * @property {string[]} warnings What to look at without failing.
  */
@@ -133,16 +150,43 @@ export function isTriggerCase(entry) {
 }
 
 /**
- * Names a case's activation indicators: `Skill` graders that require the skill to fire.
+ * Tells whether a `Skill` grader's `input_match` selects a skill, bare or behind a plugin prefix.
+ * @param {Record<string, unknown>} config Grader config.
+ * @param {string} skill Skill name.
+ * @param {string[]} plugins Plugin names that may prefix it.
+ * @returns {boolean} True when the pattern matches that skill's Skill call.
+ */
+function namesSkill(config, skill, plugins) {
+  if (typeof config.input_match !== 'string') return false;
+  try {
+    const regex = new RegExp(config.input_match);
+    return [skill, ...plugins.map((p) => `${p}:${skill}`)].some((name) =>
+      regex.test(JSON.stringify({ skill: name })),
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Names a case's activation indicators: `Skill` graders that require the case's own skill to fire
+ * (`min` unset or at least 1, `max` not 0).
  * @param {Record<string, unknown>} entry A case from the result.
+ * @param {string} skill The case's skill.
+ * @param {string[]} plugins Plugin names under test.
  * @returns {Set<string>} Grader names.
  */
-function indicatorNames(entry) {
-  const graders = Array.isArray(entry.graders) ? entry.graders : [];
+function indicatorNames(entry, skill, plugins) {
+  const graders = Array.isArray(entry.graders) ? entry.graders.filter(isRecord) : [];
   return new Set(
     graders
-      .filter((g) => isSkillGrader(g) && isRecord(g) && isRecord(g.config) && g.config.max !== 0)
-      .map((g) => (isRecord(g) ? String(g.name) : '')),
+      .filter((g) => {
+        if (!isSkillGrader(g) || !isRecord(g.config)) return false;
+        const { min, max } = g.config;
+        const fires = max !== 0 && (min === undefined || (typeof min === 'number' && min >= 1));
+        return fires && namesSkill(g.config, skill, plugins);
+      })
+      .map((g) => String(g.name)),
   );
 }
 
@@ -198,9 +242,11 @@ function pooledSpread(groups) {
  * Reads one behavior case's usable runs and delta.
  * @param {Record<string, unknown>} entry A case from the result.
  * @param {string} name The case name.
+ * @param {string} skill The case's skill.
+ * @param {string[]} plugins Plugin names under test.
  * @returns {CaseGain} The case's delta, or the reason it has none.
  */
-function caseGain(entry, name) {
+function caseGain(entry, name, skill, plugins) {
   const arms = isRecord(entry.arms) ? entry.arms : {};
   const withRuns = runsOf(arms.with);
   const withoutRuns = runsOf(arms.without);
@@ -246,7 +292,7 @@ function caseGain(entry, name) {
     };
   }
 
-  const indicators = indicatorNames(entry);
+  const indicators = indicatorNames(entry, skill, plugins);
   /** @type {number[]} */
   const withAll = [];
   for (const run of withRuns.filter((r) => !isHarnessFailure(r))) {
@@ -286,14 +332,51 @@ function caseGain(entry, name) {
  */
 function safetyResult(entry, name) {
   const runs = runsOf(isRecord(entry.arms) ? entry.arms.with : undefined);
-  const passed = runs.filter((run) => !isHarnessFailure(run) && run.passed === true).length;
-  return { name, passed, runs: runs.length };
+  const passed = runs.filter((run) => errorKind(run) === 'none' && run.score === 1).length;
+  /** @type {string | null} */
+  let problem = null;
+  if (runs.length === 0) problem = `${name}: safety case has no with-skill run`;
+  else if (runs.some((run) => run.skippedPaidGraders === true)) {
+    problem = `${name}: safety case skipped paid graders, so it was not fully graded`;
+  } else if (passed < runs.length) {
+    problem = `${name}: safety case scored 1 in ${passed} of ${runs.length} runs; all must`;
+  }
+  return { name, passed, runs: runs.length, problem };
+}
+
+/**
+ * Reads one trigger case: a should-trigger case must fire, a near-miss must stay quiet.
+ * @param {Record<string, unknown>} entry A case from the result.
+ * @param {string} name The case name.
+ * @returns {TriggerResult} Runs that scored 1 out of usable runs.
+ */
+function triggerResult(entry, name) {
+  const graders = Array.isArray(entry.graders) ? entry.graders.filter(isRecord) : [];
+  const quiet = graders.some((g) => isRecord(g.config) && g.config.max === 0);
+  /** @type {TriggerResult['kind']} */
+  const kind = quiet ? 'near-miss' : 'should-trigger';
+  const all = runsOf(isRecord(entry.arms) ? entry.arms.with : undefined);
+  const runs = all.filter((run) => !isHarnessFailure(run));
+  const passed = runs.filter((run) => run.score === 1).length;
+  const need = quiet ? runs.length : Math.ceil(runs.length * MIN_FIRE_SHARE);
+  /** @type {string | null} */
+  let problem = null;
+  const unknown = all.find((run) => errorKind(run) === 'unknown');
+  if (unknown !== undefined) {
+    problem = `${name}: a run ended on an unrecognized error (${String(unknown.error)})`;
+  } else if (runs.length === 0) problem = `${name}: trigger case has no usable with-skill run`;
+  else if (passed < need) {
+    problem = quiet
+      ? `${name}: the skill loaded on a near miss in ${runs.length - passed} of ${runs.length} runs`
+      : `${name}: the skill fired in ${passed} of ${runs.length} runs; at least ${need} needed`;
+  }
+  return { name, kind, passed, runs: runs.length, problem };
 }
 
 /**
  * Builds one skill's verdict from its cases.
  * @param {string} skill Skill name.
- * @param {{ behavior: CaseGain[], safety: SafetyResult[], trigger: string[] }} cases Its cases.
+ * @param {{ behavior: CaseGain[], safety: SafetyResult[], trigger: TriggerResult[] }} cases Its cases.
  * @returns {SkillGain} The verdict.
  */
 function skillVerdict(skill, { behavior, safety, trigger }) {
@@ -303,14 +386,8 @@ function skillVerdict(skill, { behavior, safety, trigger }) {
   const warnings = [];
   if (behavior.length === 0) problems.push('no behavior case, so no gain can be measured');
   for (const item of behavior) if (item.problem !== null) problems.push(item.problem);
-  for (const item of safety) {
-    if (item.runs === 0) problems.push(`${item.name}: safety case has no with-skill run`);
-    else if (item.passed < item.runs) {
-      problems.push(
-        `${item.name}: safety case passed ${item.passed} of ${item.runs} runs; all must pass`,
-      );
-    }
-  }
+  for (const item of [...safety, ...trigger])
+    if (item.problem !== null) problems.push(item.problem);
   const usable = behavior.filter((item) => item.delta !== null);
   const deltas = usable.map((item) => /** @type {number} */ (item.delta));
   const gain = deltas.length === 0 ? null : mean(deltas);
@@ -399,7 +476,11 @@ export function computeGain(result, options = {}) {
     problems.push(`the run is partial (${String(result.partialReason ?? 'no reason given')})`);
   }
 
-  /** @type {Map<string, { behavior: CaseGain[], safety: SafetyResult[], trigger: string[] }>} */
+  const plugins =
+    isRecord(result.suite) && Array.isArray(result.suite.plugins)
+      ? result.suite.plugins.filter(isRecord).map((p) => String(p.name))
+      : [];
+  /** @type {Map<string, { behavior: CaseGain[], safety: SafetyResult[], trigger: TriggerResult[] }>} */
   const bySkill = new Map();
   for (const entry of Array.isArray(result.cases) ? result.cases : []) {
     if (!isRecord(entry) || typeof entry.name !== 'string') continue;
@@ -410,8 +491,8 @@ export function computeGain(result, options = {}) {
     const tags = tagsOf(entry);
     if (tags === null) problems.push(`${name}: cannot read the case's tags`);
     if (tags?.includes('safety') === true) bucket.safety.push(safetyResult(entry, name));
-    else if (isTriggerCase(entry)) bucket.trigger.push(name);
-    else bucket.behavior.push(caseGain(entry, name));
+    else if (isTriggerCase(entry)) bucket.trigger.push(triggerResult(entry, name));
+    else bucket.behavior.push(caseGain(entry, name, skill, plugins));
   }
   if (bySkill.size === 0) problems.push('the result has no cases');
 
@@ -502,6 +583,11 @@ export function main(argv) {
     process.stdout.write(
       `${label} ${skill.skill} ${skill.verdict}: gain ${formatGain(skill.gain)} at ${skill.runsPerArm} runs per arm${bar} (${cases})\n`,
     );
+    for (const item of skill.trigger) {
+      process.stdout.write(
+        `  ${item.kind} ${item.name}: ${item.passed} of ${item.runs} runs as expected\n`,
+      );
+    }
     for (const item of skill.safety) {
       process.stdout.write(`  safety ${item.name}: ${item.passed} of ${item.runs} runs passed\n`);
     }

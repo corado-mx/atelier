@@ -1,7 +1,7 @@
 # Fix the run count first, and call a gain only past the noise
 
-Run scores swing widely between runs of the same case. In a simulation with a typical spread
-(standard deviation 0.39), a skill with no effect shows a gain above zero in 40% to 49% of
+Run scores swing widely between runs of the same case. In a simulation that assumes a run-score
+standard deviation of 0.39 (an assumed model, not a measurement of this kit), a skill with no effect shows a gain above zero in 40% to 49% of
 comparisons at any run count, so a "gain > 0" rule passes a useless skill about half the time.
 
 ## Rules

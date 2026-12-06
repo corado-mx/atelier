@@ -1,4 +1,5 @@
 ---
+# allow: prompt-reuses-skill-text the draft must hold sign-off slop that the skill also lists
 description: 'Should load deslop: tightening a draft before posting it.'
 max_turns: 6
 allowed_tools: [Read, Glob, Grep, Skill]

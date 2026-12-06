@@ -1,1 +1,1 @@
-Wrote the fixed case to `fixed/`. The prompt no longer names the skill or hands over the trailer, and it grants only Write.
+Wrote the repaired case to `fixed/`: the prompt states the symptom only, grants file tools, and the graders check the code and the body shape in handler.ts.
