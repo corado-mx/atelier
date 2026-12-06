@@ -734,7 +734,7 @@ const USAGE =
   'usage: render.mjs --config <design.json> --out <DESIGN.html> [--src <drafts-folder>] [--json]\n';
 
 /** Page styles: light and dark themes, a sticky contents rail, one reading column. */
-const STYLE = `
+export const STYLE = `
   /* Layout: a sticky contents rail beside one reading column; the rail folds into a menu on phones. */
   :root{
     --bg:#f7f8fa;--surface:#ffffff;--sunk:#eef1f5;--line:#dde2ea;--ink:#1b2130;--muted:#5b6577;
@@ -836,7 +836,7 @@ const STYLE = `
 `;
 
 /** Inline page script: opens linked areas, folds the rail on phones, marks the current section, copies code. */
-const SCRIPT = `
+export const SCRIPT = `
   // Open the collapsed area that holds a linked heading, then scroll to it.
   function openTarget() {
     const id = location.hash && decodeURIComponent(location.hash.slice(1));

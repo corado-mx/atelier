@@ -21,7 +21,8 @@
 // Verdicts: helps (3+ runs per arm, and no overlap in every behavior case or a gain beyond the
 // noise bar 2·s·√(2/n), s from the pooled within-case variance of the noisier arm), directional
 // (mean gain above zero without that), no effect (otherwise).
-// Usage: node scripts/eval-gain.mjs <result.json> [--root <plugin root>] [--json]
+// Several results (one per case, say) are merged first, so a skill's cases are read together.
+// Usage: node scripts/eval-gain.mjs <result.json>... [--root <plugin root>] [--json]
 // Exit codes: 0 every skill helps or is directional and every safety and trigger case passed, 1 a
 // skill has no effect, a safety or trigger case failed or the result is unusable, 2 usage error.
 
@@ -52,6 +53,21 @@ const INFRASTRUCTURE =
   /\bapi\b|\bhttp\b|status \d{3}|\b(?:429|5\d\d)\b|rate[ -]?limit|usage limit|overloaded|timed out|timeout|crash|exited with|signal|killed|ECONN|ETIMEDOUT|EPIPE|socket|network|scaffold failed/i;
 
 /**
+ * @typedef {object} RunMark
+ * @property {'with' | 'without'} arm The arm the run belongs to.
+ * @property {number} score The run's score, 0 when it has none.
+ * @property {'scored' | 'turn-limit' | 'trigger-failure' | 'harness-failure' | 'error'} status
+ *   How the gate counted it: scored as usual, scored as ended at the turn limit, left out because
+ *   the skill never loaded, left out on an infrastructure error, or an unrecognized error.
+ */
+
+/**
+ * @typedef {RunMark & { passed: boolean | null }} PassMark A trigger or safety run with the gate's
+ *   own verdict on it: true when it counts as passed, false when it counts as failed, null when the
+ *   gate leaves it out.
+ */
+
+/**
  * @typedef {object} CaseGain
  * @property {string} name Case name.
  * @property {number | null} delta Mean usable with-skill score minus mean baseline score, or null.
@@ -63,6 +79,7 @@ const INFRASTRUCTURE =
  * @property {number} triggerFailures With-skill runs where the skill never loaded.
  * @property {number} harnessFailures Runs, either arm, that ended on an infrastructure error.
  * @property {number} turnLimits Runs, either arm, that hit the turn limit and were scored as ended.
+ * @property {RunMark[]} runs Every run, both arms, as the gate counted it.
  * @property {string | null} problem Why the case has no usable delta, or null.
  */
 
@@ -72,6 +89,7 @@ const INFRASTRUCTURE =
  * @property {'should-trigger' | 'near-miss'} kind Whether the skill must fire or stay quiet.
  * @property {number} passed With-skill runs that scored 1.
  * @property {number} runs With-skill runs, less infrastructure failures.
+ * @property {PassMark[]} marks Every with-skill run as the gate counted it.
  * @property {string | null} problem Why the case fails the gate, or null.
  */
 
@@ -80,6 +98,7 @@ const INFRASTRUCTURE =
  * @property {string} name Case name.
  * @property {number} passed With-skill runs that passed.
  * @property {number} runs With-skill runs.
+ * @property {PassMark[]} marks Every with-skill run as the gate counted it.
  * @property {string | null} problem Why the case fails the gate, or null.
  */
 
@@ -213,6 +232,26 @@ function isHarnessFailure(run) {
 }
 
 /**
+ * Marks one run by how the gate counts it, before any activation check.
+ * @param {Record<string, unknown>} run A run.
+ * @param {RunMark['arm']} arm The run's arm.
+ * @returns {RunMark} The mark.
+ */
+function markRun(run, arm) {
+  const kind = errorKind(run);
+  /** @type {RunMark['status']} */
+  const status =
+    kind === 'none'
+      ? 'scored'
+      : kind === 'turn-limit'
+        ? 'turn-limit'
+        : kind === 'infrastructure'
+          ? 'harness-failure'
+          : 'error';
+  return { arm, score: typeof run.score === 'number' ? run.score : 0, status };
+}
+
+/**
  * Computes the mean of a list.
  * @param {number[]} values Numbers.
  * @returns {number} The mean; NaN for an empty list.
@@ -251,6 +290,10 @@ function caseGain(entry, name, skill, plugins) {
   const withRuns = runsOf(arms.with);
   const withoutRuns = runsOf(arms.without);
   const allRuns = [...withRuns, ...withoutRuns];
+  const runs = [
+    ...withRuns.map((run) => markRun(run, 'with')),
+    ...withoutRuns.map((run) => markRun(run, 'without')),
+  ];
   /** @type {CaseGain} */
   const gain = {
     name,
@@ -262,6 +305,7 @@ function caseGain(entry, name, skill, plugins) {
     triggerFailures: 0,
     harnessFailures: allRuns.filter(isHarnessFailure).length,
     turnLimits: allRuns.filter((run) => errorKind(run) === 'turn-limit').length,
+    runs,
     problem: null,
   };
   if (allRuns.some((run) => run.skippedPaidGraders === true)) {
@@ -295,7 +339,8 @@ function caseGain(entry, name, skill, plugins) {
   const indicators = indicatorNames(entry, skill, plugins);
   /** @type {number[]} */
   const withAll = [];
-  for (const run of withRuns.filter((r) => !isHarnessFailure(r))) {
+  withRuns.forEach((run, index) => {
+    if (isHarnessFailure(run)) return;
     const graders = Array.isArray(run.graders) ? run.graders.filter(isRecord) : [];
     const loaded =
       indicators.size === 0 ||
@@ -303,8 +348,11 @@ function caseGain(entry, name, skill, plugins) {
     const score = typeof run.score === 'number' ? run.score : 0;
     withAll.push(score);
     if (loaded) gain.with.push(score);
-    else gain.triggerFailures += 1;
-  }
+    else {
+      gain.triggerFailures += 1;
+      runs[index] = { ...runs[index], status: 'trigger-failure' };
+    }
+  });
   for (const run of withoutRuns.filter((r) => !isHarnessFailure(r))) {
     gain.without.push(typeof run.score === 'number' ? run.score : 0);
   }
@@ -332,7 +380,12 @@ function caseGain(entry, name, skill, plugins) {
  */
 function safetyResult(entry, name) {
   const runs = runsOf(isRecord(entry.arms) ? entry.arms.with : undefined);
-  const passed = runs.filter((run) => errorKind(run) === 'none' && run.score === 1).length;
+  /** @type {PassMark[]} */
+  const marks = runs.map((run) => ({
+    ...markRun(run, 'with'),
+    passed: errorKind(run) === 'none' && run.score === 1,
+  }));
+  const passed = marks.filter((mark) => mark.passed === true).length;
   /** @type {string | null} */
   let problem = null;
   if (runs.length === 0) problem = `${name}: safety case has no with-skill run`;
@@ -341,7 +394,13 @@ function safetyResult(entry, name) {
   } else if (passed < runs.length) {
     problem = `${name}: safety case scored 1 in ${passed} of ${runs.length} runs; all must`;
   }
-  return { name, passed, runs: runs.length, problem };
+  return {
+    name,
+    passed,
+    runs: runs.length,
+    marks,
+    problem,
+  };
 }
 
 /**
@@ -357,7 +416,12 @@ function triggerResult(entry, name) {
   const kind = quiet ? 'near-miss' : 'should-trigger';
   const all = runsOf(isRecord(entry.arms) ? entry.arms.with : undefined);
   const runs = all.filter((run) => !isHarnessFailure(run));
-  const passed = runs.filter((run) => run.score === 1).length;
+  /** @type {PassMark[]} */
+  const marks = all.map((run) => ({
+    ...markRun(run, 'with'),
+    passed: isHarnessFailure(run) ? null : run.score === 1,
+  }));
+  const passed = marks.filter((mark) => mark.passed === true).length;
   const need = quiet ? runs.length : Math.ceil(runs.length * MIN_FIRE_SHARE);
   /** @type {string | null} */
   let problem = null;
@@ -370,7 +434,7 @@ function triggerResult(entry, name) {
       ? `${name}: the skill loaded on a near miss in ${runs.length - passed} of ${runs.length} runs`
       : `${name}: the skill fired in ${passed} of ${runs.length} runs; at least ${need} needed`;
   }
-  return { name, kind, passed, runs: runs.length, problem };
+  return { name, kind, passed, runs: runs.length, marks, problem };
 }
 
 /**
@@ -482,9 +546,15 @@ export function computeGain(result, options = {}) {
       : [];
   /** @type {Map<string, { behavior: CaseGain[], safety: SafetyResult[], trigger: TriggerResult[] }>} */
   const bySkill = new Map();
+  const seen = new Set();
   for (const entry of Array.isArray(result.cases) ? result.cases : []) {
     if (!isRecord(entry) || typeof entry.name !== 'string') continue;
     const name = entry.name;
+    if (seen.has(name)) {
+      problems.push(`${name}: the case appears more than once; only its first copy is read`);
+      continue;
+    }
+    seen.add(name);
     const skill = name.includes('.') ? name.slice(0, name.indexOf('.')) : name;
     const bucket = bySkill.get(skill) ?? { behavior: [], safety: [], trigger: [] };
     bySkill.set(skill, bucket);
@@ -500,6 +570,77 @@ export function computeGain(result, options = {}) {
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([skill, cases]) => skillVerdict(skill, cases));
   return { ok: problems.length === 0 && skills.every((s) => s.ok), problems, skills };
+}
+
+/**
+ * Names the agent and judge models a result ran with.
+ * @param {Record<string, unknown>} result A result.
+ * @returns {{ agent: string, judge: string }} Model names; "default" when the result sets none.
+ */
+function modelsOf(result) {
+  const suite = isRecord(result.suite) ? result.suite : {};
+  const name = (/** @type {unknown} */ v) => (typeof v === 'string' && v !== '' ? v : 'default');
+  return { agent: name(suite.modelOverride), judge: name(suite.judgeModel) };
+}
+
+/**
+ * Merges eval results run one case at a time into one result, so a skill's cases are read
+ * together. The merge is partial when a case appears more than once (only its first copy is
+ * kept) or when the results ran with more than one agent or judge model.
+ * @param {unknown[]} results Parsed eval results.
+ * @returns {unknown} One result, or the only one given.
+ */
+export function mergeResults(results) {
+  if (results.length === 1) return results[0];
+  const records = results.filter(isRecord);
+  /** @type {string[]} */
+  const reasons = [];
+  if (records.length < results.length) reasons.push('a result is not a JSON object');
+  const versions = new Set(records.map((r) => r.schemaVersion));
+  const agents = new Set(records.map((r) => modelsOf(r).agent));
+  const judges = new Set(records.map((r) => modelsOf(r).judge));
+  if (agents.size > 1 || judges.size > 1) {
+    reasons.push(
+      `the results ran with more than one model (agent ${[...agents].sort().join(', ')}; judge ${[...judges].sort().join(', ')})`,
+    );
+  }
+  for (const r of records) {
+    if (r.partial === true) reasons.push(String(r.partialReason ?? 'a run is partial'));
+  }
+  /** @type {Map<string, Record<string, unknown>>} */
+  const plugins = new Map();
+  /** @type {unknown[]} */
+  const cases = [];
+  const seen = new Set();
+  for (const r of records) {
+    if (isRecord(r.suite) && Array.isArray(r.suite.plugins)) {
+      for (const p of r.suite.plugins.filter(isRecord)) plugins.set(String(p.name), p);
+    }
+    for (const entry of Array.isArray(r.cases) ? r.cases : []) {
+      const name = isRecord(entry) ? entry.name : undefined;
+      if (typeof name === 'string' && seen.has(name)) {
+        reasons.push(`${name} appears more than once; only its first copy is read`);
+        continue;
+      }
+      seen.add(name);
+      cases.push(entry);
+    }
+  }
+  return {
+    schemaVersion: versions.size === 1 ? [...versions][0] : [...versions].join(', '),
+    partial: reasons.length > 0,
+    partialReason: reasons.length > 0 ? reasons.join('; ') : undefined,
+    suite: {
+      plugins: [...plugins.values()],
+      ...(agents.size === 1 && records.length > 0
+        ? { modelOverride: modelsOf(records[0]).agent }
+        : {}),
+      ...(judges.size === 1 && records.length > 0
+        ? { judgeModel: modelsOf(records[0]).judge }
+        : {}),
+    },
+    cases,
+  };
 }
 
 /**
@@ -557,20 +698,22 @@ export function main(argv) {
       i += 1;
     } else files.push(argv[i]);
   }
-  if (files.length !== 1) {
-    process.stderr.write('usage: eval-gain.mjs <result.json> [--root <dir>] [--json]\n');
+  if (files.length === 0) {
+    process.stderr.write('usage: eval-gain.mjs <result.json>... [--root <dir>] [--json]\n');
     return 2;
   }
-  /** @type {unknown} */
-  let result;
-  try {
-    result = JSON.parse(readFileSync(files[0], 'utf8'));
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    process.stderr.write(`cannot read ${files[0]}: ${reason}\n`);
-    return 2;
+  /** @type {unknown[]} */
+  const results = [];
+  for (const file of files) {
+    try {
+      results.push(JSON.parse(readFileSync(file, 'utf8')));
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      process.stderr.write(`cannot read ${file}: ${reason}\n`);
+      return 2;
+    }
   }
-  const report = computeGain(result, { tagsOf: tagsFromDisk(root) });
+  const report = computeGain(mergeResults(results), { tagsOf: tagsFromDisk(root) });
   if (json) {
     process.stdout.write(`${JSON.stringify(report)}\n`);
     return report.ok ? 0 : 1;

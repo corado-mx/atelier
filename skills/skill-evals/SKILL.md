@@ -21,6 +21,9 @@ rewritten, not merged.
 6. **Measure:** both arms, at least 3 runs per arm, on the model people use.
 7. **Read the verdict** with the gain gate. Read activation apart from behavior.
 8. **Record** the result in `docs/evidence.md`, even when it is no effect.
+9. **Publish the page:** after a benchmark, render `docs/benchmarks/<date>/BENCHMARK.html`, commit
+   it, and link it from `docs/evidence.md`. Raw reports stay out of the repository (see
+   "Benchmark page").
 
 ## Case kinds
 
@@ -145,6 +148,21 @@ One row per skill in `docs/evidence.md`: the verdict, model, runs per arm, date,
 grants, cost, each case's gain with per-run scores, and the trigger failures. Keep replaced results
 on the row. See [references/ledger.md](references/ledger.md).
 
+## Benchmark page
+
+After a benchmark, render every report into one page and commit it with the ledger update:
+
+```sh
+node <this-skill-folder>/scripts/report-html.mjs <bench-folder> \
+  [--history docs/benchmarks/<earlier-date>/BENCHMARK.html] --json
+```
+
+It reads every `result.json` under the folder as one benchmark, takes each verdict from the gain
+gate, and writes `docs/benchmarks/<date>/BENCHMARK.html`: a summary, each skill's dot plot of every
+run in both arms (runs left out are marked), trigger and safety results per run, and each skill's
+gain over the earlier pages. Pass `--dry-run` to write nothing. Add the page under "Benchmark
+pages" in `docs/evidence.md`. See [references/benchmark-page.md](references/benchmark-page.md).
+
 ## Check
 
 Run these from the repository root before any paid run, and fix every finding:
@@ -157,6 +175,15 @@ node <this-skill-folder>/scripts/prove-graders.mjs --case '<skill>' --json
 `check-cases.mjs` exits 1 and names the rule for each leak, reused skill passage, by-construction
 grader, missing near-miss, behavior case, kind tag or skill-loaded indicator, empty-reply pass and
 folder-name trap, and lists every waiver it accepted. `prove-graders.mjs` exits 1 when a grader
-fails its good run or fails no `bad-*` run that holds its input. After the paid run, run the gate on the result:
-`node scripts/eval-gain.mjs <out>/result.json`. The work is done when all three exit 0 and the
-ledger row is written.
+fails its good run or fails no `bad-*` run that holds its input.
+
+After the paid run, run the gate on every report, then render the page:
+
+```sh
+node scripts/eval-gain.mjs <out>/result.json
+node <this-skill-folder>/scripts/report-html.mjs <out> --json
+```
+
+The gate exits 1 on no effect or a failed case; `report-html.mjs` exits 1 when the page fails its
+own link and script checks. The work is done when the checks and the gate exit 0, the page renders,
+and the page and the ledger row are committed.

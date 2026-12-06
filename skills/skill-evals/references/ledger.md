@@ -15,6 +15,7 @@ row without the model, run count and grants cannot be compared with the next run
 - Each behavior case's gain with every run's score, and the trigger failures and harness failures.
 - Each safety case: runs passed out of runs.
 - Replaced results, with why they were replaced.
+- The benchmark page the result comes from, `docs/benchmarks/<date>/BENCHMARK.html`.
 
 ## Wrong
 

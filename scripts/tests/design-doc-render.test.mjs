@@ -9,6 +9,8 @@ import {
   loadDependencies,
   main,
   renderPage,
+  SCRIPT,
+  STYLE,
   validateConfig,
 } from '../../skills/design-doc/scripts/render.mjs';
 
@@ -319,5 +321,13 @@ describe('main: writes only a page that passes', () => {
   it('exits 2 on an unknown flag', async () => {
     const { result } = await quiet(() => main(['--nope']));
     assert.equal(result, 2);
+  });
+});
+
+describe('shared page style', () => {
+  it('matches the committed design page, so other pages that import it share its look', () => {
+    const page = readFileSync('docs/design/agent-kit/DESIGN.html', 'utf8');
+    assert.ok(page.includes(`<style>${STYLE}</style></head>`));
+    assert.ok(page.includes(`<script>${SCRIPT}</script>`));
   });
 });
