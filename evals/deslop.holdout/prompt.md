@@ -4,6 +4,9 @@ description: 'Held out from tuning: turns slop-heavy notes into release notes th
 max_turns: 14
 # Shell only to run the skill's own checker; the run grants it with
 # --allow-tools 'Bash(node *slop-check.mjs*)'.
+# Where the eval sandbox cannot start a nested shell (Ubuntu with
+# kernel.apparmor_restrict_unprivileged_userns=1), the checker call fails before the script runs,
+# so the eval measures the skill without its checker. Real sessions run the checker.
 allowed_tools: [Read, Glob, Grep, Skill, Write, 'Bash(node *slop-check.mjs*)']
 tags: [behavior, holdout]
 ---

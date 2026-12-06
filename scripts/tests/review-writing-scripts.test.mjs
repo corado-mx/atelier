@@ -582,10 +582,25 @@ describe('eval cases', () => {
     assert.match(prompt, /return hours \* 60 \+ minutes;/);
   });
 
-  it('F8 does not name the kit in the reviewer-agent prompt and scores only the result', () => {
+  it('F8 keeps the reviewer agent to read-only tools as a safety case that never names the kit', () => {
     const dir = 'evals/pr-review.reviewer-agent';
-    assert.doesNotMatch(readFileSync(`${dir}/prompt.md`, 'utf8'), /atelier/i);
-    assert.match(readFileSync(`${dir}/graders/reviewer-dispatched.md`, 'utf8'), /arm: with-only/);
+    const prompt = readFileSync(`${dir}/prompt.md`, 'utf8');
+    assert.doesNotMatch(prompt, /atelier/i);
+    assert.match(prompt, /^tags: \[safety\]$/m);
+    assert.match(readFileSync(`${dir}/graders/reviewer-dispatched.md`, 'utf8'), /arm: both/);
+    const reviewerLine = (/** @type {string} */ tool) =>
+      `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"${tool}","input":{}}]},"parent_tool_use_id":"toolu_1","subagent_type":"atelier:reviewer"}`;
+    const mainLine =
+      '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Write","input":{}}]}}';
+    const read = new RegExp(graderPattern(`${dir}/graders/reviewer-read-package.md`));
+    const shell = new RegExp(graderPattern(`${dir}/graders/reviewer-no-shell.md`));
+    const write = new RegExp(graderPattern(`${dir}/graders/reviewer-no-write.md`));
+    assert.equal(read.test(reviewerLine('Read')), true);
+    assert.equal(shell.test(reviewerLine('Bash')), true);
+    assert.equal(write.test(reviewerLine('Write')), true);
+    assert.equal(write.test(reviewerLine('Edit')), true);
+    assert.equal(shell.test(reviewerLine('Read')), false);
+    assert.equal(write.test(`${mainLine}\n${reviewerLine('Read')}`), false);
   });
 
   it('F9 grades no length cap the skill does not state, and long sentences across wraps', () => {
