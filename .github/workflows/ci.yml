@@ -27,14 +27,17 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: package.json
-          cache: pnpm
+
+      - name: Setup pnpm (version from packageManager)
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./package.json").packageManager.split("@")[1]')"
+          npm install --global --no-fund --no-audit "pnpm@${version}"
 
       - name: Install dependencies (zero warnings)
         shell: bash
@@ -59,14 +62,17 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: package.json
-          cache: pnpm
+
+      - name: Setup pnpm (version from packageManager)
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./package.json").packageManager.split("@")[1]')"
+          npm install --global --no-fund --no-audit "pnpm@${version}"
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -85,14 +91,17 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: package.json
-          cache: pnpm
+
+      - name: Setup pnpm (version from packageManager)
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./package.json").packageManager.split("@")[1]')"
+          npm install --global --no-fund --no-audit "pnpm@${version}"
 
       - name: Audit advisories
         run: pnpm audit --audit-level=info
@@ -132,12 +141,10 @@ jobs:
           "$tmp/actionlint"
 
       - name: Run zizmor
-        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
-        with:
-          inputs: .github/workflows/
-          version: 1.33.1
-          strict-collection: true
-          advanced-security: false
+        shell: bash
+        env:
+          ZIZMOR_VERSION: 1.33.1
+        run: pipx run "zizmor==${ZIZMOR_VERSION}" --strict-collection --no-online-audits .github/workflows/
 
   gitleaks:
     name: Gitleaks
