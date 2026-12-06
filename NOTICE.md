@@ -4,3 +4,7 @@ Third-party files copied or adapted in this repository, with their source commit
 
 | File | Source | Commit | License |
 | ---- | ------ | ------ | ------- |
+| `skills/handoff/SKILL.md` | [mattpocock/skills](https://github.com/mattpocock/skills) `skills/productivity/handoff/SKILL.md` (adapted) | `c31e1691f9d22911b0819d8bf8e4624fdf190a9f` | MIT, Copyright (c) 2026 Matt Pocock |
+| `skills/handoff/SKILL.md`, `skills/handoff/references/brief-template.md` | [mattpocock/skills](https://github.com/mattpocock/skills) `skills/engineering/triage/AGENT-BRIEF.md` (adapted) | `c31e1691f9d22911b0819d8bf8e4624fdf190a9f` | MIT, Copyright (c) 2026 Matt Pocock |
+| `skills/using-atelier/SKILL.md` | [cursor/plugins](https://github.com/cursor/plugins) `pstack/skills/poteto-mode/SKILL.md` (adapted: hub-and-leaves structure) | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT, Copyright (c) 2026 Lauren Tan |
+| `skills/model-routing/SKILL.md`, `skills/model-routing/references/atelier.roles.example.json` | [cursor/plugins](https://github.com/cursor/plugins) `pstack/skills/setup-pstack/SKILL.md` (idea only: per-role model file; no text copied) | `ab87fbc2134ca71833bfb23e44ac4cb398960053` | MIT, Copyright (c) 2026 Lauren Tan |

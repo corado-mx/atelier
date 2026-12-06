@@ -1,0 +1,51 @@
+---
+name: using-atelier
+description: Routes a task to the atelier skill that fits it, and explains how the atelier kit is installed, checked and updated in a project. Use when asked which atelier skill fits a task, what atelier provides, or how to install, check or update the kit. Not for general questions about tools, libraries or models.
+---
+
+# Using atelier
+
+atelier is one agent kit for Claude Code and Google Antigravity. Every skill is also a slash command
+(Claude Code namespaces them as `/atelier:<skill>`). This skill is the index: it picks a skill, then
+gets out of the way.
+
+## Pick a skill
+
+Read the row's skill before you act on it. Never quote a skill you have not loaded in this session.
+
+| Skill | Use it when | Not for |
+|---|---|---|
+| `using-atelier` | You need to know which atelier skill fits, or how the kit is installed | Doing the task itself |
+| `model-routing` | Choosing which model writes, reviews or security-reviews a change, or dispatching work to a subagent or another host | Comparing model prices or features in general |
+| `handoff` | Stopping mid-task, or passing work to another agent, model or host in a fresh session | Summaries for people, PR descriptions, commit messages |
+| `author-kit-item` | Adding or changing a skill, subagent or hook in atelier itself | Writing skills for other plugins, or editing project code |
+
+Later waves add rows here. A row names one skill, when to use it, and the nearest task it is not for.
+
+## How to route
+
+1. Match the task against "Use it when". If two rows fit, pick the one whose "Not for" column does not
+   exclude the task.
+2. If a task needs several skills, list them in the order they run, for example `model-routing` to
+   choose the reviewer, then `handoff` to write the reviewer's brief.
+3. If no row fits, say "no atelier skill fits" and carry on without one. Do not stretch a skill to
+   cover a task it was not written for.
+
+## Install, check and update
+
+The kit installs per project, never into a user's global folders, and always at a pinned version.
+
+| Action | Command | What it does |
+|---|---|---|
+| Install | `npx @corado-mx/atelier@<version> install` | Puts skills, agents and hooks in place for both hosts and writes `atelier.lock.json` |
+| Check | `npx @corado-mx/atelier@<version> doctor --json` | Reports missing files, host versions and drift from the lock |
+| Update | `npx @corado-mx/atelier@<version> sync` | Brings installed files in line with the version in the lock |
+
+Read the version from `atelier.lock.json`. Never run an unpinned `npx @corado-mx/atelier`.
+If the lock exists but skill files are missing, the kit is "not installed" in this clone: run the
+pinned install.
+
+## Check
+
+End by naming the chosen skill (or "no atelier skill fits") and loading it. The name must be a row in
+the table above; if it is not, the routing failed.

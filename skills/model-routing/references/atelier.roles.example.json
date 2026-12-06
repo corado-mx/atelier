@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "roles": {
+    "writer": { "model": "claude-opus-5-5", "host": "claude-code" },
+    "reviewer": { "model": "gemini-4-neon", "host": "antigravity" },
+    "security-reviewer": { "model": "claude-fable-5-2", "host": "claude-code" }
+  }
+}

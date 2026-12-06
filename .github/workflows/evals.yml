@@ -1,0 +1,68 @@
+# Runs the plugin's eval suite against a model, only after a maintainer has read the pull request and
+# added the `run-evals` label. The run executes the PR's skills and hooks, so it never runs for forks,
+# runs inside a container, and gets the model key as its only secret.
+name: evals
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions: {}
+
+concurrency:
+  group: evals-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  evals:
+    if: >-
+      github.event.label.name == 'run-evals' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    container:
+      # node:24-bookworm-slim
+      image: node@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f
+    env:
+      CLAUDE_CODE_VERSION: 2.1.332
+      EVAL_MODEL: claude-sonnet-5-5
+      JUDGE_MODEL: claude-haiku-5-5
+    steps:
+      - name: Check out the pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Claude Code
+        run: npm install --global --ignore-scripts "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
+
+      - name: Validate the plugin
+        run: claude plugin validate .
+
+      - name: Run the eval suite
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: >-
+          claude plugin eval .
+          --trust-plugin
+          --no-publish
+          --json evals-result.json
+          --threshold 0.67
+          --model "$EVAL_MODEL"
+          --judge-model "$JUDGE_MODEL"
+          --max-cost-usd 15
+          --allow-tools Write
+
+      - name: Fail when a skill does not beat the no-skill baseline
+        if: ${{ !cancelled() && hashFiles('evals-result.json') != '' }}
+        run: node scripts/eval-gain.mjs evals-result.json
+
+      - name: Keep the result
+        if: ${{ !cancelled() && hashFiles('evals-result.json') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evals-result
+          path: evals-result.json
+          retention-days: 30
