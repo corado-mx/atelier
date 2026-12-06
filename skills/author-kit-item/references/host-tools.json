@@ -1,0 +1,15 @@
+{
+  "description": "Agent tool names per host, keyed by action. null means the host documents no tool for the action; leave it out of that host's agent file. Both hosts take tools as a YAML list.",
+  "sources": {
+    "claude-code": "https://code.claude.com/docs/en/sub-agents",
+    "antigravity": "https://antigravity.google/docs/subagents"
+  },
+  "actions": {
+    "read-file": { "claude-code": "Read", "antigravity": "read_file" },
+    "search-content": { "claude-code": "Grep", "antigravity": null },
+    "find-files": { "claude-code": "Glob", "antigravity": null },
+    "edit-file": { "claude-code": "Edit", "antigravity": "edit_file" },
+    "write-file": { "claude-code": "Write", "antigravity": "write_file" },
+    "run-command": { "claude-code": "Bash", "antigravity": "run_command" }
+  }
+}

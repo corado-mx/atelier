@@ -1,0 +1,12 @@
+{
+  "name": "atelier",
+  "description": "The corado-mx agent kit: skills, subagents and hooks for planning, writing, reviewing, testing and releasing code, shared by Claude Code and Google Antigravity.",
+  "version": "0.1.0",
+  "author": {
+    "name": "corado-mx"
+  },
+  "homepage": "https://github.com/corado-mx/atelier",
+  "repository": "https://github.com/corado-mx/atelier",
+  "license": "MIT",
+  "keywords": ["agent-kit", "skills", "code-review", "handoff", "model-routing"]
+}

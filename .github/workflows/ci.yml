@@ -160,6 +160,29 @@ jobs:
           tar -xzf "$archive" -C "$tmp" gitleaks
           "$tmp/gitleaks" git --verbose --redact --no-banner
 
+  skills:
+    name: Skills
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check skills against the skill rules
+        run: pnpm check:skills
+
+      - name: Test the kit scripts
+        run: pnpm test:scripts
+
   check:
     name: check
     if: ${{ !cancelled() }}
@@ -169,6 +192,7 @@ jobs:
       - audit
       - workflows
       - gitleaks
+      - skills
     runs-on: ubuntu-latest
     permissions:
       contents: read # check out the gate script

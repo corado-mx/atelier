@@ -29,5 +29,10 @@ runs:
         curl -fsSL "https://github.com/pnpm/pnpm/releases/download/v${PNPM_VERSION}/pnpm-linux-x64.tar.gz" -o "$archive"
         echo "${PNPM_SHA256}  ${archive}" | sha256sum -c -
         tar -xzf "$archive" -C "$dir"
-        sudo ln -sf "${dir}/pnpm" /usr/local/bin/pnpm
+        # Job containers run as root and have no sudo.
+        if [ "$(id -u)" -eq 0 ]; then
+          ln -sf "${dir}/pnpm" /usr/local/bin/pnpm
+        else
+          sudo ln -sf "${dir}/pnpm" /usr/local/bin/pnpm
+        fi
         pnpm --version

@@ -1,0 +1,88 @@
+# Runs the plugin's eval suite against a model. The run executes the PR's skills, so:
+# - it starts only when a maintainer adds the `run-evals` label, and never for forks;
+# - the job uses the `evals` environment, whose required reviewer approves every run, because the
+#   label check lives in the PR's own copy of this file and a same-repository branch can remove it;
+# - the model key lives only in that environment, and must be a spend-capped key used for nothing
+#   else;
+# - it runs in a container and fails before the key is used if the plugin ships hooks, MCP servers or
+#   LSP servers, since those run outside the agent sandbox under --trust-plugin.
+name: Evals
+
+on:
+  pull_request:
+    types:
+      - labeled
+
+permissions: {}
+
+jobs:
+  evals:
+    name: Evals
+    if: >-
+      github.event.label.name == 'run-evals' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    environment: evals
+    timeout-minutes: 60
+    # Job-level, so a different label added during a run skips without cancelling it.
+    concurrency:
+      group: evals-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+    container:
+      # node:26.14.0-bookworm
+      image: node@sha256:9f86aa4ebc43c4d83c6c53ed61ec5b969a5204c6c59af9ff36a1d566b9b6218f
+    env:
+      # Pinned in tools/eval-cli/package.json and its lockfile; no install scripts run.
+      CLAUDE: tools/eval-cli/node_modules/@anthropic-ai/claude-code-linux-x64/claude
+      EVAL_MODEL: claude-sonnet-5-5
+      JUDGE_MODEL: claude-haiku-5-5
+    steps:
+      - name: Checkout pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup
+
+      - name: Install the pinned Claude Code CLI
+        run: pnpm install --frozen-lockfile --dir tools/eval-cli
+
+      - name: Validate the plugin
+        # Not --strict: the root CLAUDE.md that AGENTS.md layering needs is also the plugin root,
+        # and the validator warns that a plugin-root CLAUDE.md is not loaded.
+        run: '"$CLAUDE" plugin validate .'
+
+      - name: Refuse hooks, MCP servers and LSP servers in the plugin
+        run: node scripts/check-eval-plugin.mjs
+
+      # The target path `.` loads this repository as the plugin under test, so no --plugin-dir is
+      # needed; each run also gets a no-plugin baseline arm.
+      # `Write(*)` pre-approves writes only in each run's own working folder.
+      - name: Run the eval suite
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: >-
+          "$CLAUDE" plugin eval .
+          --trust-plugin
+          --no-publish
+          --json evals-result.json
+          --threshold 0.67
+          --model "$EVAL_MODEL"
+          --judge-model "$JUDGE_MODEL"
+          --max-cost-usd 15
+          --allow-tools 'Write(*)'
+
+      - name: Fail when a skill does not beat the no-skill baseline
+        if: ${{ !cancelled() && hashFiles('evals-result.json') != '' }}
+        run: node scripts/eval-gain.mjs evals-result.json
+
+      - name: Keep the result
+        if: ${{ !cancelled() && hashFiles('evals-result.json') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evals-result
+          path: evals-result.json
+          retention-days: 30

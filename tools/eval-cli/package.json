@@ -1,0 +1,9 @@
+{
+  "name": "atelier-evals-tools",
+  "private": true,
+  "description": "Pins the Claude Code CLI (linux-x64 glibc build, no install scripts) that the eval workflow runs, with its own lockfile.",
+  "type": "module",
+  "devDependencies": {
+    "@anthropic-ai/claude-code-linux-x64": "2.1.332"
+  }
+}
