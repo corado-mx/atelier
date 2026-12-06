@@ -13,12 +13,15 @@ gets out of the way.
 
 Read the row's skill before you act on it. Never quote a skill you have not loaded in this session.
 
-| Skill             | Use it when                                                                                                          | Not for                                                   |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| `using-atelier`   | You need to know which atelier skill fits, or how the kit is installed                                               | Doing the task itself                                     |
-| `model-routing`   | Choosing which model writes, reviews or security-reviews a change, or dispatching work to a subagent or another host | Comparing model prices or features in general             |
-| `handoff`         | Stopping mid-task, or passing work to another agent, model or host in a fresh session                                | Summaries for people, PR descriptions, commit messages    |
-| `author-kit-item` | Adding or changing a skill, subagent or hook in atelier itself                                                       | Writing skills for other plugins, or editing project code |
+| Skill                 | Use it when                                                                                                          | Not for                                                   |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `using-atelier`       | You need to know which atelier skill fits, or how the kit is installed                                               | Doing the task itself                                     |
+| `model-routing`       | Choosing which model writes, reviews or security-reviews a change, or dispatching work to a subagent or another host | Comparing model prices or features in general             |
+| `pr-review`           | Reviewing a PR, a branch or the changes since a commit, and printing or posting the verdict                          | Fixing findings, or replying to review comments           |
+| `leaving-pr-comments` | Posting or drafting a GitHub review, PR comment or reply to a reviewer or bot                                        | PR descriptions, commit messages, issue tickets           |
+| `deslop`              | Any text for people before it is posted: PR bodies, comments, tickets, commit messages, docs                         | Code, or text the user wants posted word for word         |
+| `handoff`             | Stopping mid-task, or passing work to another agent, model or host in a fresh session                                | Summaries for people, PR descriptions, commit messages    |
+| `author-kit-item`     | Adding or changing a skill, subagent or hook in atelier itself                                                       | Writing skills for other plugins, or editing project code |
 
 Later waves add rows here. A row names one skill, when to use it, and the nearest task it is not for.
 
