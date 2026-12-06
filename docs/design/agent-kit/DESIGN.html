@@ -334,7 +334,7 @@
 </tr>
 <tr>
 <td>Skeleton: services</td>
-<td><code>hexagonal-architecture</code> (adapt citypaul), <code>composition-root</code>, <code>api-contract</code> (zod → OpenAPI → typed client → oasdiff), <code>drizzle-migrations</code> (add-only rules on top of the vendor skill), <code>python-tool-contract</code>, <code>new-package</code>, <code>new-app</code> (write). <code>new-app</code> starts an app from the platform&#39;s app template, which ships the full test layout (<code>test/formal</code> included) and the release workflow, and points to <code>testing-strategy</code> and <code>release-train</code>, so every app is built for the test stack and the release process from its first commit</td>
+<td><code>hexagonal-architecture</code> (adapt citypaul), <code>composition-root</code>, <code>api-contract</code> (zod → OpenAPI → typed client → oasdiff), <code>drizzle-migrations</code> (add-only rules on top of the vendor skill), <code>python-tool-contract</code>, <code>new-package</code>, <code>new-app</code> (write). <code>new-app</code> starts an app from the platform&#39;s app template, with the full test layout and the release workflow. It points to <code>testing-strategy</code> and <code>release-train</code>. <code>test/formal/</code> is added with the app&#39;s first law</td>
 <td>write: the contract chain is uncovered (<a href="#programming">programming</a>)</td>
 </tr>
 <tr>
@@ -354,7 +354,7 @@
 </tr>
 <tr>
 <td>Install from vendors</td>
-<td>Storybook, shadcn/ui, Playwright (<code>playwright-cli</code>), Drizzle (its skill ships only in a release candidate today, so we wait for a stable release), Turborepo, Sentry</td>
+<td>Storybook, shadcn/ui, Playwright (<code>playwright-cli</code>), fast-check (<code>javascript-testing-expert</code>, optional), Drizzle (its skill ships only in a release candidate today, so we wait for a stable release), Turborepo, Sentry</td>
 <td><code>atelier doctor</code> detects them and says how to install. We never copy them.</td>
 </tr>
 </tbody></table></div>
@@ -409,7 +409,7 @@
 <tr>
 <td>Guard self-protection</td>
 <td><code>PreToolUse</code> on edit, write and shell tools</td>
-<td>deny changes to <code>.claude/settings*.json</code>, <code>.agents/hooks.json</code>, <code>.agents/plugins/</code>, <code>.claude/skills/atelier/</code>, <code>.atelier/</code>, <code>atelier.lock.json</code> and <code>.mcp.json</code> except through <code>atelier install</code> or <code>sync</code>. A changed settings file reloads mid-session, so this rule protects every other one</td>
+<td>deny changes to <code>.claude/settings*.json</code> (at the root and in every package), <code>.agents/hooks.json</code>, <code>.agents/plugins/</code>, <code>.claude/skills/atelier/</code>, <code>.atelier/</code>, <code>atelier.lock.json</code> and <code>.mcp.json</code> except through <code>atelier install</code> or <code>sync</code>. A changed settings file reloads mid-session, so this rule protects every other one</td>
 <td>first</td>
 </tr>
 <tr>
@@ -517,7 +517,7 @@ evals/&lt;skill&gt;.&lt;case&gt;/   at the plugin root, where claude plugin eval
 </thead>
 <tbody><tr>
 <td><code>.claude/skills/atelier/</code></td>
-<td>the kit as a Claude Code plugin folder, with <code>.claude-plugin/plugin.json</code>. Claude Code loads it as <code>atelier@skills-dir</code> only in a folder someone trusted in an interactive session. Headless runs (<code>claude -p</code>, CI, evals) and untrusted clones or worktrees skip it, so they pass <code>--plugin-dir .claude/skills/atelier</code> or set <code>CLAUDE_CODE_PLUGIN_DIRS</code>; the CI template does this, and <code>doctor</code> reports it. Guards do not depend on this folder.</td>
+<td>the kit as a Claude Code plugin folder, with <code>.claude-plugin/plugin.json</code>. Claude Code is expected to load it as <code>atelier@skills-dir</code> only in a folder someone trusted in an interactive session (interactive runs are not yet tested). Headless runs (<code>claude -p</code>, CI, evals) and untrusted clones or worktrees skip it, so they pass <code>--plugin-dir .claude/skills/atelier</code> or set <code>CLAUDE_CODE_PLUGIN_DIRS</code>; the CI template does this, and <code>doctor</code> reports it. Guards do not depend on this folder.</td>
 </tr>
 <tr>
 <td><code>.agents/plugins/atelier/</code></td>
@@ -525,7 +525,7 @@ evals/&lt;skill&gt;.&lt;case&gt;/   at the plugin root, where claude plugin eval
 </tr>
 <tr>
 <td><code>.claude/settings.json</code>, <code>.agents/hooks.json</code></td>
-<td>hook registrations, merged into existing files, never replacing them. Hooks live in settings because settings hooks run in every mode, headless included, with no trust prompt. Claude Code reads <code>.claude/settings.json</code> only from the folder a session starts in, and <code>$CLAUDE_PROJECT_DIR</code> is that folder, so a session started inside a monorepo package would run no guards. <code>install</code> therefore also writes a small settings file in each package that registers the same guard, and the guard finds the repo root with <code>git rev-parse --show-toplevel</code>. Hook commands never use absolute paths, so they work in every git worktree.</td>
+<td>hook registrations, merged into existing files, never replacing them. Hooks live in settings because settings hooks run in every mode, headless included, with no trust prompt. Claude Code reads <code>.claude/settings.json</code> only from the folder a session starts in, and <code>$CLAUDE_PROJECT_DIR</code> is that folder, so a session started inside a monorepo package would run no guards. <code>install</code> therefore also writes <code>&lt;package&gt;/.claude/settings.json</code> in every workspace package (from <code>pnpm-workspace.yaml</code>, or each folder below the root with a <code>package.json</code> or <code>pyproject.toml</code>). It registers the same guard through a path relative to the package, written at install time (<code>node &quot;$CLAUDE_PROJECT_DIR/../../.atelier/guard.mjs&quot;</code>), and the guard confirms the root with <code>git rev-parse --show-toplevel</code>. Claude Code runs hook commands in bash on every platform, Git Bash on Windows. Antigravity&#39;s behavior in a package folder is still untested. Hook commands never use absolute paths, so they work in every git worktree.</td>
 </tr>
 <tr>
 <td><code>.atelier/guard.mjs</code></td>
@@ -541,7 +541,7 @@ evals/&lt;skill&gt;.&lt;case&gt;/   at the plugin root, where claude plugin eval
 </tr>
 <tr>
 <td><code>atelier.lock.json</code></td>
-<td>kit version, a content hash for every file the kit owns, and, for shared files such as <code>.claude/settings.json</code>, the exact entries it merged with a hash of each</td>
+<td>kit version, the chosen profile with every added and removed skill, a content hash for every file the kit owns, and, for shared files such as every <code>.claude/settings.json</code>, the exact entries it merged with a hash of each</td>
 </tr>
 </tbody></table></div>
 <p>It never writes to <code>~/.claude</code>, <code>~/.gemini</code> or any other user folder, and <code>doctor</code> warns when it finds atelier there.</p>
@@ -567,7 +567,7 @@ evals/&lt;skill&gt;.&lt;case&gt;/   at the plugin root, where claude plugin eval
 </tr>
 <tr>
 <td><code>SessionStart</code> context reaches the model, and nothing from <code>.agents/</code> leaks into Claude Code</td>
-<td>The rule card and per-host trees work (confirmed)</td>
+<td>The rule card works in Claude Code (confirmed); the Antigravity tree has passed only Antigravity&#39;s validator</td>
 </tr>
 <tr>
 <td>Headless runs and untrusted clones skip the <code>@skills-dir</code> plugin</td>
@@ -623,6 +623,7 @@ evals/&lt;skill&gt;.&lt;case&gt;/   at the plugin root, where claude plugin eval
 <td>the server skills (OpenTofu, Ansible, Caddy, Tailscale, secrets, backups) and the infrastructure guard</td>
 </tr>
 </tbody></table></div>
+<p>The exact list lives in the kit as data, <code>profiles.json</code> (profile, then skills and guards), and <code>doctor</code> prints it. Core guards are the first-wave hooks; profile guards, such as the infrastructure guard in <code>ops</code>, come only with their profile. When detection finds no type, the repo gets the core only and <code>doctor</code> warns. A monorepo with mixed packages picks its main type and adds the rest with <code>--add</code>.</p>
 <p><code>doctor</code> detects the repo type from its files (for example <code>pyproject.toml</code>, an app manifest, or OpenTofu files) and reports when the installed profile does not match. <code>install --profile &lt;name&gt;</code> picks a profile, <code>--add &lt;skill&gt;</code> and <code>--remove &lt;skill&gt;</code> adjust the optional skills, and removing a core skill or a guard is refused. <code>atelier.lock.json</code> records the profile and every addition and removal, so <code>sync</code> keeps the same selection.</p>
 <h3 id="what-goes-into-git">What goes into git</h3>
 <p>Decided: option B. Guards are committed and skills are installed. See <a href="#decision">Decision</a>.</p>
@@ -758,9 +759,9 @@ evals/&lt;skill&gt;.&lt;case&gt;/   at the plugin root, where claude plugin eval
 <td>an image reaches stable only after passing every earlier gate</td>
 </tr>
 </tbody></table></div>
-<p>People own <code>test/formal/LAWS.bend</code>: one <code>law &lt;name&gt;:</code> per rule. Agents write <code>PROOF.bend</code>, which proves each law with a definition of the same name. The model they prove is a pure Bend rewrite of the TypeScript rule, kept in its own files, with a deliberately broken twin that must fail the check, so a check that stops failing is caught.</p>
-<p>A proof covers the model, not the TypeScript. So each law has a fast-check property titled <code>law:&lt;name&gt;</code> that tests the real code against a TypeScript reference written to follow the model. <code>scripts/check-laws.mjs</code> (Node, no dependencies) reads the laws and the Vitest JSON report of the run that just finished, and fails when a law has no passing property, a <code>law:</code> test names no law, a name repeats, or no laws were found. It reads the report, not the source, because static listing can miss the curried <code>test.prop(...)(&#39;law:&lt;name&gt;&#39;)</code> form. Matching names do not prove matching meaning, so reviewers compare the two statements. Importing the compiled model (<code>bend -o model.mjs</code>) as the reference is a later, test-only option.</p>
-<p><strong>CI.</strong> Every pull request runs <code>BEND_NO_TELEMETRY=1 bend test/formal/PROOF.bend --check-only</code>, which exits 0 with <code>ALL PROOFS CHECK</code> or 1 with <code>SOME PROOFS FAIL</code>; without the variable, Bend checks for updates and prints a notice our warning rule would catch. Nightly adds <code>--verdict</code>, which checks again with a kernel proven in Lean. Bend&#39;s documented installer cannot pin a version, so CI downloads the release archive and checks a committed SHA-256, like the other tools.</p>
+<p>People own <code>test/formal/LAWS.bend</code>: one <code>law &lt;name&gt;:</code> per rule. CODEOWNERS covers it, and the guard asks before an agent edits it. Agents write <code>PROOF.bend</code>, which proves each law with a definition of the same name. The model they prove is a pure Bend rewrite of the TypeScript rule, kept in its own files. Each model has a deliberately broken twin in <code>test/formal/broken/</code>, and CI expects the check to fail on every twin, so a check that stops failing is caught.</p>
+<p>A proof covers the model, not the TypeScript. So each law has a fast-check property titled <code>law:&lt;name&gt;</code> that tests the real code against a TypeScript reference written to follow the model. <code>check-laws.mjs</code> (Node, no dependencies, shipped in the <code>property-testing</code> skill&#39;s <code>scripts/</code> folder) reads the laws and the Vitest JSON report of the run that just finished, and fails when a law has no passing property, a <code>law:</code> test names no law, a name repeats, or no laws were found. It reads the report, not the source, because static listing can miss the curried <code>test.prop(...)(&#39;law:&lt;name&gt;&#39;)</code> form. That <code>test.prop</code> titles reach the JSON report unchanged is expected but not yet confirmed; the <code>property-testing</code> evals confirm it first. Matching names do not prove matching meaning, so reviewers compare the two statements. Importing the compiled model (<code>bend -o model.mjs</code>) as the reference is a later, test-only option.</p>
+<p><strong>CI.</strong> Every pull request runs <code>BEND_NO_TELEMETRY=1 bend test/formal/PROOF.bend --check-only</code>, which exits 0 with <code>ALL PROOFS CHECK</code> or 1 with <code>SOME PROOFS FAIL</code>; without the variable, Bend checks for updates and prints a notice our warning rule would catch. Nightly adds <code>--verdict</code>, which checks again with a kernel proven in Lean (it needs Lean 4.34.0, also pinned). None of this has run yet: before any repo depends on it, a CI spike runs the pinned archive on GitHub&#39;s runners, confirms the exit codes and CPU support, and times <code>--verdict</code>, which stays off until then. Bend&#39;s documented installer cannot pin a version, so CI downloads the release archive and checks a committed SHA-256, like the other tools.</p>
 <h3 id="coding-guidelines">Coding guidelines</h3>
 <div class="table"><table>
 <thead>
@@ -844,7 +845,7 @@ evals/&lt;skill&gt;.&lt;case&gt;/   at the plugin root, where claude plugin eval
 <p><strong>Workflows.</strong> Top-level <code>permissions: {}</code>, with each job granting only what it needs. Every action, including GitHub&#39;s own, is pinned to a full commit SHA (zizmor&#39;s default policy; some published hardening guides exempt <code>actions/*</code>, and we do not). Node 24 action majors only, since GitHub removed Node 20 from its runners. No PR code checked out in <code>pull_request_target</code> or <code>workflow_run</code>.</p>
 <p><strong>Publishing.</strong> npm packages (the CLI and shared configs) are versioned with Changesets and published with npm trusted publishing (OIDC, with provenance) from a separate job that only receives the built tarballs, as t3code and tRPC do. No npm token exists, and each package&#39;s npm settings disallow token publishing, so a leaked token could not publish either. Container images for the platform are built once and promoted by retagging the same digest with <code>crane tag</code>, which keeps the digest unchanged.</p>
 <p><strong>LTS safe.</strong> Runtimes and toolchains use LTS lines only: the latest Node LTS (<code>.node-version</code> and <code>engines</code>), never the Current line, and the LTS or stable channel of anything else that has one. Dependencies, pnpm (<code>packageManager</code> field) and TypeScript use their latest stable release, never a pre-release, beta or release candidate. GitHub Actions are pinned to the full commit SHA of their latest release, with the version in a comment.</p>
-<p><strong>One noted exception: Bend 2.</strong> It is under three months old, with 41 versions in seven weeks, no LTS line, and a checker its own README calls unproven. We use it for verification only, never at runtime, pinned to one exact version and archive hash, and updated by hand after reading the changelog. Quint is the fallback if proofs cost too much.</p>
+<p><strong>One noted exception: Bend 2.</strong> It is under three months old, with 41 versions in seven weeks, no LTS line, and a checker its own README calls unproven. We use it for verification only, never at runtime, pinned to one exact version and archive hash (Lean, for the nightly <code>--verdict</code>, too), and updated by hand after reading the changelog. Quint is the fallback if proofs cost too much.</p>
 <p><strong>Renovate keeps it current.</strong> It follows Node&#39;s LTS line only, ignores unstable versions, and waits a <code>minimumReleaseAge</code> of 3 days before adopting a new version, and only counts that age from a published release timestamp. A release that is pulled within days for being malicious or broken is then much less likely to land. Updates are grouped. Patch and minor updates merge automatically when CI is green, except GitHub Actions, the toolchain (Node, pnpm, TypeScript), <code>@corado-mx/*</code> packages including the kit, and vendor skills; those, and every major, open a PR for review. Security fixes skip the waiting period but are never auto-merged.</p>
 <p><strong>CI fails on any warning.</strong></p>
 <div class="table"><table>
@@ -921,7 +922,7 @@ Say what you could not check. &quot;Tests pass&quot; is not enough; CI shows tha
 
 Part of &lt;!-- ticket id --&gt;</code></pre></figure>
 <p> Security-sensitive changes, including any hook, get an extra review from the security reviewer role.</p>
-<p>CODEOWNERS requires a human for <code>.github/</code>, the agent configuration paths (<code>.claude/</code>, <code>.agents/</code>, <code>.atelier/</code>, <code>atelier.lock.json</code>, <code>.mcp.json</code>) and the gate policy files. GitHub runs a pull request&#39;s own workflow files, so this review, not the workflow, is what stops a PR from weakening its own gate.</p>
+<p>CODEOWNERS requires a human for <code>.github/</code>, the agent configuration paths (<code>**/.claude/</code>, <code>.agents/</code>, <code>.atelier/</code>, <code>atelier.lock.json</code>, <code>.mcp.json</code>), every <code>test/formal/LAWS.bend</code> and the gate policy files. GitHub runs a pull request&#39;s own workflow files, so this review, not the workflow, is what stops a PR from weakening its own gate.</p>
 <p>Bot pull requests follow their own rule. Renovate and the Changesets release PR are exempt from the ticket-id rules for branches and titles and from the model-record rule. Renovate patch and minor updates merge on a green <code>check</code> with no review; majors, and any bot PR that touches workflows or hooks, wait for a human.</p>
 <h2 id="testing-the-kit">Testing the kit</h2>
 <div class="table"><table>
@@ -984,7 +985,7 @@ Part of &lt;!-- ticket id --&gt;</code></pre></figure>
 <h2 id="build-order">Build order</h2>
 <p>Each outcome is checkable. The design was approved on 2026-12-06, and each outcome now has one build ticket.</p>
 <ol>
-<li><strong>Loading is proven on both hosts.</strong> A spike shows, in a fresh clone, a new worktree, a monorepo subfolder session, a non-interactive run and a cloud session, that a plugin folder in <code>.claude/skills/</code> and <code>.agents/plugins/</code> loads skills, agents and hooks; that the Antigravity hook names and its <code>SessionStart</code> event fire; whether <code>.agents/plugins.json</code> can point at the Claude folder without leaking files between hosts; how long a guarded call takes; whether Antigravity asks for trust before running <code>.agents/hooks.json</code> and which folder its hooks run in; and what each host does when it first opens a repo that carries hook files.</li>
+<li><strong>Loading is proven on both hosts.</strong> Claude Code&#39;s headless runs, clones, worktrees and monorepo packages are done (see &quot;What the loading spike showed&quot;). Still open: Antigravity sessions, interactive Claude Code after the trust prompt, and cloud sessions on both hosts.</li>
 <li><strong>atelier has its own <code>AGENTS.md</code> and one-line <code>CLAUDE.md</code>,</strong> <code>NOTICE.md</code>, Renovate, and a CI with the static checks, gitleaks and every zero-warning check, green with zero warnings.</li>
 <li><strong>The shared configs and CI template are published,</strong> with a test per rule that proves the rule fails on a violation.</li>
 <li><strong>The CLI installs per project:</strong> <code>install</code>, <code>doctor</code> and <code>uninstall</code>, with <code>--json</code>, <code>--dry-run</code>, the lock file and fakes for every port, published to npm.</li>
@@ -1013,7 +1014,7 @@ Part of &lt;!-- ticket id --&gt;</code></pre></figure>
 </tr>
 <tr>
 <td>B. Guards committed, skills installed (chosen)</td>
-<td><code>atelier.lock.json</code>, the hook registrations in <code>.claude/settings.json</code> and <code>.agents/hooks.json</code>, and the bundled guard <code>.atelier/guard.mjs</code></td>
+<td><code>atelier.lock.json</code>, the hook registrations in <code>.claude/settings.json</code> (at the root and in every package) and <code>.agents/hooks.json</code>, and the bundled guard <code>.atelier/guard.mjs</code></td>
 <td>Guards work in every worktree and clone, offline, with no npm call per tool use. CI checks that the committed guard and registrations match, byte for byte, the files in the published package version named in the lock, so they cannot drift or be edited by hand. CODEOWNERS sends any change to those paths to a human, and Renovate never auto-merges kit updates. Skills and agents stay git-excluded: in repos with a <code>package.json</code>, <code>@corado-mx/atelier</code> is a pinned devDependency and a <code>prepare</code> script runs <code>atelier install</code> after <code>pnpm install</code>; elsewhere the <code>SessionStart</code> card tells the agent to run the pinned <code>npx</code> install. <code>doctor</code> reports a lock with missing skill files as &quot;not installed&quot;, not as an error.</td>
 </tr>
 <tr>
