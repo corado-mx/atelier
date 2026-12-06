@@ -71,6 +71,8 @@ node <this-skill-folder>/scripts/check-plan.mjs <plan.json> --json
 ```
 
 It fails when a status or label is set before the team's list was looked up, an issue is created
-without a search for it, a new ticket is not in Backlog, a relation names an unknown issue, or a
-ticket's text breaks a rule above. Check a single ticket with `--ticket <ticket.md>`. After sending,
+without a search for it, a new ticket's status is not exactly `Backlog`, a relation or parent names
+an unknown issue, a ticket's text breaks a rule above, or a comment names a ticket id or holds a
+secret. Ticket ids count only for the team keys the plan uses. Check a single ticket with
+`--ticket <ticket.md> --team <KEY>`. After sending,
 the read-back in step 9 is the check: any mismatch means fix it in Linear and read it again.

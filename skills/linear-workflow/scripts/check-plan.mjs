@@ -3,7 +3,7 @@
 // them, new tickets go to Backlog, blockers are relations, and every ticket text reads well for
 // someone who never saw the conversation.
 // Usage: node check-plan.mjs <plan.json> [--json]
-//        node check-plan.mjs --ticket <ticket.md> [--json]
+//        node check-plan.mjs --ticket <ticket.md> [--team <KEY>]... [--json]
 // Exit codes: 0 pass, 1 the plan or ticket fails a check, 2 usage error or unreadable file.
 
 import { readFileSync } from 'node:fs';
@@ -26,21 +26,47 @@ export const OPERATIONS = [
 /** The status every new ticket starts in. */
 export const NEW_TICKET_STATUS = 'Backlog';
 
-/** Prefixes that look like ticket ids but name standards or encodings (UTF-8, SHA-256). */
+/**
+ * Prefixes that look like ticket ids but name standards, models or versions (UTF-8, GPT-4). Used
+ * only when no team key is known.
+ */
 const NOT_TICKET_PREFIXES = new Set([
   'AES',
+  'COVID',
   'CVE',
+  'ECMA',
   'ES',
+  'GPT',
   'HTTP',
   'IEC',
+  'IPV',
   'ISO',
   'MD',
+  'PEP',
   'RFC',
   'SHA',
   'SSL',
   'TLS',
   'UTF',
+  'WCAG',
 ]);
+
+/** A Linear team key, the part of an issue id before the dash. */
+const TEAM_KEY = /^[A-Z][A-Z0-9]{1,9}$/;
+
+/** Patterns that look like credentials. Each has a stable name for the report. */
+export const SECRET_PATTERNS = [
+  { name: 'anthropic-or-openai-key', pattern: /\bsk-(?:ant-|live-|proj-)?[A-Za-z0-9_-]{16,}/ },
+  { name: 'github-token', pattern: /\b(?:ghp|gho|ghs|ghu|github_pat)_[A-Za-z0-9_]{20,}/ },
+  { name: 'linear-api-key', pattern: /\blin_(?:api|oauth)_[A-Za-z0-9]{20,}/ },
+  { name: 'aws-access-key', pattern: /\bAKIA[0-9A-Z]{16}\b/ },
+  { name: 'slack-token', pattern: /\bxox[abpors]-[A-Za-z0-9-]{10,}/ },
+  { name: 'private-key', pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----/ },
+  {
+    name: 'assigned-secret',
+    pattern: /\b(?:password|passwd|secret|token|api[_-]?key)\s*[:=]\s*['"]?[^\s'"]{8,}/i,
+  },
+];
 
 /** Phrases that only make sense to someone who was in the conversation. */
 export const CONTEXT_PHRASES = [
@@ -84,7 +110,7 @@ function stripCode(text) {
  */
 function splitAgentNotes(text) {
   const lines = text.split(/\r?\n/);
-  const start = lines.findIndex((line) => /^\+\+\+\s*Agent notes\s*$/i.test(line));
+  const start = lines.findIndex((line) => /^\+\+\+ *Agent notes *$/.test(line));
   if (start === -1) return { human: text, notes: null, notesLast: true, notesClosed: true };
   const rest = lines.slice(start + 1);
   const end = rest.findIndex((line) => /^\+\+\+\s*$/.test(line));
@@ -100,21 +126,99 @@ function splitAgentNotes(text) {
 /**
  * Finds ticket ids such as ENG-123 in text.
  * @param {string} text Text without code.
- * @returns {string[]} Ids found, standards such as UTF-8 left out.
+ * @param {ReadonlySet<string> | null} [teamKeys] Team keys to look for. When empty or null, any
+ *   key counts except standards and model names such as UTF-8 or GPT-4.
+ * @returns {string[]} Ids found.
  */
-export function findTicketIds(text) {
+export function findTicketIds(text, teamKeys = null) {
   return [...text.matchAll(/\b([A-Z][A-Z0-9]{1,9})-\d+\b/g)]
-    .filter((match) => !NOT_TICKET_PREFIXES.has(match[1]))
+    .filter((match) =>
+      teamKeys !== null && teamKeys.size > 0
+        ? teamKeys.has(match[1])
+        : !NOT_TICKET_PREFIXES.has(match[1]),
+    )
     .map((match) => match[0]);
+}
+
+/**
+ * Finds the body of a heading's section, skipping headings inside code fences.
+ * @param {string} text Markdown.
+ * @param {RegExp} heading Matches the heading line.
+ * @returns {string | null} The section's text, code included, or null when there is no heading.
+ */
+function sectionBody(text, heading) {
+  const lines = text.split('\n');
+  let inFence = false;
+  /** @type {string[] | null} */
+  let body = null;
+  for (const line of lines) {
+    const fence = /^(?:```|~~~)/.test(line);
+    if (!inFence && /^#{1,4}\s/.test(line)) {
+      if (body !== null) break;
+      if (heading.test(line)) {
+        body = [];
+        continue;
+      }
+    }
+    if (fence) inFence = !inFence;
+    if (body !== null) body.push(line);
+  }
+  return body === null ? null : body.join('\n');
+}
+
+/**
+ * Reports ticket ids, conversation words and secrets in text people read.
+ * @param {string} prose Text without code.
+ * @param {string} raw Text with code, for the secret check.
+ * @param {ReadonlySet<string> | null} teamKeys Team keys to look for.
+ * @param {(code: string, message: string) => void} fail Records a failure.
+ * @returns {void}
+ */
+function checkWording(prose, raw, teamKeys, fail) {
+  for (const id of new Set(findTicketIds(prose, teamKeys))) {
+    fail(
+      'ticket-id-in-text',
+      `Names ${id} in the text; link it as a relation or parent, not in prose.`,
+    );
+  }
+  for (const phrase of CONTEXT_PHRASES) {
+    const found = phrase.exec(prose);
+    if (found !== null) {
+      fail('needs-the-conversation', `"${found[0]}" only makes sense to someone who was there.`);
+    }
+  }
+  for (const { name, pattern } of SECRET_PATTERNS) {
+    if (pattern.test(raw)) fail('secret', `Looks like a credential (${name}); remove it.`);
+  }
+}
+
+/**
+ * Checks the text of a comment: no ticket ids, conversation words or secrets.
+ * @param {string} text Comment Markdown.
+ * @param {string} [where] Label for the report.
+ * @param {ReadonlySet<string> | null} [teamKeys] Team keys to look for.
+ * @returns {Failure[]} Failures; empty when the comment passes.
+ */
+export function checkComment(text, where = 'comment', teamKeys = null) {
+  /** @type {Failure[]} */
+  const failures = [];
+  if (text.trim() === '') {
+    return [{ code: 'comment-empty', where, message: 'The comment has no text.' }];
+  }
+  checkWording(stripCode(text), text, teamKeys, (code, message) => {
+    failures.push({ code, where, message });
+  });
+  return failures;
 }
 
 /**
  * Checks the text of one ticket.
  * @param {string} text Ticket Markdown.
  * @param {string} [where] Label for the report.
+ * @param {ReadonlySet<string> | null} [teamKeys] Team keys to look for in ticket ids.
  * @returns {Failure[]} Failures; empty when the ticket passes.
  */
-export function checkTicket(text, where = 'ticket') {
+export function checkTicket(text, where = 'ticket', teamKeys = null) {
   /** @type {Failure[]} */
   const failures = [];
   /**
@@ -144,35 +248,22 @@ export function checkTicket(text, where = 'ticket') {
     fail('steps-missing', 'Add numbered steps ("1. ...").');
   }
 
-  const doneWhen = /^#{1,4}\s*Done when\s*:?\s*$/im.exec(prose);
+  // Read the section from the text with code, so a fenced command counts as a check.
+  const doneWhen = sectionBody(human, /^#{1,4} *Done when *:? *$/);
   if (doneWhen === null) {
     fail('done-when-missing', 'Add a "## Done when" section with checks someone else can run.');
-  } else {
-    const rest = prose.slice(doneWhen.index + doneWhen[0].length);
-    const next = /^#{1,4}\s/m.exec(rest);
-    const body = (next === null ? rest : rest.slice(0, next.index)).trim();
-    if (body === '') fail('done-when-empty', 'The "Done when" section is empty.');
+  } else if (doneWhen.trim() === '') {
+    fail('done-when-empty', 'The "Done when" section is empty.');
   }
 
-  for (const id of new Set(findTicketIds(prose))) {
-    fail(
-      'ticket-id-in-text',
-      `Names ${id} in the text; link it as a relation or parent, not in prose.`,
-    );
-  }
-  if (/^\s*(?:#{1,4}\s*|[-*]\s*)?(?:\*\*)?blocked by\b/im.test(prose)) {
-    fail('blocker-in-text', 'Lists blockers in the text; add them as blocking relations.');
-  }
-  for (const phrase of CONTEXT_PHRASES) {
-    const found = phrase.exec(prose);
-    if (found !== null) {
-      fail('needs-the-conversation', `"${found[0]}" only makes sense to someone who was there.`);
-    }
+  checkWording(prose, text, teamKeys, fail);
+  if (/\bblocked by\b/i.test(prose)) {
+    fail('blocker-in-text', 'Names a blocker in the text; add it as a blocking relation.');
   }
 
   if (notes === null) {
-    if (/^#{1,4}\s*Agent notes\b/im.test(prose)) {
-      fail('agent-notes-open', 'Put agent notes in a collapsed "+++ Agent notes" block.');
+    if (/^(?:#{1,4}\s*|\+\+\+\s*)Agent notes\b/im.test(prose)) {
+      fail('agent-notes-open', 'Put agent notes in a block that opens with "+++ Agent notes".');
     }
   } else {
     if (!notesClosed)
@@ -201,6 +292,57 @@ function readDescription(op, baseDir) {
 }
 
 /**
+ * Reads a comment's body from an operation, inline or from a file next to the plan.
+ * @param {Record<string, unknown>} op The operation.
+ * @param {string} baseDir Folder that relative body files resolve against.
+ * @returns {{ text: string | null, problem: string | null }} The text, or why it is missing.
+ */
+function readBody(op, baseDir) {
+  if (typeof op.body === 'string') return { text: op.body, problem: null };
+  if (typeof op.bodyFile === 'string') {
+    try {
+      return { text: readFileSync(resolve(baseDir, op.bodyFile), 'utf8'), problem: null };
+    } catch {
+      return { text: null, problem: `cannot read ${op.bodyFile}` };
+    }
+  }
+  return { text: null, problem: null };
+}
+
+/**
+ * Collects the team keys a plan uses: its team fields when they look like keys, and the key of
+ * every issue id it names.
+ * @param {Record<string, unknown>} plan The plan.
+ * @param {unknown[]} operations Its operations.
+ * @returns {Set<string>} Team keys.
+ */
+function planTeamKeys(plan, operations) {
+  /** @type {Set<string>} */
+  const keys = new Set();
+  if (typeof plan.team === 'string' && TEAM_KEY.test(plan.team)) keys.add(plan.team);
+  for (const op of operations) {
+    if (!isRecord(op)) continue;
+    if (typeof op.team === 'string' && TEAM_KEY.test(op.team)) keys.add(op.team);
+    for (const field of ['issue', 'blockedBy', 'relatedTo', 'parent']) {
+      for (const name of names(op[field])) {
+        const match = /^([A-Z][A-Z0-9]{1,9})-\d+$/.exec(name);
+        if (match !== null) keys.add(match[1]);
+      }
+    }
+  }
+  return keys;
+}
+
+/**
+ * Tells whether a name is a Linear issue id such as ENG-123.
+ * @param {string} name A ref or an id.
+ * @returns {boolean} True for an issue id.
+ */
+function isIssueId(name) {
+  return /^[A-Z][A-Z0-9]{1,9}-\d+$/.test(name);
+}
+
+/**
  * Lists the refs an operation field names.
  * @param {unknown} value A string or a list of strings.
  * @returns {string[]} The names.
@@ -226,6 +368,7 @@ export function checkPlan(plan, baseDir) {
     ];
   }
   const defaultTeam = typeof plan.team === 'string' ? plan.team : null;
+  const teamKeys = planTeamKeys(plan, plan.operations);
   /** @type {Set<string>} */
   const statusesKnown = new Set();
   /** @type {Set<string>} */
@@ -271,7 +414,7 @@ export function checkPlan(plan, baseDir) {
         return;
       case 'add-relation':
         for (const name of [...names(op.issue), ...names(op.blockedBy), ...names(op.relatedTo)]) {
-          if (!created.has(name) && findTicketIds(name).length === 0) {
+          if (!created.has(name) && !isIssueId(name)) {
             fail('relation-unknown', `"${name}" is neither created earlier nor an issue id.`);
           }
         }
@@ -284,6 +427,11 @@ export function checkPlan(plan, baseDir) {
     }
 
     if (op.op === 'create-issue' || op.op === 'update-issue') {
+      for (const name of names(op.parent)) {
+        if (!created.has(name) && !isIssueId(name)) {
+          fail('parent-unknown', `Parent "${name}" is neither created earlier nor an issue id.`);
+        }
+      }
       if (op.status !== undefined && !statusesKnown.has(team)) {
         fail('status-not-looked-up', `Look up the statuses of team "${team}" before setting one.`);
       }
@@ -301,25 +449,29 @@ export function checkPlan(plan, baseDir) {
       }
       if (typeof op.status !== 'string') {
         fail('status-missing', `Set "status": "${NEW_TICKET_STATUS}" on a new ticket.`);
-      } else if (
-        op.status.toLowerCase() !== NEW_TICKET_STATUS.toLowerCase() &&
-        typeof op.statusReason !== 'string'
-      ) {
+      } else if (op.status !== NEW_TICKET_STATUS && typeof op.statusReason !== 'string') {
         fail(
           'not-backlog',
-          `New tickets go to ${NEW_TICKET_STATUS} unless the user asked otherwise.`,
+          `New tickets go to "${NEW_TICKET_STATUS}", spelled as the team's list has it, unless the user asked otherwise.`,
         );
       }
       created.add(ref);
     }
 
-    if (op.op === 'create-issue' || op.op === 'update-issue' || op.op === 'add-comment') {
+    if (op.op === 'create-issue' || op.op === 'update-issue') {
       const { text, problem } = readDescription(op, baseDir);
       if (problem !== null) fail('description-unreadable', problem);
-      else if (text !== null && op.op !== 'add-comment') failures.push(...checkTicket(text, where));
-      else if (text === null && op.op === 'create-issue') {
+      else if (text !== null) failures.push(...checkTicket(text, where, teamKeys));
+      else if (op.op === 'create-issue') {
         fail('description-missing', 'Give the ticket a "description" or "descriptionFile".');
       }
+    }
+
+    if (op.op === 'add-comment') {
+      const { text, problem } = readBody(op, baseDir);
+      if (problem !== null) fail('description-unreadable', problem);
+      else if (text === null) fail('comment-empty', 'Give the comment a "body" or "bodyFile".');
+      else failures.push(...checkComment(text, where, teamKeys));
     }
   });
   return failures;
@@ -333,9 +485,26 @@ export function checkPlan(plan, baseDir) {
 export function main(argv) {
   const json = argv.includes('--json');
   const ticketMode = argv.includes('--ticket');
-  const files = argv.filter((arg) => arg !== '--json' && arg !== '--ticket');
+  /** @type {Set<string>} */
+  const teamKeys = new Set();
+  /** @type {string[]} */
+  const files = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--team') {
+      const key = argv[i + 1];
+      if (key === undefined || !TEAM_KEY.test(key)) {
+        process.stderr.write('--team needs a team key such as ENG\n');
+        return 2;
+      }
+      teamKeys.add(key);
+      i += 1;
+    } else if (arg !== '--json' && arg !== '--ticket') files.push(arg);
+  }
   if (files.length !== 1) {
-    process.stderr.write('usage: check-plan.mjs <plan.json> | --ticket <ticket.md> [--json]\n');
+    process.stderr.write(
+      'usage: check-plan.mjs <plan.json> | --ticket <ticket.md> [--team <KEY>]... [--json]\n',
+    );
     return 2;
   }
   const [file] = files;
@@ -351,7 +520,7 @@ export function main(argv) {
   /** @type {Failure[]} */
   let failures;
   if (ticketMode) {
-    failures = checkTicket(text, file);
+    failures = checkTicket(text, file, teamKeys);
   } else {
     let plan;
     try {
