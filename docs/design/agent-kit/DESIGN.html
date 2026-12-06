@@ -318,9 +318,9 @@
 </tr>
 <tr>
 <td><code>skill-evals</code></td>
-<td>write, from research (ideas from anthropics <code>skill-creator</code>, superpowers, gstack, t3code; Trail of Bits learn-only)</td>
+<td>write</td>
+<td>research: ideas from anthropics <code>skill-creator</code>, superpowers, gstack and t3code; Trail of Bits learn-only</td>
 <td>How to design, run and read evals: trigger, near-miss, behavior and safety cases; judge-free graders proven on good and bad fixtures; the leak and copy rules; how many runs; activation read apart from behavior; tuning with held-out cases; the benchmark page. Ships <code>check-cases.mjs</code>, <code>prove-graders.mjs</code> and <code>report-html.mjs</code>. <code>author-kit-item</code> sends all eval work here.</td>
-<td></td>
 </tr>
 </tbody></table></div>
 <h3 id="later-waves">Later waves</h3>
@@ -387,7 +387,7 @@
 </tr>
 <tr>
 <td><code>ci-watcher</code>, <code>release-verifier</code></td>
-<td>skeleton</td>
+<td>platform</td>
 <td>Watch checks until green or red; verify a deploy with release health and smoke checks.</td>
 </tr>
 </tbody></table></div>
@@ -470,19 +470,19 @@
 <td>No edits to generated files and applied migrations</td>
 <td><code>PreToolUse</code> on edit and write tools</td>
 <td>deny</td>
-<td>skeleton</td>
+<td>platform</td>
 </tr>
 <tr>
 <td>No manual releases</td>
 <td><code>PreToolUse</code> on shell</td>
 <td>deny version tags, <code>gh release create</code>, and retagging images to stable</td>
-<td>skeleton</td>
+<td>platform</td>
 </tr>
 <tr>
 <td>Infrastructure guard</td>
 <td><code>PreToolUse</code> on shell, for <code>tofu</code>, <code>ansible-playbook</code>, <code>podman</code> and <code>restic</code>, also inside wrappers and <code>ssh</code></td>
 <td>deny <code>tofu destroy</code>, a bare <code>tofu apply</code>, <code>-auto-approve</code>, flags injected through <code>TF_CLI_ARGS*</code>, piped approvals and <code>-lock=false</code>. Plan binding: when <code>tofu plan -out</code> runs, the guard records the plan file&#39;s hash and a summary from <code>tofu show -json</code>; <code>tofu apply &lt;plan&gt;</code> then asks with that summary, and is denied if the file changed or the plan destroys a protected resource. Ask for <code>force-unlock</code>, every real <code>ansible-playbook</code> run, Podman volume removal and prune, and restic <code>forget</code>, <code>prune</code> and <code>unlock</code>. Tested against the 86-command corpus from the research. Protected resources pair <code>prevent_destroy</code> with OpenTofu&#39;s <code>destroy = false</code>, because <code>prevent_destroy</code> vanishes when the block is deleted</td>
-<td>server</td>
+<td>platform: infra</td>
 </tr>
 </tbody></table></div>
 <p>Every hook change gets a review from the security reviewer role (by default Claude Fable) before merge. The guard engine is ours and kept small: <code>nrzz/claude-code-guardrails</code> and <code>cc-safety-net</code> (both MIT) do not install per project for both hosts with a pinned version, so we borrow their rule ideas and test corpora with credit.</p>
@@ -842,7 +842,7 @@ evals/&lt;skill&gt;.&lt;case&gt;/   at the plugin root, where claude plugin eval
 <td>review (<code>pr-review</code> and <code>test-reviewer</code> checklists). Because a typed value is read once, tests assert it with <code>expect.poll(() =&gt; model.getCount())</code> or a custom matcher that takes the model, never a plain <code>expect</code>, so retrying is not lost. A lint rule can catch the plain form later.</td>
 </tr>
 </tbody></table></div>
-<p>Local gates before every PR, run the same way in CI: typecheck, lint, format check, unused code, tests, secret scan. A PR does not open with a failing gate. <code>pnpm check</code> runs them all, and <code>pnpm check:changed</code> runs them for touched packages only. In CI, one aggregate <code>check</code> job is the only required status, so adding a lane never means editing branch protection. It runs with <code>if: always()</code> and fails unless every job it depends on succeeded (or was skipped on purpose), because GitHub treats a skipped required check as passing.</p>
+<p>Local gates before every PR, run the same way in CI: typecheck, lint, format check, unused code, tests, secret scan. A PR does not open with a failing gate. <code>pnpm check</code> runs them all, and <code>pnpm check:changed</code> runs them for touched packages only. In CI, the aggregate <code>check</code> job and the <code>PR title</code> check are the only required statuses, so adding a lane never means editing branch protection. It runs with <code>if: always()</code> and fails unless every job it depends on succeeded (or was skipped on purpose), because GitHub treats a skipped required check as passing.</p>
 <h3 id="dependencies-and-warnings">Dependencies and warnings</h3>
 <p>Every corado-mx repo, atelier included, follows this from its first commit.</p>
 <p><strong>Workflows.</strong> Top-level <code>permissions: {}</code>, with each job granting only what it needs. Every action, including GitHub&#39;s own, is pinned to a full commit SHA (zizmor&#39;s default policy; some published hardening guides exempt <code>actions/*</code>, and we do not). Node 24 action majors only, since GitHub removed Node 20 from its runners. No PR code checked out in <code>pull_request_target</code> or <code>workflow_run</code>.</p>

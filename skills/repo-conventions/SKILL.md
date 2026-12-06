@@ -1,6 +1,6 @@
 ---
 name: repo-conventions
-description: Applies the corado-mx repository conventions (package folder layout, AGENTS.md layering, where design docs go, branch names, pull request titles, squash merges and size labels) and names the check that enforces each. Use when creating a repo or package, writing AGENTS.md or CLAUDE.md, naming a branch, titling a pull request, or placing a design doc. Not for code style inside files, and not for choosing dependency versions.
+description: Applies the corado-mx repository conventions (package folder layout, AGENTS.md layering, where design docs go, what stays public and what stays private, branch names, pull request titles, squash merges and size labels) and names the check that enforces each. Use when creating a repo or package, writing AGENTS.md or CLAUDE.md, naming a branch, titling a pull request, or placing a design doc. Not for code style inside files, and not for choosing dependency versions.
 ---
 
 # Repo conventions
@@ -34,13 +34,15 @@ so run the check instead of trusting the text.
 <package>/
   src/                production code
   test/
-    src/              shared test code: fixtures, builders, fakes, contract suites, page and component models
+    src/              this package's test code: fixtures, builders, fakes, contract suites, page and component models
     unit/             one unit, in-memory adapters, no I/O
     integration/      real adapters (database, file system, HTTP) in containers or temp folders
     functional/       a whole feature through its public interface, fakes only at the edges
     e2e/              the deployed system, through a browser or HTTP
     formal/           LAWS.bend and PROOF.bend, only in packages that own a costly rule
 ```
+
+Test code shared across packages comes from two platform packages, so backend tests never install Playwright: `@corado-mx/testkit` (fakes, builders, contract suites) and `@corado-mx/testkit-ui` (one component or page model per component).
 
 | Rule                                                                                                                    | Enforced by                                  |
 | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
