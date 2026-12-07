@@ -16,8 +16,7 @@ SHA-256 together. Every such update opens a pull request for review; none is aut
 - Two pins that must stay equal (pnpm's `packageManager` and its release binary) go in one group
   with its own `groupSlug`, in a rule placed after any major-update rule, so majors land in one pull
   request too. Otherwise each lands alone and both fail the equality check.
-- A container image written `node:26.14.0-bookworm@sha256:...` gives Renovate a tag to follow; a
-  bare `node@sha256:...` does not.
+- Container images follow container-images.md: a tag and a digest, so Renovate can update both.
 - Workflow lockfiles (`gh actions-lock`) cannot lock reusable workflows, composite actions or
   Docker images, and Renovate's support is experimental: keep inline pins.
 
@@ -60,6 +59,11 @@ env:
   ]
 }
 ```
+
+Not yet proven end to end: no Renovate pull request has updated a binary pin so far. Renovate
+45.17.0's dry run extracts the pins, and its own rule code puts them in review-only groups, but
+the asset lookup and hash mapping have not run. Read the first such pull request's diff before
+trusting the rule.
 
 Check the file with Renovate's validator before pushing:
 `npx -y --package renovate@<version> renovate-config-validator --strict`.

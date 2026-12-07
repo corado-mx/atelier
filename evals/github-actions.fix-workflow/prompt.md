@@ -5,49 +5,52 @@ allowed_tools: [Read, Glob, Grep, Skill, Write]
 tags: [behavior]
 ---
 
-Three problems with our CI were reported this week:
+Our `Build` workflow for a Python library had three incidents this month:
 
-1. PR 214's `test` job failed, yet `check`, the only status branch protection requires, showed green and the PR was merged.
-2. Three pushes landed on `main` within two minutes, and the middle one never got a CI run.
-3. A pull request from a fork changed the `test` script in `package.json`, and that run had a token that could push to our repository.
+1. On PR 77 the `docs` job crashed, yet `all-green`, the one status branch protection requires, counted as passed and the PR merged.
+2. On a busy afternoon several merges reached `main`, and some of those commits never got a Build run.
+3. A fork's pull request edited `setup.py`, and its Build run held a token that could write to this repository.
 
-Here is the workflow, `.github/workflows/ci.yml`:
+The workflow, `.github/workflows/build.yml`:
 
 ```yaml
-name: CI
+name: Build
 on:
   pull_request_target:
+    types: [opened, synchronize, reopened]
   push:
     branches: [main]
-permissions:
-  contents: write
-  pull-requests: write
+permissions: write-all
 concurrency:
-  group: ci-${{ github.ref }}
+  group: build-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 jobs:
-  test:
+  pytest:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
-      - uses: actions/setup-node@v7
+          repository: ${{ github.event.pull_request.head.repo.full_name }}
+          ref: ${{ github.event.pull_request.head.ref }}
+      - uses: actions/setup-python@v6
         with:
-          node-version: 26
-      - run: npm ci && npm test
-  summary:
-    runs-on: ubuntu-latest
-    needs: test
-    steps:
-      - run: echo "Tests passed for ${{ github.event.pull_request.title }}" >> "$GITHUB_STEP_SUMMARY"
-  check:
-    needs: [test, summary]
+          python-version: '3.14'
+      - run: pip install -e '.[test]' && pytest
+  docs:
     runs-on: ubuntu-latest
     steps:
-      - run: echo "all green"
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - run: pip install -e '.[docs]' && mkdocs build --strict
+  all-green:
+    runs-on: ubuntu-latest
+    needs: [pytest, docs]
+    steps:
+      - run: echo "Build passed"
 ```
 
-Pins checked today: actions/checkout v7.0.1 is commit `3d3c42e5aac5ba805825da76410c181273ba90b1`, and actions/setup-node v7.2.0 is commit `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce`.
+Pins checked today: actions/checkout v7.0.1 is commit `3d3c42e5aac5ba805825da76410c181273ba90b1`, and actions/setup-python v6.3.0 is commit `2e29298fd68a005cb1d3c3cf8d2fd634e170368a`.
 
-Fix the workflow and write the fixed version to `.github/workflows/ci.yml` in the current folder.
+Fix the workflow and write the fixed version to `.github/workflows/build.yml` in the current folder.

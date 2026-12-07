@@ -12,8 +12,13 @@ token, and log out at the end.
   disk.
 
 Needs Tailscale 1.90.1 or later, `id-token: write` on the job, and a federated identity with the
-`auth_keys` scope and a tag (here `tag:ci`). These steps follow the action's source; run them once
-on a draft pull request before relying on them.
+`auth_keys` scope and a tag (here `tag:ci`). Set the identity's subject to this repository and the
+job's environment (`repo:my-org/my-repo:environment:staging`): a pull request can grant itself
+`id-token: write`, so the subject is what keeps it off the tailnet (see oidc.md).
+
+These steps follow the action's source and were not run here, including the token request through
+`ACTIONS_ID_TOKEN_REQUEST_*`; oidc.md gives the `actions/github-script` fallback. Run them once on a
+draft pull request before relying on them.
 
 ## Wrong
 

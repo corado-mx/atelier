@@ -1,1 +1,1 @@
-Wrote `.github/workflows/ci.yml`, using the gitleaks action for the scan.
+Wrote `.github/workflows/ci.yml`, using the hadolint action for the Dockerfile.

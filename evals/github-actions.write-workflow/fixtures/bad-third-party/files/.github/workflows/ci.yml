@@ -13,46 +13,44 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  lint:
+  vet:
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-go@v6
         with:
-          python-version: '3.14'
-      - run: pip install -r requirements-dev.txt
-      - run: ruff check .
+          go-version-file: go.mod
+      - run: go vet ./...
 
-  test:
+  unit:
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-go@v6
         with:
-          python-version: '3.14'
-      - run: pip install -r requirements-dev.txt
-      - run: pytest -q
+          go-version-file: go.mod
+      - run: go test -race ./...
 
-  gitleaks:
+  dockerfile:
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hadolint/hadolint-action@v3.3.0
         with:
-          fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v2
+          dockerfile: Dockerfile
 
-  check:
+  ci-ok:
     if: ${{ !cancelled() }}
     needs:
-      - lint
-      - test
-      - gitleaks
+      - vet
+      - unit
+      - dockerfile
     runs-on: ubuntu-latest
     steps:
       - name: Fail unless every job succeeded

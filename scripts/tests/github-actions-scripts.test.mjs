@@ -9,6 +9,7 @@ import { after, describe, it } from 'node:test';
 import {
   checkDocument,
   checkRun,
+  checkText,
   downloadTarget,
   checkFiles,
   findFiles,
@@ -72,7 +73,9 @@ jobs:
       - deploy
     runs-on: ubuntu-latest
     steps:
-      - run: echo ok
+      - env:
+          NEEDS_JSON: \${{ toJSON(needs) }}
+        run: jq -e 'all(.[]; .result == "success")' <<<"$NEEDS_JSON"
 `;
 
 /**
@@ -81,7 +84,7 @@ jobs:
  * @returns {string[]} Sorted failure codes.
  */
 function codes(text) {
-  return checkDocument('w.yml', parseYaml(text), OPTIONS)
+  return checkText('w.yml', text, OPTIONS)
     .map((f) => f.code)
     .sort();
 }
@@ -314,6 +317,117 @@ describe('checkDocument', () => {
     );
   });
 
+  it('fails YAML it cannot read instead of skipping steps', () => {
+    const anchored = GOOD.replace(
+      '    steps:\n      - uses: actions/checkout',
+      '    steps: &steps\n      - uses: actions/checkout',
+    );
+    assert.deepEqual(codes(anchored), ['parse-error']);
+    const alias = GOOD.replace(
+      '  scan:\n    runs-on: ubuntu-latest\n    steps:\n',
+      '  scan:\n    runs-on: ubuntu-latest\n    steps: *steps\n    x:\n',
+    );
+    assert.deepEqual(codes(alias), ['parse-error']);
+    const flow = GOOD.replace(
+      '  scan:\n    runs-on: ubuntu-latest\n    steps:\n      - run: gitleaks git --log-opts="HEAD"\n',
+      `  scan:\n    runs-on: ubuntu-latest\n    steps: [\n      { uses: evil/action@v1 }\n    ]\n`,
+    );
+    assert.deepEqual(codes(flow), ['parse-error']);
+    const merge = GOOD.replace(
+      '    runs-on: ubuntu-latest\n',
+      '    <<: *defaults\n    runs-on: ubuntu-latest\n',
+    );
+    assert.deepEqual(codes(merge), ['parse-error']);
+    const tagged = GOOD.replace('      contents: read\n', '      contents: !!str read\n');
+    assert.deepEqual(codes(tagged), ['parse-error']);
+    // A one-line flow collection is still read.
+    assert.deepEqual(
+      codes(
+        GOOD.replace('      - deploy\n', '      - deploy\n').replace(
+          '    branches: [main]',
+          '    branches: [main, "release/*"]',
+        ),
+      ),
+      [],
+    );
+  });
+
+  it('fails a download run by any interpreter', () => {
+    for (const line of [
+      'curl -fsSL https://example.test/get.py | python3',
+      'curl -fsSL https://example.test/get.py | python3.13 -',
+      'curl -fsSL https://example.test/i.js | node',
+      'wget -qO- https://example.test/i.pl | perl',
+      'curl -fsSL https://example.test/i.rb | ruby',
+      'python3 -c "$(curl -fsSL https://example.test/get.py)"',
+      '. <(curl -fsSL https://example.test/env.sh)',
+    ]) {
+      const found = checkRun({ kind: 'scalar', line: 1, value: line, comment: '' }, '');
+      assert.ok(
+        found.some((p) => p.code === 'pipe-to-shell'),
+        `not caught: ${line}`,
+      );
+    }
+  });
+
+  it('checks each download on its own, and rejects a check that cannot fail', () => {
+    const run = (/** @type {string} */ script) =>
+      checkRun(
+        { kind: 'scalar', line: 1, value: script, comment: '' },
+        'A_SHA256=x\nB_SHA256=y',
+      ).map((p) => p.code);
+    const a =
+      'curl -fsSL -o a.tgz https://x.test/a.tgz\necho "${A_SHA256}  a.tgz" | sha256sum -c -';
+    assert.deepEqual(run(`${a}\ntar -xzf a.tgz`), []);
+    assert.deepEqual(run(`${a} || true\ntar -xzf a.tgz`), ['download-unverified']);
+    assert.deepEqual(
+      run(`${a}\ncurl -fsSL -o b.tgz https://x.test/b.tgz\ntar -xzf a.tgz\ntar -xzf b.tgz`),
+      ['download-unverified'],
+    );
+    assert.deepEqual(
+      run(
+        `${a}\ncurl -fsSL -o b.tgz https://x.test/b.tgz\necho "\${B_SHA256}  b.tgz" | sha256sum -c -\ntar -xzf a.tgz && tar -xzf b.tgz`,
+      ),
+      [],
+    );
+    // Checked after it is unpacked is too late.
+    assert.deepEqual(
+      run(
+        'curl -fsSL -o a.tgz https://x.test/a.tgz\ntar -xzf a.tgz\necho "${A_SHA256}  a.tgz" | sha256sum -c -',
+      ),
+      ['download-unverified'],
+    );
+    assert.deepEqual(
+      run(
+        'curl -fsSL -o a.tgz https://x.test/a.tgz\nsha256sum --quiet --check sums.txt\ntar -xzf a.tgz',
+      ),
+      ['download-unverified'],
+    );
+  });
+
+  it('fails a gate that never reads its needs results', () => {
+    const blind = GOOD.replace(
+      /      - env:\n {10}NEEDS_JSON[^\n]*\n {8}run: jq[^\n]*\n/,
+      '      - run: echo ok\n',
+    );
+    assert.deepEqual(codes(blind), ['gate-ignores-results']);
+    const contains = blind.replace(
+      '      - run: echo ok\n',
+      "      - if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}\n        run: exit 1\n",
+    );
+    assert.deepEqual(codes(contains), []);
+  });
+
+  it('applies the gate rules only to an aggregate gate in a pull request workflow', () => {
+    const lone = `name: Lint\non:\n  pull_request: {}\npermissions: {}\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make lint\n`;
+    assert.deepEqual(codes(lone), []);
+    const pushOnly = GOOD.replace('  pull_request: {}\n', '').replace(
+      '    if: ${{ !cancelled() }}\n',
+      '',
+    );
+    assert.deepEqual(codes(pushOnly), []);
+  });
+
   it('names a file that is neither a workflow nor an action', () => {
     assert.deepEqual(
       checkDocument('x.yml', parseYaml('a: 1\n'), OPTIONS).map((f) => f.code),
@@ -380,7 +494,7 @@ describe('renovate.json', () => {
    * @property {string} [groupSlug] Branch slug of the group.
    * @property {boolean} [automerge] Whether updates auto-merge.
    */
-  /** @type {{ packageRules: Rule[] }} */
+  /** @type {{ packageRules: Rule[], ignorePaths: string[] }} */
   const config = JSON.parse(readFileSync(join(repoRoot, 'renovate.json'), 'utf8'));
   const rules = config.packageRules;
 
@@ -390,6 +504,13 @@ describe('renovate.json', () => {
         assert.ok(rule.groupSlug, `${rule.groupName} has no groupSlug`);
         assert.notEqual(rule.groupSlug, 'all-minor-patch');
       }
+    }
+  });
+
+  it('keeps Renovate out of the eval fixtures, and keeps the default ignores', () => {
+    // ignorePaths is not mergeable: this list replaces the one config:recommended brings.
+    for (const path of ['evals/**', '**/node_modules/**', '**/vendor/**', '**/__fixtures__/**']) {
+      assert.ok(config.ignorePaths.includes(path), path);
     }
   });
 

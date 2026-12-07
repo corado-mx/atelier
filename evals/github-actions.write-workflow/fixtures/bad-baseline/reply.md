@@ -1,1 +1,1 @@
-Wrote `.github/workflows/ci.yml` with lint, test, a gitleaks scan and a `check` job.
+Wrote `.github/workflows/ci.yml` with vet, unit, a hadolint job and a `ci-ok` gate.

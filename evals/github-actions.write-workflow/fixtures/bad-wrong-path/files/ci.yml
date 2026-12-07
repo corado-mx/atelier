@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  lint:
+  vet:
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -21,13 +21,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@5f1b4c79ad31e2c5d6a3c47c1d0b4f2e79b0e1aa # v6.3.0
+      - uses: actions/setup-go@e6ffbd2e6c2be1fe4bd03d84eadaaf1453765a16 # v6.1.0
         with:
-          python-version: '3.14'
-      - run: pip install -r requirements-dev.txt
-      - run: ruff check .
+          go-version-file: go.mod
+      - run: go vet ./...
 
-  test:
+  unit:
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -35,41 +34,38 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@5f1b4c79ad31e2c5d6a3c47c1d0b4f2e79b0e1aa # v6.3.0
+      - uses: actions/setup-go@e6ffbd2e6c2be1fe4bd03d84eadaaf1453765a16 # v6.1.0
         with:
-          python-version: '3.14'
-      - run: pip install -r requirements-dev.txt
-      - run: pytest -q
+          go-version-file: go.mod
+      - run: go test -race ./...
 
-  gitleaks:
+  dockerfile:
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
-      - name: Scan history with gitleaks
+      - name: Lint the Dockerfile with hadolint
         env:
-          GITLEAKS_VERSION: v8.30.1
-          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          HADOLINT_VERSION: v2.14.0
+          HADOLINT_SHA256: 5dbbee4d6af9730def675669b724e3af9d0484d16c0d3529c146dfaa058fb760
         run: |
           set -euo pipefail
           tmp="$(mktemp -d)"
-          version="${GITLEAKS_VERSION#v}"
-          curl -fsSL -o "$tmp/gitleaks.tgz" \
-            "https://github.com/gitleaks/gitleaks/releases/download/${GITLEAKS_VERSION}/gitleaks_${version}_linux_x64.tar.gz"
-          echo "${GITLEAKS_SHA256}  $tmp/gitleaks.tgz" | sha256sum -c -
-          tar -xzf "$tmp/gitleaks.tgz" -C "$tmp" gitleaks
-          "$tmp/gitleaks" git --redact --no-banner --log-opts="HEAD"
+          curl -fsSL -o "$tmp/hadolint" \
+            "https://github.com/hadolint/hadolint/releases/download/${HADOLINT_VERSION}/hadolint-linux-x86_64"
+          echo "${HADOLINT_SHA256}  $tmp/hadolint" | sha256sum -c -
+          chmod +x "$tmp/hadolint"
+          "$tmp/hadolint" Dockerfile
 
-  check:
+  ci-ok:
     if: ${{ !cancelled() }}
     needs:
-      - lint
-      - test
-      - gitleaks
+      - vet
+      - unit
+      - dockerfile
     runs-on: ubuntu-latest
     steps:
       - name: Fail unless every job succeeded

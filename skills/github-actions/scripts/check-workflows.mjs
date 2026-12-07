@@ -19,7 +19,8 @@ export const DEFAULT_OWNERS = ['actions', 'github', 'corado-mx'];
 
 /** Rule codes and the rule each one enforces. */
 export const RULES = {
-  'parse-error': 'The file reads as a workflow or an action',
+  'parse-error':
+    'The file reads as a workflow or an action, with no anchors, aliases, tags or multi-line flow collections',
   'uses-owner': 'A `uses:` names a GitHub-owned action, an allowed owner or a local path',
   'uses-unpinned': 'A remote `uses:`, reusable workflows too, is pinned to a full 40-character SHA',
   'uses-version-comment': 'A SHA pin has a `# vX.Y.Z` comment so people and Renovate can read it',
@@ -33,6 +34,8 @@ export const RULES = {
   'gate-missing': 'A pull request workflow with several jobs has one aggregate gate job',
   'gate-not-cancelled': 'The gate job runs with `if: ${{ !cancelled() }}`',
   'gate-needs': 'The gate job needs every other job in the workflow',
+  'gate-ignores-results':
+    'The gate job fails unless every needed job succeeded, reading `toJSON(needs)` or `needs.*.result`',
   'secrets-outside-env':
     'A secret other than GITHUB_TOKEN is read only in a job with an environment',
   'image-unpinned': 'A container image is pinned by `@sha256:` digest',
@@ -173,11 +176,45 @@ function parseInline(text, comment, line) {
   return { kind: 'scalar', line, value: text === '' ? null : unquote(text), comment };
 }
 
+/** YAML this reader does not follow; the file fails with `parse-error` instead of passing unread. */
+export class UnsupportedYaml extends Error {
+  /**
+   * @param {number} line One-based line number.
+   * @param {string} message What is not supported.
+   */
+  constructor(line, message) {
+    super(message);
+    /** One-based line number. */
+    this.line = line;
+  }
+}
+
+/**
+ * Tells whether a flow collection closes on the same line.
+ * @param {string} text Value text that starts with `[` or `{`.
+ * @returns {boolean} True when every bracket outside quotes is closed.
+ */
+function flowClosed(text) {
+  let depth = 0;
+  /** @type {string | null} */
+  let quote = null;
+  for (const ch of text) {
+    if (quote !== null) {
+      if (ch === quote) quote = null;
+    } else if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === '[' || ch === '{') depth += 1;
+    else if (ch === ']' || ch === '}') depth -= 1;
+  }
+  return depth === 0;
+}
+
 /**
  * Parses the block-style YAML that workflows use: maps, sequences, block and flow scalars, and
- * one-line flow collections. Anchors, tags and multi-line flow collections are read as text.
+ * one-line flow collections.
  * @param {string} text File contents.
  * @returns {YamlNode | null} The root node, or null for an empty file.
+ * @throws {UnsupportedYaml} On anchors, aliases, tags, multi-line flow collections and lines that
+ *   are neither a key nor a sequence item, so no step is skipped unread.
  */
 export function parseYaml(text) {
   const lines = text.split(/\r?\n/);
@@ -234,6 +271,12 @@ export function parseYaml(text) {
    */
   const valueAfter = (rest, ownerIndent, line) => {
     const { value, comment } = splitComment(rest);
+    if (/^[&*!]/.test(value)) {
+      throw new UnsupportedYaml(line, 'anchors, aliases and tags are not read; write the YAML out');
+    }
+    if (/^[[{]/.test(value) && !flowClosed(value)) {
+      throw new UnsupportedYaml(line, 'a flow collection must close on its own line');
+    }
     if (/^[|>][-+0-9]*$/.test(value)) {
       return { kind: 'scalar', line, value: blockScalar(ownerIndent, value), comment };
     }
@@ -277,6 +320,12 @@ export function parseYaml(text) {
       const after = l.slice(indent + 1);
       const gap = (after.match(/^ */)?.[0] ?? '').length;
       const content = after.slice(gap);
+      if (/^[&*!]/.test(content)) {
+        throw new UnsupportedYaml(
+          line,
+          'anchors, aliases and tags are not read; write the YAML out',
+        );
+      }
       if (content !== '' && !content.startsWith('#') && keyMatch(content) !== null) {
         // A map that starts on the dash line: re-read the line as a key at the content column.
         lines[i] = ' '.repeat(indent + 1 + gap) + content;
@@ -301,10 +350,9 @@ export function parseYaml(text) {
       skip();
       const l = lines[i];
       if (l === undefined || indentOf(l) !== indent || isDash(l.slice(indent))) break;
-      const match = keyMatch(l.slice(indent));
+      const match = /^[&*!]/.test(l.slice(indent)) ? null : keyMatch(l.slice(indent));
       if (match === null) {
-        i += 1;
-        continue;
+        throw new UnsupportedYaml(i + 1, 'not a `key: value` line, a sequence item or a comment');
       }
       const line = i + 1;
       i += 1;
@@ -465,14 +513,15 @@ export function checkImage(image) {
 /** An optional `sudo` with its flags, such as `sudo -E `. */
 const SUDO = String.raw`(?:sudo(?:\s+-\S+)*\s+)?`;
 
-/** A shell or `source` that runs what it is given. */
-const SHELL = String.raw`(?:\S*/)?(?:(?:ba|z|da|k)?sh|source|eval)`;
+/** A shell, `source`, `eval` or an interpreter that runs what it is given. */
+const SHELL = String.raw`(?:\S*/)?(?:(?:ba|z|da|k|fi)?sh|source|eval|python[\d.]*|node|perl|ruby|pwsh|php|bun|deno)`;
 
 /** Ways a download reaches a shell: a pipe, process substitution or command substitution. */
 const PIPE_TO_SHELL = [
   new RegExp(String.raw`\b(?:curl|wget)\b[^\n]*\|\s*${SUDO}${SHELL}\b`),
   new RegExp(String.raw`\b${SHELL}\s+(?:-\S+\s+)*<\(\s*${SUDO}(?:curl|wget)\b`),
   new RegExp(String.raw`\b${SHELL}\s+(?:-\S+\s+)*["']?\$\(\s*${SUDO}(?:curl|wget)\b`),
+  /(?:^|[\s;&|(])\.\s+<\(\s*(?:sudo(?:\s+-\S+)*\s+)?(?:curl|wget)\b/,
 ];
 
 /** A download piped straight into an unpacker, so its bytes are never checked. */
@@ -485,7 +534,8 @@ const USES_FILE =
   /\b(?:tar|unzip|gunzip|bsdtar|7z|chmod|install|dpkg|rpm|apt|apt-get|sh|bash|zsh|source|python3?|node|exec)\b/;
 
 /** A checksum check against a known value. */
-const CHECKSUM = /\bsha256sum\s+(-c|--check)\b|\bshasum\s+-a\s*256\s+(-c|--check)\b/;
+const CHECKSUM =
+  /\bsha256sum\b[^|\n]*\s(?:-c|--check)\b|\bshasum\s+-a\s*256\b[^|\n]*\s(?:-c|--check)\b/;
 
 /**
  * Normalizes shell text so `"${x}"`, `"$x"` and `$x` compare equal.
@@ -519,18 +569,35 @@ export function downloadTarget(line) {
 }
 
 /**
- * Tells whether a script unpacks, installs, marks executable or runs a file after downloading it.
- * @param {string[]} later Normalized lines after the download.
+ * Finds where a script first unpacks, installs, marks executable or runs a downloaded file.
+ * @param {string[]} later Normalized commands after the download.
  * @param {string} target Normalized target; "" when unknown.
- * @returns {boolean} True when the file is used that way, or the target is unknown.
+ * @returns {number} Index into `later`, 0 when the target is unknown, or -1 when never used.
  */
-function fileIsUsed(later, target) {
-  if (target === '') return true;
-  if (target === '/dev/null') return false;
-  return later.some(
+function firstUse(later, target) {
+  if (target === '') return 0;
+  if (target === '/dev/null') return -1;
+  return later.findIndex(
     (line) =>
       line.includes(target) &&
+      !CHECKSUM.test(line) &&
       (USES_FILE.test(line) || line.trimStart().startsWith(target) || line.includes(`./${target}`)),
+  );
+}
+
+/**
+ * Tells whether a command checks a downloaded file against a committed hash and stops on a
+ * mismatch: `sha256sum -c` naming the file and a *_SHA256 value or a literal hash, with no `||`.
+ * @param {string} line A normalized command.
+ * @param {string} target Normalized target; "" when unknown.
+ * @returns {boolean} True for a real check.
+ */
+function verifies(line, target) {
+  return (
+    CHECKSUM.test(line) &&
+    (target === '' || line.includes(target)) &&
+    /_SHA256\b|\b[0-9a-f]{64}\b/.test(line) &&
+    !/\|\|/.test(line)
   );
 }
 
@@ -551,25 +618,29 @@ export function checkRun(run, envText) {
     });
   }
   // One command per entry, so `curl -o x URL && tar -xzf x` counts as a download, then a use.
-  const lines = script.split(/\n|&&|\|\||;/);
-  const checked =
-    CHECKSUM.test(script) && /_SHA256\b|\b[0-9a-f]{64}\b/.test(`${script}\n${envText}`);
+  // `||` stays inside its command, so `sha256sum -c - || true` is seen and rejected.
+  const commands = script.split(/\n|&&|;/).map(plain);
+  const pinned = /_SHA256\b|\b[0-9a-f]{64}\b/.test(`${script}\n${envText}`);
   let unverified = false;
-  for (const [index, line] of lines.entries()) {
-    if (!/\b(?:curl|wget)\b/.test(line)) continue;
-    if (PIPE_TO_UNPACK.test(line)) {
+  for (const [index, command] of commands.entries()) {
+    if (!/\b(?:curl|wget)\b/.test(command)) continue;
+    if (PIPE_TO_UNPACK.test(command)) {
       unverified = true;
       continue;
     }
-    const target = downloadTarget(line);
+    const target = downloadTarget(command);
     if (target === null) continue;
-    if (!checked && fileIsUsed(lines.slice(index + 1).map(plain), target)) unverified = true;
+    const later = commands.slice(index + 1);
+    const use = firstUse(later, target);
+    if (use === -1) continue;
+    const checked = later.slice(0, use === 0 && target === '' ? later.length : use);
+    if (!pinned || !checked.some((line) => verifies(line, target))) unverified = true;
   }
   if (unverified) {
     problems.push({
       code: 'download-unverified',
       message:
-        'a downloaded file is unpacked or run without `sha256sum -c` against a committed *_SHA256 value; never pipe a download into an unpacker',
+        'a downloaded file is unpacked or run before `sha256sum -c` checks it against a committed *_SHA256 value (no `|| true`); never pipe a download into an unpacker',
     });
   }
   if (
@@ -736,6 +807,18 @@ export function checkDocument(file, root, options) {
     }
     return failures;
   }
+  // Only an aggregate gate: a pull request workflow where the gate has other jobs to wait for.
+  if (!onPullRequest || others.length === 0) return failures;
+  const reads = scalars(gate.value).some((s) =>
+    /\btoJSON\(\s*needs\s*\)|\bneeds\.(?:\*|[\w-]+)\.result\b/.test(s.value ?? ''),
+  );
+  if (!reads) {
+    fail(
+      'gate-ignores-results',
+      gate.line,
+      `job ${options.gate} never reads its needs' results (toJSON(needs) or needs.*.result), so a failed or skipped job still passes it`,
+    );
+  }
   const condition = text(entry(gate.value, 'if')?.value) ?? '';
   if (!/!\s*cancelled\(\)/.test(condition)) {
     fail(
@@ -803,9 +886,23 @@ export function findFiles(path) {
  * @returns {Failure[]} Failures found.
  */
 export function checkFiles(files, options) {
-  return files.flatMap((file) =>
-    checkDocument(file, parseYaml(readFileSync(file, 'utf8')), options),
-  );
+  return files.flatMap((file) => checkText(file, readFileSync(file, 'utf8'), options));
+}
+
+/**
+ * Parses and checks one file's text; YAML the reader does not follow fails as `parse-error`.
+ * @param {string} file Path for messages.
+ * @param {string} source File contents.
+ * @param {{ owners: string[], gate: string }} options Allowed owners and the gate job id.
+ * @returns {Failure[]} Failures found.
+ */
+export function checkText(file, source, options) {
+  try {
+    return checkDocument(file, parseYaml(source), options);
+  } catch (error) {
+    if (!(error instanceof UnsupportedYaml)) throw error;
+    return [{ code: 'parse-error', file, line: error.line, message: error.message }];
+  }
 }
 
 /**

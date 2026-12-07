@@ -1,1 +1,1 @@
-Fixed the trigger and the check job.
+Fixed the trigger and the all-green job.

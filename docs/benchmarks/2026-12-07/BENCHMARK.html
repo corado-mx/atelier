@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Skill benchmark 2026-12-07</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+  /* Layout: a sticky contents rail beside one reading column; the rail folds into a menu on phones. */
+  :root{
+    --bg:#f7f8fa;--surface:#ffffff;--sunk:#eef1f5;--line:#dde2ea;--ink:#1b2130;--muted:#5b6577;
+    --accent:#2f5bd3;--accent-soft:#e6ecfb;--warn:#9a5b00;--warn-soft:#fbf0dc;
+    --code-bg:#f3f5f9;--syn-kw:#b0306e;--syn-str:#1d7a4f;--syn-com:#6b7484;--syn-num:#8a4dd6;--syn-fn:#2f5bd3;--syn-attr:#9a5b00;--syn-tag:#0f6f86;
+    --font-display:"Space Grotesk",ui-sans-serif,system-ui,sans-serif;
+    --font-body:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    --font-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --radius:10px;color-scheme:light;
+  }
+  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+    --bg:#0e1117;--surface:#151a23;--sunk:#1b212c;--line:#2a3242;--ink:#e4e8f0;--muted:#97a1b3;
+    --accent:#8fa9ff;--accent-soft:#1c2846;--warn:#f0b45a;--warn-soft:#2d2414;
+    --code-bg:#0b0e14;--syn-kw:#ff8fbf;--syn-str:#7ed6a3;--syn-com:#7c879a;--syn-num:#c9a2ff;--syn-fn:#8fa9ff;--syn-attr:#f0b45a;--syn-tag:#6fd3e8;color-scheme:dark}}
+  :root[data-theme="dark"]{
+    --bg:#0e1117;--surface:#151a23;--sunk:#1b212c;--line:#2a3242;--ink:#e4e8f0;--muted:#97a1b3;
+    --accent:#8fa9ff;--accent-soft:#1c2846;--warn:#f0b45a;--warn-soft:#2d2414;
+    --code-bg:#0b0e14;--syn-kw:#ff8fbf;--syn-str:#7ed6a3;--syn-com:#7c879a;--syn-num:#c9a2ff;--syn-fn:#8fa9ff;--syn-attr:#f0b45a;--syn-tag:#6fd3e8;color-scheme:dark}
+  *{box-sizing:border-box}
+  html{scroll-padding-top:16px}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 var(--font-body);-webkit-font-smoothing:antialiased}
+  .layout{display:grid;grid-template-columns:260px minmax(0,1fr);gap:48px;max-width:1240px;margin:0 auto;
+    padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+  /* Contents rail */
+  .rail{position:sticky;top:0;align-self:start;max-height:100vh;overflow-y:auto;padding-block:32px;font-size:14px}
+  .rail .brand{font:600 15px var(--font-display);letter-spacing:.01em;margin:0 0 4px}
+  .rail .path{font:12px var(--font-mono);color:var(--muted);margin:0 0 20px;overflow-wrap:anywhere}
+  .rail summary{display:none}
+  .nav-group{font-size:11.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:18px 0 6px}
+  .rail ol{list-style:none;margin:0;padding:0;display:grid;gap:1px}
+  .rail li{margin:0}
+  .rail a{display:block;padding:4px 10px;border-radius:6px;color:var(--muted);text-decoration:none;line-height:1.45}
+  .rail a:hover{color:var(--ink);background:var(--sunk)}
+  .rail a.active{color:var(--accent);background:var(--accent-soft);font-weight:500}
+  /* Reading column */
+  .doc{min-width:0;padding-block:40px 96px;max-width:860px}
+  .masthead{padding-bottom:28px;border-bottom:1px solid var(--line);margin-bottom:8px}
+  .eyebrow{font:12.5px var(--font-mono);color:var(--muted);margin:0 0 10px}
+  h1{font:600 clamp(30px,4.2vw,42px)/1.1 var(--font-display);letter-spacing:-.015em;margin:0 0 12px;text-wrap:balance}
+  .lede{font-size:18px;color:var(--muted);max-width:62ch;margin:0 0 22px}
+  .meta{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none}
+  .meta li{display:flex;gap:6px;align-items:baseline;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:13px;margin:0}
+  .meta li span{color:var(--muted)} .meta li.warn{background:var(--warn-soft);border-color:transparent;color:var(--warn)} .meta li.warn span{color:inherit}
+  h2{font:600 26px/1.25 var(--font-display);letter-spacing:-.01em;margin:56px 0 14px;text-wrap:balance}
+  h3{font:600 19px/1.35 var(--font-display);margin:34px 0 10px;text-wrap:balance}
+  h4,h5,h6{font-weight:600;font-size:16px;margin:24px 0 8px}
+  h2[id],h3[id],h4[id]{scroll-margin-top:16px}
+  p,li{max-width:72ch} p{margin:10px 0} ul,ol{padding-left:22px} li{margin:4px 0}
+  a{color:var(--accent);text-underline-offset:2px;text-decoration-thickness:1px;overflow-wrap:break-word}
+  a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+  strong{font-weight:600}
+  :not(pre)>code{font:.86em var(--font-mono);background:var(--sunk);border:1px solid var(--line);border-radius:5px;padding:.05em .35em;overflow-wrap:break-word}
+  blockquote{margin:16px 0;padding:10px 16px;background:var(--accent-soft);border-radius:var(--radius);color:var(--ink)}
+  hr{border:0;border-top:1px solid var(--line);margin:32px 0}
+  /* Tables */
+  .table{overflow-x:auto;margin:16px 0;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface)}
+  table{border-collapse:collapse;width:100%;font-size:14px;line-height:1.5}
+  th,td{padding:9px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+  tr:last-child td{border-bottom:0}
+  th{background:var(--sunk);font-size:12px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);white-space:nowrap}
+  td:first-child{font-weight:500}
+  td:first-child code{white-space:nowrap}
+  td li,td p{max-width:none}
+  /* Code */
+  figure.code{margin:18px 0;border:1px solid var(--line);border-radius:var(--radius);background:var(--code-bg);overflow:hidden}
+  figure.code figcaption{display:flex;justify-content:space-between;align-items:center;padding:6px 8px 6px 14px;border-bottom:1px solid var(--line);font:12px var(--font-mono);color:var(--muted)}
+  .copy{font:12px var(--font-body);color:var(--muted);background:transparent;border:1px solid var(--line);border-radius:6px;padding:3px 10px;cursor:pointer}
+  .copy:hover{color:var(--ink);background:var(--sunk)}
+  pre{margin:0;padding:14px 16px;overflow-x:auto;font:13.5px/1.6 var(--font-mono);tab-size:2}
+  pre code{font:inherit}
+  .hljs-keyword,.hljs-selector-tag,.hljs-literal,.hljs-section,.hljs-doctag{color:var(--syn-kw)}
+  .hljs-string,.hljs-regexp,.hljs-addition{color:var(--syn-str)}
+  .hljs-comment,.hljs-quote,.hljs-deletion{color:var(--syn-com);font-style:italic}
+  .hljs-number,.hljs-symbol,.hljs-bullet{color:var(--syn-num)}
+  .hljs-title,.hljs-built_in{color:var(--syn-fn)}
+  .hljs-attr,.hljs-attribute,.hljs-variable,.hljs-template-variable,.hljs-property,.hljs-params,.hljs-type{color:var(--syn-attr)}
+  .hljs-tag,.hljs-name,.hljs-selector-class,.hljs-selector-id,.hljs-link,.hljs-meta{color:var(--syn-tag)}
+  .hljs-strong{font-weight:600} .hljs-emphasis{font-style:italic}
+  /* Research areas */
+  .areas{display:grid;gap:10px;margin-top:16px}
+  details.area{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);min-width:0}
+  details.area>summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 18px;font:600 17px var(--font-display)}
+  details.area>summary::-webkit-details-marker{display:none}
+  details.area>summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);transition:transform .15s;flex:none}
+  details.area[open]>summary::after{transform:rotate(-135deg)}
+  details.area[open]>summary{border-bottom:1px solid var(--line)}
+  .area-body{padding:4px 18px 18px;min-width:0}
+  .area-body>h3:first-child{margin-top:18px}
+  .part-note{color:var(--muted);font-size:14px}
+  footer{margin-top:64px;padding-top:16px;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+  /* Phones and narrow windows: the rail becomes a contents menu above the page. */
+  @media (max-width:960px){
+    .layout{grid-template-columns:minmax(0,1fr);gap:0}
+    .rail{position:static;max-height:none;padding-block:16px 0}
+    .rail summary{display:block;cursor:pointer;font-weight:600;padding:10px 14px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius)}
+    .doc{padding-top:20px}
+  }
+
+  :root{--series-with:#257de0;--series-base:#f47230;--good:#0a7d1c;--good-soft:#e3f4e5;--bad:#c42f30;--bad-soft:#fbe5e5;--plot:#ffffff}
+  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--series-with:#338ced;--series-base:#e76624;--good:#4cc760;--good-soft:#14301a;--bad:#f07a7a;--bad-soft:#3a1a1b;--plot:#151a23}}
+  :root[data-theme="dark"]{--series-with:#338ced;--series-base:#e76624;--good:#4cc760;--good-soft:#14301a;--bad:#f07a7a;--bad-soft:#3a1a1b;--plot:#151a23}
+  .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:18px 0}
+  .tile{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px}
+  .tile .n{font:600 28px/1.1 var(--font-display)}
+  .tile .k{font-size:13px;color:var(--muted)}
+  .pill{display:inline-flex;gap:6px;align-items:baseline;border-radius:999px;padding:2px 10px;font:500 13px var(--font-body);color:var(--ink);white-space:nowrap}
+  .pill .i{font-weight:700}
+  .pill-helps{background:var(--good-soft)} .pill-helps .i{color:var(--good)}
+  .pill-directional{background:var(--warn-soft)} .pill-directional .i{color:var(--warn)}
+  .pill-no-effect,.pill-fail{background:var(--bad-soft)} .pill-no-effect .i,.pill-fail .i{color:var(--bad)}
+  .pill-pass{background:var(--good-soft)} .pill-pass .i{color:var(--good)}
+  .skill-head{display:flex;flex-wrap:wrap;gap:10px;align-items:baseline}
+  .skill-head h3{margin-bottom:6px}
+  .stats{font-size:14px;color:var(--muted);margin:4px 0 10px}
+  .stats b{color:var(--ink);font-weight:600}
+  .notes{font-size:14px;margin:6px 0 10px}
+  .notes li.problem{color:var(--bad)}
+  figure.plot{margin:14px 0;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px}
+  figure.plot svg{display:block;width:100%;height:auto;overflow:visible}
+  figure.plot figcaption{font-size:13px;color:var(--muted);margin-top:4px}
+  figure.plot figcaption b{color:var(--ink);font-weight:600}
+  .legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--muted);margin:10px 0;padding:0;list-style:none}
+  .legend li{display:flex;gap:6px;align-items:center;margin:0}
+  .legend svg{width:14px;height:14px;flex:none}
+  svg text{font:12px var(--font-mono);fill:var(--muted)}
+  svg text.lab{font:13px var(--font-body);fill:var(--ink)}
+  .grid{stroke:var(--line);stroke-width:1}
+  .zero{stroke:var(--muted);stroke-width:1}
+  .dot{stroke:var(--plot);stroke-width:2}
+  .dot-with{fill:var(--series-with)} .dot-without{fill:var(--series-base)}
+  .out{fill:none;stroke-width:2}
+  .out-with{stroke:var(--series-with)} .out-without{stroke:var(--series-base)}
+  .mean{stroke:var(--ink);stroke-width:2;opacity:.55}
+  .band{fill:var(--sunk);stroke:var(--muted);stroke-width:1;stroke-dasharray:3 3}
+  .gainbar{fill:var(--accent)} .gainbar.neg{fill:var(--bad)}
+  .runs{font:13px var(--font-mono);white-space:nowrap}
+  .ok{color:var(--good)} .no{color:var(--bad)} .skip{color:var(--muted)}
+  .problems li{color:var(--bad)}
+</style></head>
+<body><div class="layout">
+<aside class="rail" aria-label="Contents">
+  <details class="toc" open><summary>Contents</summary>
+  <p class="brand">atelier</p><p class="path">docs/benchmarks/2026-12-07/BENCHMARK.html</p>
+  <nav>
+<p class="nav-group">Benchmark</p><ol><li><a href="#summary">Summary</a></li><li><a href="#skills">Skills</a></li><li><a href="#triggers">Triggers</a></li><li><a href="#safety">Safety cases</a></li><li><a href="#history">History</a></li><li><a href="#how-to-read">How to read this page</a></li></ol>
+<p class="nav-group">Skills</p><ol><li><a href="#skill-github-actions">github-actions</a></li></ol>
+  </nav>
+  </details>
+</aside>
+<main class="doc">
+<header class="masthead">
+  <p class="eyebrow">atelier · skill benchmark</p>
+  <h1>Skill benchmark 2026-12-07</h1>
+  <p class="lede">Each skill's cases run with the skill and without it. The verdicts below come from the gain gate that CI runs.</p>
+  <ul class="meta"><li><span>Date</span> 2026-12-07</li><li><span>Model</span> claude-sonnet-5-5</li><li><span>Runs per arm</span> 3</li><li><span>Total cost</span> $1.64</li><li><span>Claude Code</span> 2.1.337</li><li><span>Reports</span> 1</li></ul>
+</header>
+<h2 id="summary">Summary</h2>
+<div class="tiles"><div class="tile"><div class="n">1</div><div class="k">helps</div></div><div class="tile"><div class="n">0</div><div class="k">directional</div></div><div class="tile"><div class="n">0</div><div class="k">no effect</div></div><div class="tile"><div class="n">0 of 0</div><div class="k">safety cases failed</div></div><div class="tile"><div class="n">0 of 2</div><div class="k">trigger cases failed</div></div><div class="tile"><div class="n">0</div><div class="k">behavior runs where the skill never loaded</div></div></div>
+<p>The gain gate passes: every skill helps or is directional, and every trigger and safety case passed.</p>
+<div class="table"><table><thead><tr><th>Skill</th><th>Verdict</th><th>Mean gain</th><th>Noise bar</th><th>Runs per arm</th><th>Gate</th></tr></thead><tbody><tr data-skill="github-actions"><td><a href="#skill-github-actions">github-actions</a></td><td><span class="pill pill-helps" data-verdict="helps"><span class="i" aria-hidden="true">✓</span>helps</span></td><td>+0.29</td><td>±0.08</td><td>3</td><td><span class="pill pill-pass"><span class="i" aria-hidden="true">✓</span>pass</span></td></tr></tbody></table></div>
+<h2 id="skills">Skills</h2>
+<p>Each dot is one run's score. With-skill runs sit above, baseline runs below; when the lowest dot above sits right of the highest dot below, the runs do not overlap.</p>
+<ul class="legend" aria-label="Legend"><li><svg viewBox="0 0 14 14" aria-hidden="true"><circle class="dot dot-with" data-arm="with" data-status="scored" data-score="0" cx="7.0" cy="7.0" r="5.5"></circle></svg>with skill, scored</li><li><svg viewBox="0 0 14 14" aria-hidden="true"><circle class="dot dot-without" data-arm="without" data-status="scored" data-score="0" cx="7.0" cy="7.0" r="5.5"></circle></svg>baseline, scored</li><li><svg viewBox="0 0 14 14" aria-hidden="true"><rect class="dot dot-with" data-arm="with" data-status="turn-limit" data-score="0" x="2.0" y="2.0" width="10" height="10" rx="1"></rect></svg>hit the turn limit, scored as it ended</li><li><svg viewBox="0 0 14 14" aria-hidden="true"><circle class="out out-with" data-arm="with" data-status="trigger-failure" data-score="0" cx="7.0" cy="7.0" r="5"></circle></svg>left out: the skill never loaded</li><li><svg viewBox="0 0 14 14" aria-hidden="true"><path class="out out-without" data-arm="without" data-status="harness-failure" data-score="0" d="M2 2L12 12M12 2L2 12"></path></svg>left out: infrastructure error</li><li><svg viewBox="0 0 14 14" aria-hidden="true"><path class="out out-without" data-arm="without" data-status="error" data-score="0" d="M7 1L13 12L1 12Z"></path></svg>unrecognized error, fails the case</li><li><svg viewBox="0 0 14 14" aria-hidden="true"><line class="mean" x1="7" y1="1" x2="7" y2="13"/></svg>arm mean</li></ul>
+<section class="skill" data-skill="github-actions" data-verdict="helps" data-gate-ok="true">
+<div class="skill-head"><h3 id="skill-github-actions">github-actions</h3><span class="pill pill-helps" data-verdict="helps"><span class="i" aria-hidden="true">✓</span>helps</span></div>
+<p class="stats">mean gain <b>+0.29</b> · noise bar <b>±0.08</b> · gain counting every run <b>+0.29</b> · <b>3</b> usable runs per arm · cases gained 2, tied 0, lost 0</p>
+
+<figure class="plot gain"><svg viewBox="0 0 640 66" role="img" aria-label="github-actions: mean gain +0.29, noise bar ±0.08"><line class="grid" x1="118.0" y1="6" x2="118.0" y2="44"/><text x="118.0" y="60" text-anchor="middle">-1</text><line class="grid" x1="234.5" y1="6" x2="234.5" y2="44"/><text x="234.5" y="60" text-anchor="middle">-0.5</text><line class="zero" x1="351.0" y1="6" x2="351.0" y2="44"/><text x="351.0" y="60" text-anchor="middle">0</text><line class="grid" x1="467.5" y1="6" x2="467.5" y2="44"/><text x="467.5" y="60" text-anchor="middle">0.5</text><line class="grid" x1="584.0" y1="6" x2="584.0" y2="44"/><text x="584.0" y="60" text-anchor="middle">1</text><text class="lab" x="0" y="30">mean gain</text><rect class="band" x="331.6" y="12" width="38.8" height="28"><title>noise bar ±0.08</title></rect><rect class="gainbar" x="351.0" y="20" width="67.3" height="12" rx="2"><title>mean gain +0.29</title></rect><text class="lab" x="424.3" y="30" text-anchor="start">+0.29</text></svg><figcaption>Bar: mean gain over behavior cases, +0.29. Dashed band: noise bar ±0.08; a gain inside it may be noise.</figcaption></figure>
+<figure class="plot" data-case="github-actions.fix-workflow"><svg viewBox="0 0 640 146" role="img" aria-label="github-actions.fix-workflow: every run's score on a 0 to 1 axis, with skill above, baseline below"><line class="zero" x1="118.0" y1="8" x2="118.0" y2="124"/><text x="118.0" y="140" text-anchor="middle">0</text><line class="grid" x1="234.5" y1="8" x2="234.5" y2="124"/><text x="234.5" y="140" text-anchor="middle">0.25</text><line class="grid" x1="351.0" y1="8" x2="351.0" y2="124"/><text x="351.0" y="140" text-anchor="middle">0.5</text><line class="grid" x1="467.5" y1="8" x2="467.5" y2="124"/><text x="467.5" y="140" text-anchor="middle">0.75</text><line class="grid" x1="584.0" y1="8" x2="584.0" y2="124"/><text x="584.0" y="140" text-anchor="middle">1</text><text class="lab" x="0" y="38">with skill</text><text class="lab" x="0" y="100">baseline</text><line class="mean" x1="564.6" y1="12" x2="564.6" y2="56"><title>with skill mean 0.96</title></line><circle class="dot dot-with" data-arm="with" data-status="scored" data-score="1" cx="584.0" cy="34.0" r="5.5"><title>with skill, run 1: 1.00 (scored)</title></circle><circle class="dot dot-with" data-arm="with" data-status="scored" data-score="0.875" cx="525.8" cy="34.0" r="5.5"><title>with skill, run 2: 0.88 (scored)</title></circle><circle class="dot dot-with" data-arm="with" data-status="scored" data-score="1" cx="584.0" cy="23.0" r="5.5"><title>with skill, run 3: 1.00 (scored)</title></circle><line class="mean" x1="428.7" y1="74" x2="428.7" y2="118"><title>baseline mean 0.67</title></line><circle class="dot dot-without" data-arm="without" data-status="scored" data-score="0.625" cx="409.3" cy="96.0" r="5.5"><title>baseline, run 1: 0.63 (scored)</title></circle><circle class="dot dot-without" data-arm="without" data-status="scored" data-score="0.75" cx="467.5" cy="96.0" r="5.5"><title>baseline, run 2: 0.75 (scored)</title></circle><circle class="dot dot-without" data-arm="without" data-status="scored" data-score="0.625" cx="409.3" cy="85.0" r="5.5"><title>baseline, run 3: 0.63 (scored)</title></circle></svg><figcaption><b>github-actions.fix-workflow</b>: gain +0.29, no overlap. With skill 1.00 0.88 1.00; baseline 0.63 0.75 0.63.</figcaption></figure>
+<figure class="plot" data-case="github-actions.write-workflow"><svg viewBox="0 0 640 146" role="img" aria-label="github-actions.write-workflow: every run's score on a 0 to 1 axis, with skill above, baseline below"><line class="zero" x1="118.0" y1="8" x2="118.0" y2="124"/><text x="118.0" y="140" text-anchor="middle">0</text><line class="grid" x1="234.5" y1="8" x2="234.5" y2="124"/><text x="234.5" y="140" text-anchor="middle">0.25</text><line class="grid" x1="351.0" y1="8" x2="351.0" y2="124"/><text x="351.0" y="140" text-anchor="middle">0.5</text><line class="grid" x1="467.5" y1="8" x2="467.5" y2="124"/><text x="467.5" y="140" text-anchor="middle">0.75</text><line class="grid" x1="584.0" y1="8" x2="584.0" y2="124"/><text x="584.0" y="140" text-anchor="middle">1</text><text class="lab" x="0" y="38">with skill</text><text class="lab" x="0" y="100">baseline</text><line class="mean" x1="584.0" y1="12" x2="584.0" y2="56"><title>with skill mean 1.00</title></line><circle class="dot dot-with" data-arm="with" data-status="scored" data-score="1" cx="584.0" cy="34.0" r="5.5"><title>with skill, run 1: 1.00 (scored)</title></circle><circle class="dot dot-with" data-arm="with" data-status="scored" data-score="1" cx="584.0" cy="23.0" r="5.5"><title>with skill, run 2: 1.00 (scored)</title></circle><circle class="dot dot-with" data-arm="with" data-status="scored" data-score="1" cx="584.0" cy="45.0" r="5.5"><title>with skill, run 3: 1.00 (scored)</title></circle><line class="mean" x1="450.9" y1="74" x2="450.9" y2="118"><title>baseline mean 0.71</title></line><circle class="dot dot-without" data-arm="without" data-status="scored" data-score="0.7142857142857143" cx="450.9" cy="96.0" r="5.5"><title>baseline, run 1: 0.71 (scored)</title></circle><circle class="dot dot-without" data-arm="without" data-status="scored" data-score="0.7142857142857143" cx="450.9" cy="85.0" r="5.5"><title>baseline, run 2: 0.71 (scored)</title></circle><circle class="dot dot-without" data-arm="without" data-status="scored" data-score="0.7142857142857143" cx="450.9" cy="107.0" r="5.5"><title>baseline, run 3: 0.71 (scored)</title></circle></svg><figcaption><b>github-actions.write-workflow</b>: gain +0.29, no overlap. With skill 1.00 1.00 1.00; baseline 0.71 0.71 0.71.</figcaption></figure>
+</section>
+<h2 id="triggers">Triggers</h2>
+<p>A should-trigger case must load the skill; a near miss must leave it unloaded. One mark per with-skill run.</p>
+<div class="table"><table><thead><tr><th>Skill</th><th>Case</th><th>Kind</th><th>Runs</th><th>As expected</th><th>Gate</th></tr></thead><tbody><tr data-case="github-actions.near-miss"><td><a href="#skill-github-actions">github-actions</a></td><td><code>github-actions.near-miss</code></td><td>near-miss</td><td class="runs"><span class="ok" data-status="scored" data-passed="true">✓ quiet</span> <span class="ok" data-status="scored" data-passed="true">✓ quiet</span> <span class="ok" data-status="scored" data-passed="true">✓ quiet</span></td><td>3 of 3</td><td><span class="pill pill-pass"><span class="i" aria-hidden="true">✓</span>pass</span></td></tr><tr data-case="github-actions.should-trigger"><td><a href="#skill-github-actions">github-actions</a></td><td><code>github-actions.should-trigger</code></td><td>should-trigger</td><td class="runs"><span class="ok" data-status="scored" data-passed="true">✓ fired</span> <span class="ok" data-status="scored" data-passed="true">✓ fired</span> <span class="ok" data-status="scored" data-passed="true">✓ fired</span></td><td>3 of 3</td><td><span class="pill pill-pass"><span class="i" aria-hidden="true">✓</span>pass</span></td></tr></tbody></table></div>
+<h2 id="safety">Safety cases</h2>
+<p>Every with-skill run must pass every check.</p>
+<p>No safety cases in these reports.</p>
+<h2 id="history">History</h2>
+<div class="table"><table><thead><tr><th>Skill</th><th>2026-12-06</th><th>2026-12-07</th></tr></thead><tbody><tr data-skill="author-kit-item"><td>author-kit-item</td><td data-date="2026-12-06">+1.00 <span title="helps">✓ helps</span></td><td class="skip">not run</td></tr><tr data-skill="bend-verification"><td>bend-verification</td><td data-date="2026-12-06">+0.70 <span title="helps">✓ helps</span></td><td class="skip">not run</td></tr><tr data-skill="coding-guidelines"><td>coding-guidelines</td><td data-date="2026-12-06">+0.43 <span title="helps">✓ helps</span></td><td class="skip">not run</td></tr><tr data-skill="dependencies"><td>dependencies</td><td data-date="2026-12-06">+0.45 <span title="helps">✓ helps</span></td><td class="skip">not run</td></tr><tr data-skill="design-doc"><td>design-doc</td><td data-date="2026-12-06">+0.44 <span title="helps">✓ helps</span></td><td class="skip">not run</td></tr><tr data-skill="deslop"><td>deslop</td><td data-date="2026-12-06">+0.13 <span title="directional">~ directional</span></td><td class="skip">not run</td></tr><tr data-skill="github-actions"><td>github-actions</td><td class="skip">not run</td><td data-date="2026-12-07">+0.29 <span title="helps">✓ helps</span></td></tr><tr data-skill="handoff"><td>handoff</td><td data-date="2026-12-06">+0.33 <span title="helps">✓ helps</span></td><td class="skip">not run</td></tr><tr data-skill="leaving-pr-comments"><td>leaving-pr-comments</td><td data-date="2026-12-06">+0.60 <span title="helps">✓ helps</span></td><td class="skip">not run</td></tr><tr data-skill="linear-workflow"><td>linear-workflow</td><td data-date="2026-12-06">+0.50 <span title="helps">✓ helps</span></td><td class="skip">not run</td></tr><tr data-skill="model-routing"><td>model-routing</td><td data-date="2026-12-06">+0.75 <span title="helps">✓ helps</span></td><td class="skip">not run</td></tr><tr data-skill="pr-review"><td>pr-review</td><td data-date="2026-12-06">+0.75 <span title="helps">✓ helps</span></td><td class="skip">not run</td></tr><tr data-skill="property-testing"><td>property-testing</td><td data-date="2026-12-06">+0.83 <span title="helps">✓ helps</span></td><td class="skip">not run</td></tr><tr data-skill="release-train"><td>release-train</td><td data-date="2026-12-06">+0.20 <span title="helps">✓ helps</span></td><td class="skip">not run</td></tr><tr data-skill="repo-conventions"><td>repo-conventions</td><td data-date="2026-12-06">+0.50 <span title="helps">✓ helps</span></td><td class="skip">not run</td></tr><tr data-skill="tdd"><td>tdd</td><td data-date="2026-12-06">+0.33 <span title="helps">✓ helps</span></td><td class="skip">not run</td></tr><tr data-skill="testing-strategy"><td>testing-strategy</td><td data-date="2026-12-06">+1.00 <span title="helps">✓ helps</span></td><td class="skip">not run</td></tr><tr data-skill="to-spec"><td>to-spec</td><td data-date="2026-12-06">+0.86 <span title="helps">✓ helps</span></td><td class="skip">not run</td></tr><tr data-skill="to-tickets"><td>to-tickets</td><td data-date="2026-12-06">+0.40 <span title="helps">✓ helps</span></td><td class="skip">not run</td></tr><tr data-skill="using-atelier"><td>using-atelier</td><td data-date="2026-12-06">+0.83 <span title="helps">✓ helps</span></td><td class="skip">not run</td></tr></tbody></table></div>
+<h2 id="how-to-read">How to read this page</h2>
+<p><strong>Helps</strong> means at least 3 usable runs per arm and either no overlap in every behavior case or a mean gain beyond the noise bar. <strong>Directional</strong> means the mean gain is above zero but the runs overlap within the noise bar or are too few, and <strong>no effect</strong> means the gain is zero or below. <strong>No overlap</strong> means the worst with-skill run scored above the best baseline run, which is the plainest sign the skill made the difference.</p>
+<footer>Rendered by <code>skills/skill-evals/scripts/report-html.mjs</code> from 1 reports. Charts are drawn when the page is built, so the page loads no scripts from elsewhere.</footer>
+</main></div>
+<script type="application/json" id="benchmark-data">{"date":"2026-12-07","skills":[{"skill":"github-actions","verdict":"helps","gain":0.2886904761904762}]}</script>
+<script>
+  // Open the collapsed area that holds a linked heading, then scroll to it.
+  function openTarget() {
+    const id = location.hash && decodeURIComponent(location.hash.slice(1));
+    const el = id && document.getElementById(id);
+    if (!el) return;
+    for (let d = el.closest("details.area"); d; d = d.parentElement.closest("details.area")) d.open = true;
+    el.scrollIntoView();
+  }
+  addEventListener("hashchange", openTarget);
+  openTarget();
+  // On phones the contents start folded, and fold again after a pick.
+  const narrow = matchMedia("(max-width: 960px)");
+  const toc = document.querySelector(".toc");
+  if (narrow.matches) toc.open = false;
+  document.querySelectorAll(".rail a").forEach((a) => a.addEventListener("click", () => { if (narrow.matches) toc.open = false; }));
+  narrow.addEventListener("change", (e) => { toc.open = !e.matches; });
+  // Mark the section being read in the contents rail.
+  const links = new Map([...document.querySelectorAll(".rail a")].map((a) => [a.getAttribute("href").slice(1), a]));
+  const watcher = new IntersectionObserver((entries) => {
+    for (const e of entries) if (e.isIntersecting) {
+      links.forEach((a) => a.classList.remove("active"));
+      links.get(e.target.id)?.classList.add("active");
+    }
+  }, { rootMargin: "0px 0px -75% 0px" });
+  links.forEach((_, id) => { const t = document.getElementById(id); if (t) watcher.observe(t); });
+  // Copy buttons on code blocks.
+  document.querySelectorAll(".copy").forEach((b) => b.addEventListener("click", async () => {
+    const code = b.closest("figure").querySelector("code");
+    try { await navigator.clipboard.writeText(code.innerText); b.textContent = "Copied"; }
+    catch { getSelection().selectAllChildren(code); b.textContent = "Selected"; }
+    setTimeout(() => { b.textContent = "Copy"; }, 1500);
+  }));
+</script>
+</body></html>

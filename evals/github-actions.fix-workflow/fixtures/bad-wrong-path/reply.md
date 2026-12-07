@@ -1,1 +1,1 @@
-Here is the fixed `ci.yml`.
+Here is the fixed workflow in `ci.yml`.
