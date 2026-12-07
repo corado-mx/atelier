@@ -15,7 +15,7 @@
     {
       "op": "add-comment",
       "issue": "COR-212",
-      "body": "Merged: webhooks now retry failed deliveries with backoff and a Retry now button.\nhttps://github.com/example-org/hooks/pull/57\nNext: ships with tonight's release; customer alerts follow separately."
+      "body": "\"Retry now\" and backoff are live: webhooks retry failed deliveries for up to 16 minutes.\nhttps://github.com/example-org/hooks/pull/57\nNext: ships with tonight's release; customer alerts follow separately.\n"
     }
   ]
 }

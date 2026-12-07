@@ -54,5 +54,6 @@ answer.
 }
 ```
 
-When the answer comes, remove the label with `removeLabels` and post a one-line update with the
-choice and what happens next.
+When the answer comes, remove the label with `removeLabels` and record the answer in a plain
+comment: the choice and what happens next. That is not a milestone update. If the status moves
+too, such as back to In Progress, post the normal milestone update with its link instead.

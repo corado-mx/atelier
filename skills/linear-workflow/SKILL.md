@@ -77,7 +77,8 @@ See [references/milestone-updates.md](references/milestone-updates.md).
 
 - **A decision or approval:** count the team's open `needs-review` issues first; the team keeps at
   most five, so at five, tell the user instead. Otherwise add the label and comment with the exact
-  question, the options and your recommendation. Remove the label once the person answers.
+  question, the options and your recommendation. Once the person answers, remove the label and
+  record the answer in a plain comment; if the status moves too, post the milestone update instead.
 - **Work only a person can do** (clicking through a console, signing in, paying): the `human`
   label, with the exact steps in the ticket.
 
@@ -109,17 +110,22 @@ team's list was looked up, an issue is created without a search in its team, a n
 is not exactly `Backlog`, a relation or parent names an unknown issue, a ticket's text breaks a
 rule above, or a comment names a ticket id, a section, a file path or a secret. It also fails:
 
-- a milestone update (a comment marked `"kind": "update"`, or on an issue the plan moves or
-  blocks) longer than three lines, with no link, or a second one on the same issue;
-- a `needs-review` label added before the team's open ones were counted, or with no comment on
-  that issue holding a question (`?`) and a recommendation, or a new ticket carrying it whose title
-  and first line never mention a decision;
-- two or more new tickets titled as steps ("Step 2", "Part 3", "(2/5)"), differing only by a
-  number, or each naming a file.
+- a milestone update longer than three lines, with no link, or a second one on the same issue. An
+  update is a comment marked `"kind": "update"`, or on an issue the plan blocks or moves to a
+  status named like started, review, done or blocked. Moves to Backlog, Todo or Canceled are not
+  milestones. Links are left out when looking for ticket ids, so a blocker's link is fine;
+- a `needs-review` label added before the team's open ones were counted (`list-issues` with
+  `"open": true`), or with no ask on that issue. An ask needs a sentence ending in `?` and the word
+  "recommend"; one missing either fails as incomplete;
+- a new ticket carrying `needs-review` whose title and first line never say decide, decision,
+  approve, sign off, choose between, or "which ... should";
+- two or more new tickets titled as steps ("Step 2", "Part 3", "(2/5)"), numbered 1, 2, 3 and
+  otherwise the same, or each naming a file (Node.js and other libraries excepted).
 
 It cannot judge whether a comment restates the description, whether the options are real, whether
-`human` was used for a decision, whether the label is removed later, or whether differently titled
-tickets are steps of one outcome; read the plan for those.
+`human` was used for a decision, whether the label is removed later, whether a team's own status
+names mark a milestone, or whether tickets with different titles, versions or years are steps of
+one outcome; read the plan for those.
 
 Check a single ticket with `--ticket <ticket.md> --team <KEY>`. After sending, the read-back in step
 9 is the check: any mismatch means fix it in Linear and read it again.

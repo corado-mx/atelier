@@ -49,6 +49,8 @@ Write the plan as JSON before any write to Linear. The check script reads it; pe
 - `descriptionFile` and `bodyFile` are relative to the plan file. Comment bodies are checked for
   ticket ids, conversation words and secrets.
 - `kind` marks a milestone update (`update`) or a question for a person (`ask`). Leave it out
-  and the check infers it: a comment on an issue the plan moves or blocks is an update, and a
-  comment with a question and a recommendation on an issue that gets `needs-review` is an ask.
+  and the check infers it: a comment on an issue the plan blocks, or moves to a started, review,
+  done or blocked status, is an update; a comment with a question, a list of options or a
+  recommendation on an issue that gets `needs-review` is an ask.
+- `list-issues` counts the review view only with `"label": "needs-review"` and `"open": true`.
 - Order matters: the check reads the operations top to bottom, the way they will run.

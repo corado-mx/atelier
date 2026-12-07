@@ -424,6 +424,44 @@ describe('milestone updates', () => {
     assert.deepEqual(planCodes(plan), ['comment-kind-unknown', 'update-no-link', 'update-no-link']);
   });
 
+  it('lets a blocked update link the blocker, even when the URL holds a ticket id', () => {
+    const plan = (body) => ({
+      team: 'COR',
+      operations: [
+        { op: 'read-workspace' },
+        { op: 'add-relation', issue: 'COR-7', blockedBy: 'COR-3' },
+        { op: 'add-comment', issue: 'COR-7', body },
+      ],
+    });
+    const linear =
+      'Blocked: the queue upgrade must land first.\nhttps://linear.app/acme/issue/COR-3/upgrade-the-queue\nNext: resume once it ships.';
+    assert.deepEqual(planCodes(plan(linear)), []);
+    const branch =
+      'Blocked on the queue upgrade.\nhttps://github.com/example/app/tree/COR-3-queue?tab=readme\nNext: rebase after it merges.';
+    assert.deepEqual(planCodes(plan(branch)), []);
+    assert.deepEqual(planCodes(plan('Blocked on COR-3.\nhttps://example.com/x\nNext: wait.')), [
+      'ticket-id-in-text',
+    ]);
+  });
+
+  it('needs the update shape only for milestone statuses', () => {
+    const move = (status, body) => ({
+      team: 'COR',
+      operations: [
+        { op: 'read-workspace' },
+        { op: 'list-statuses' },
+        { op: 'update-issue', issue: 'COR-7', status },
+        { op: 'add-comment', issue: 'COR-7', body },
+      ],
+    });
+    for (const status of ['Canceled', 'Backlog', 'Todo', 'Duplicate']) {
+      assert.deepEqual(planCodes(move(status, 'Dropped: the vendor ended the API.')), [], status);
+    }
+    for (const status of ['In Progress', 'In Review', 'Done', 'Blocked']) {
+      assert.deepEqual(planCodes(move(status, 'Moved along.')), ['update-no-link'], status);
+    }
+  });
+
   it('counts lines without blank ones or fenced code', () => {
     const body = `Merged.\n\n${prLink}\n\n\`\`\`\nlog\nlog\n\`\`\`\nNext: release.`;
     assert.deepEqual(
@@ -461,10 +499,56 @@ describe('needs-review', () => {
       'needs-review-no-ask',
       'needs-review-not-counted',
     ]);
-    const vague = { op: 'add-comment', issue: 'COR-5', body: 'Thoughts on retention?' };
-    assert.deepEqual(planCodes({ team: 'COR', operations: [...head, count, label, vague] }), [
+    const plain = { op: 'add-comment', issue: 'COR-5', body: 'Working on retention.' };
+    assert.deepEqual(planCodes({ team: 'COR', operations: [...head, count, label, plain] }), [
       'needs-review-no-ask',
     ]);
+  });
+
+  it('reads an unmarked ask with a gap as an incomplete ask, not as an update', () => {
+    const moved = { op: 'update-issue', issue: 'COR-5', status: 'In Review' };
+    const ops = (body) => [
+      ...head,
+      { op: 'list-statuses' },
+      count,
+      moved,
+      label,
+      { op: 'add-comment', issue: 'COR-5', body },
+    ];
+    const vague = checkPlan({ team: 'COR', operations: ops('Thoughts on retention?') }, dir);
+    assert.deepEqual(
+      vague.map((failure) => failure.code),
+      ['ask-incomplete'],
+    );
+    assert.match(vague[0].message, /a recommendation/);
+    const options = 'Retention options:\n\n- 30 days\n- 90 days\n- 1 year\n\nI recommend 30 days.';
+    const listed = checkPlan({ team: 'COR', operations: ops(options) }, dir);
+    assert.deepEqual(
+      listed.map((failure) => failure.code),
+      ['ask-incomplete'],
+    );
+    assert.match(listed[0].message, /the question/);
+  });
+
+  it('does not take a question mark inside a link for a question', () => {
+    const body =
+      'Retention options at https://example.com/plan?view=all\n\n- 30 days\n- 90 days\n\nI recommend 30 days.';
+    const comment = { op: 'add-comment', issue: 'COR-5', body };
+    const [failure] = checkPlan({ team: 'COR', operations: [...head, count, label, comment] }, dir);
+    assert.equal(failure.code, 'ask-incomplete');
+    assert.match(failure.message, /the question/);
+  });
+
+  it('counts only open issues with the label', () => {
+    const comment = { op: 'add-comment', issue: 'COR-5', body: ask };
+    for (const open of [undefined, false]) {
+      const listed = { op: 'list-issues', team: 'COR', label: 'needs-review', open };
+      assert.deepEqual(
+        planCodes({ team: 'COR', operations: [...head, listed, label, comment] }),
+        ['needs-review-not-counted'],
+        String(open),
+      );
+    }
   });
 
   it('fails an ask marked as one but missing the question or the recommendation', () => {
@@ -512,6 +596,39 @@ describe('needs-review', () => {
     assert.deepEqual(planCodes({ team: 'COR', operations: ops('Retention period') }), [
       'decision-not-stated',
     ]);
+    assert.deepEqual(planCodes({ team: 'COR', operations: ops('Confirm email on sign-up') }), [
+      'decision-not-stated',
+    ]);
+    assert.deepEqual(planCodes({ team: 'COR', operations: ops('Pick a retention period') }), [
+      'decision-not-stated',
+    ]);
+    for (const title of [
+      'Approve the retention period',
+      'Choose between 30 and 90 days of retention',
+      'Which retention period should we use',
+    ]) {
+      assert.deepEqual(planCodes({ team: 'COR', operations: ops(title) }), [], title);
+    }
+  });
+
+  it('checks a new ticket that carries the label like an update that adds it', () => {
+    const plan = {
+      team: 'COR',
+      operations: [
+        ...head,
+        { op: 'list-statuses' },
+        { op: 'search-issues', query: 'retention', for: 'ret' },
+        {
+          op: 'create-issue',
+          ref: 'ret',
+          title: 'Decide the retention period',
+          status: 'Backlog',
+          labels: ['needs-review'],
+          description: goodTicket,
+        },
+      ],
+    };
+    assert.deepEqual(planCodes(plan), ['needs-review-no-ask', 'needs-review-not-counted']);
   });
 });
 
@@ -529,6 +646,27 @@ describe('checkSizes', () => {
     assert.deepEqual(sizes('Migrate batch 1', 'Migrate batch 2', 'Other'), ['step-tickets']);
     assert.deepEqual(sizes('Convert src/a/list.tsx', 'Convert src/a/card.tsx'), ['file-tickets']);
     assert.deepEqual(sizes('Type-check billing.ts', 'Type-check invoices.ts'), ['file-tickets']);
+    assert.deepEqual(sizes('Split InvoiceList.tsx', 'Rewrite README.md'), ['file-tickets']);
+    assert.deepEqual(sizes('Phase 2: backfill', 'Phase 3: cut over'), ['step-tickets']);
+    assert.deepEqual(sizes('Migrate batch 0', 'Migrate batch 1', 'Migrate batch 2'), [
+      'step-tickets',
+    ]);
+  });
+
+  it('passes titles that differ by a version, year, status code or duration', () => {
+    assert.deepEqual(sizes('Upgrade to Node 24', 'Upgrade to Node 26'), []);
+    assert.deepEqual(sizes('Fix 404 on login', 'Fix 500 on login'), []);
+    assert.deepEqual(sizes('Keep logs 30-day', 'Keep logs 90-day'), []);
+    assert.deepEqual(sizes('Close the 2025 books', 'Close the 2026 books'), []);
+    assert.deepEqual(sizes('Migrate batch 2', 'Migrate batch 3'), []);
+    assert.deepEqual(sizes('404: login page', '500: login page'), []);
+  });
+
+  it('does not take library names or protocol versions for files', () => {
+    assert.deepEqual(sizes('Move to Next.js 15', 'Drop moment.js for dates'), []);
+    assert.deepEqual(sizes('Upgrade Vue.js', 'Remove Node.js 22 support'), []);
+    assert.deepEqual(sizes('Serve HTTP/2.0', 'Keep HTTP/1.1 for old clients'), []);
+    assert.deepEqual(sizes('Require TLS 1.2', 'Require TLS 1.3 by 2027'), []);
   });
 
   it('passes outcome titles, one numbered title, and names such as Node.js or OAuth2', () => {
@@ -592,7 +730,7 @@ describe('reference examples are valid plans', () => {
     ]);
     assert.deepEqual(checkPlan(update, dir), []);
     const [vague, ask] = jsonBlocks('needs-review.md');
-    assert.deepEqual(planCodes(vague), ['needs-review-no-ask', 'needs-review-not-counted']);
+    assert.deepEqual(planCodes(vague), ['ask-incomplete', 'needs-review-not-counted']);
     assert.deepEqual(checkPlan(ask, dir), []);
   });
 
