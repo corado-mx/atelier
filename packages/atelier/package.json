@@ -31,7 +31,6 @@
     "test:functional": "vitest run --project functional"
   },
   "devDependencies": {
-    "@corado-mx/guard": "workspace:*",
     "@corado-mx/tsconfig": "workspace:*",
     "@fast-check/vitest": "0.6.1",
     "@types/node": "catalog:",
