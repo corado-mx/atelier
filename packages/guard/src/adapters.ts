@@ -20,6 +20,8 @@ export function realPorts(env: Readonly<Record<string, string | undefined>>): Po
         cwd: options.cwd,
         encoding: 'utf8',
         timeout: options.timeoutMs,
+        // SIGKILL, because a child that ignores SIGTERM would outlive the deadline.
+        killSignal: 'SIGKILL',
         input: options.input ?? '',
         maxBuffer: MAX_OUTPUT,
         windowsHide: true,
@@ -40,6 +42,9 @@ export function realPorts(env: Readonly<Record<string, string | undefined>>): Po
     },
     exists(path: string): boolean {
       return existsSync(path);
+    },
+    now(): number {
+      return Date.now();
     },
   };
 }

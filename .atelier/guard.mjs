@@ -3,7 +3,7 @@
 // Usage: node .atelier/guard.mjs --host claude|antigravity  (hook input on stdin)
 import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 // src/adapters.ts
 /** Output kept from a program, so a noisy one cannot exhaust memory. */
@@ -21,6 +21,7 @@ function realPorts(env) {
 				cwd: options.cwd,
 				encoding: "utf8",
 				timeout: options.timeoutMs,
+				killSignal: "SIGKILL",
 				input: options.input ?? "",
 				maxBuffer: MAX_OUTPUT,
 				windowsHide: true
@@ -41,6 +42,9 @@ function realPorts(env) {
 		},
 		exists(path) {
 			return existsSync(path);
+		},
+		now() {
+			return Date.now();
 		}
 	};
 }
@@ -1524,6 +1528,33 @@ function decideTool(tool, ctx, active) {
 }
 
 // src/ports.ts
+/**
+* Wraps ports so every program they run shares one deadline: each run gets at most the time
+* left, and a run after the deadline fails without starting. A host that kills a slow hook
+* prints nothing, which Antigravity reads as allow, so the guard must answer first.
+* @param ports The machine.
+* @param budgetMs Time all runs together may take, in milliseconds.
+* @returns Ports that keep the deadline.
+*/
+function withDeadline(ports, budgetMs) {
+	const at = ports.now() + budgetMs;
+	return {
+		...ports,
+		run(program, args, options) {
+			const left = at - ports.now();
+			if (left <= 0) return {
+				status: null,
+				stdout: "",
+				stderr: "",
+				error: `the guard's ${String(budgetMs / 1e3)}-second budget for this call ran out before ${program} could run`
+			};
+			return ports.run(program, args, {
+				...options,
+				timeoutMs: Math.min(options.timeoutMs, left)
+			});
+		}
+	};
+}
 /** Thrown when a check cannot run, such as git missing. Deny rules turn it into a deny. */
 var GuardError = class extends Error {
 	/** The error's name, for messages. */
@@ -1546,7 +1577,7 @@ function mustRun(ports, program, args, options) {
 
 // src/repo.ts
 /** Time limit for one git query, in milliseconds. */
-const GIT_TIMEOUT_MS = 5e3;
+const GIT_TIMEOUT_MS$1 = 5e3;
 /** Branch names that are always treated as default branches. */
 const ALWAYS_PROTECTED = ["main", "master"];
 /**
@@ -1562,7 +1593,7 @@ function createRepo(cwd, ports) {
 	const git = (...args) => {
 		const result = mustRun(ports, "git", args, {
 			cwd,
-			timeoutMs: GIT_TIMEOUT_MS
+			timeoutMs: GIT_TIMEOUT_MS$1
 		});
 		return result.status === 0 ? result.stdout.trim() : void 0;
 	};
@@ -1793,6 +1824,632 @@ function ghApiWrites(call) {
 	return fields.length > 0;
 }
 
+// src/paths.ts
+/**
+* Splits a path into lower-case segments, with either slash.
+* @param path A path.
+* @returns Its segments.
+*/
+function segments(path) {
+	return path.replace(/\\/g, "/").split("/").filter((part) => part !== "" && part !== ".").map((part) => part.toLowerCase());
+}
+/**
+* Names the guard file a path is, or is inside: the files that register and run the guards.
+* A changed settings file reloads mid-session, so these protect every other rule.
+* @param path A path, absolute or relative.
+* @param root The repository root, when known. Files known by name alone (the lock, the config,
+*   the MCP list) count only inside it, so a copy in `/tmp` is not one.
+* @returns What the path is, such as "hook settings", or undefined for any other path.
+*/
+function guardFileKind(path, root) {
+	const parts = segments(path);
+	const name = parts.at(-1) ?? "";
+	const parent = parts.at(-2);
+	const rootParts = root === void 0 ? void 0 : segments(root);
+	const inRepo = rootParts === void 0 || !isAbsolute(path) || rootParts.every((part, i) => parts[i] === part);
+	if (parts.includes(".atelier")) return "the bundled guard";
+	if (inRepo && name === "atelier.lock.json") return "the kit lock file";
+	if (inRepo && name === "atelier.config.json") return "the kit config file";
+	if (inRepo && name === ".mcp.json") return "the MCP server list";
+	if (parent === ".claude" && /^settings.*\.json$/.test(name)) return "hook settings";
+	for (let i = 0; i < parts.length - 1; i += 1) {
+		const here = parts[i];
+		const next = parts[i + 1];
+		if (here === ".agents" && next === "hooks.json" && i === parts.length - 2) return "hook settings";
+		if (here === ".agents" && next === "plugins") return "the installed kit";
+		if (here === ".claude" && next === "skills" && parts[i + 2] === "atelier") return "the installed kit";
+	}
+}
+/**
+* Tells whether a path is a folder that is or holds guard files, such as `.claude`,
+* `.claude/skills` or the repository root, so removing or moving it removes them.
+* @param path An absolute path.
+* @param root The repository root, when known.
+* @returns True for such a folder.
+*/
+function holdsGuardFiles(path, root) {
+	const parts = segments(path);
+	const name = parts.at(-1);
+	const parent = parts.at(-2);
+	if (root !== void 0 && segments(root).join("/") === parts.join("/")) return true;
+	if (name === ".claude" || name === ".agents" || name === ".atelier") return true;
+	return parent === ".claude" && name === "skills" || parent === ".agents" && name === "plugins";
+}
+/**
+* Folders whose files hold secrets when they sit in the home folder. A project's own `.docker` or
+* `.aws` folder usually holds config, not keys; `.ssh` counts anywhere.
+*/
+const HOME_SECRET_FOLDERS = /* @__PURE__ */ new Set([
+	".gnupg",
+	".aws",
+	".kube",
+	".docker"
+]);
+/**
+* Names the kind of secrets folder a path is: `.ssh` anywhere, or `.gnupg`, `.aws`, `.kube` or
+* `.docker` in the home folder.
+* @param path An absolute path.
+* @param home The home folder, when known.
+* @returns The kind, or undefined for any other path.
+*/
+function secretFolderKind(path, home) {
+	const parts = segments(path);
+	const name = parts.at(-1) ?? "";
+	if (name === ".ssh") return "the .ssh folder";
+	if (!HOME_SECRET_FOLDERS.has(name) || home === void 0) return void 0;
+	return parts.slice(0, -1).join("/") === segments(home).join("/") ? `the ~/${name} folder` : void 0;
+}
+/**
+* Finds a home secrets folder that holds a path, such as `~/.aws` for a glob of its files.
+* @param path An absolute path.
+* @param home The home folder, when known.
+* @returns The folder's kind, or undefined when none holds it.
+*/
+function homeSecretFolderAbove(path, home) {
+	const parts = segments(path);
+	for (let end = parts.length - 1; end > 0; end -= 1) {
+		const kind = secretFolderKind(`/${parts.slice(0, end).join("/")}`, home);
+		if (kind !== void 0 && kind !== "the .ssh folder") return kind;
+	}
+}
+/**
+* Expands one level of `{a,b}` braces in a path, as the shell does before a program runs.
+* @param path A path that may hold braces.
+* @returns Each alternative.
+*/
+function braceAlternatives(path) {
+	const match = /\{([^{}]*,[^{}]*)\}/.exec(path);
+	if (match === null) return [path];
+	const [whole, inner = ""] = match;
+	return inner.split(",").flatMap((part) => braceAlternatives(path.replace(whole, part)));
+}
+/**
+* Names the secrets a path, glob or brace pattern can reach: a secrets file, a file a glob can
+* match (such as `.env*`, `*.{txt,pem}`, or every file in `.ssh` or `~/.aws`), or a secrets folder.
+* @param path The path, absolute where it is a file path.
+* @param home The home folder, when known.
+* @returns The kind, or undefined when it reaches none.
+*/
+function secretTarget(path, home) {
+	for (const alternative of braceAlternatives(path)) {
+		const folder = secretFolderKind(alternative, home);
+		if (folder !== void 0) return folder;
+		if (/[*?[]/.test(alternative)) {
+			const above = homeSecretFolderAbove(alternative, home);
+			if (above !== void 0) return `files in ${above}`;
+		}
+		if (!/[*?[]/.test(alternative)) {
+			const kind = secretFileKind(alternative);
+			if (kind !== void 0) return kind;
+			continue;
+		}
+		const parts = segments(alternative);
+		const dir = parts.slice(0, -1).join("/");
+		const sample = (parts.at(-1) ?? "").replace(/\[[^\]]*\]|[*?]/g, "");
+		const prefix = dir === "" ? "" : `${dir}/`;
+		const kind = secretFileKind(`${prefix}${sample === "" ? "x" : sample}`) ?? secretFileKind(`${prefix}x${sample}`) ?? (/^\.env/.test(sample) ? "env file" : void 0);
+		if (kind !== void 0) return kind;
+	}
+}
+/** Suffixes that mark a template, never a real secrets file. */
+const TEMPLATE = /\.(?:example|sample|template|dist)(?:\.|$)/;
+/**
+* Names the kind of secrets file a path is, by its name and folder. Adapted from
+* nrzz/claude-code-guardrails `secretFileKind` (MIT); see NOTICE.md.
+* @param path A path.
+* @returns The kind, such as "env file", or undefined when the name is not a secrets file.
+*/
+function secretFileKind(path) {
+	const parts = segments(path);
+	const name = parts.at(-1) ?? "";
+	const dirs = parts.slice(0, -1);
+	if (name === "" || TEMPLATE.test(name)) return void 0;
+	if (name === ".env" || name.startsWith(".env.") || name.endsWith(".env") && name.length > 4) return "env file";
+	if (/^id_(?:rsa|ed25519|ecdsa|dsa)/.test(name) && !name.endsWith(".pub")) return "private key";
+	if (/\.(?:pem|key|pfx|p12|jks|keystore)$/.test(name)) return "key or certificate";
+	if (name === "credentials.json" || name === "credentials" && dirs.includes(".aws")) return "credentials file";
+	if (/^secrets?\.(?:json|ya?ml|toml|env|txt)$/.test(name)) return "secrets file";
+	if ([
+		".npmrc",
+		".pypirc",
+		".netrc",
+		"_netrc",
+		".git-credentials"
+	].includes(name)) return "credentials file";
+	if (dirs.includes(".ssh") && !["known_hosts", "config"].includes(name) && !name.endsWith(".pub")) return "ssh file";
+	if (dirs.includes(".gnupg")) return "gpg file";
+	if (name === "config.json" && dirs.includes(".docker")) return "docker credentials";
+	if (name === "config" && dirs.includes(".kube")) return "kubernetes credentials";
+	if (name === "hosts.yml" && dirs.includes("gh")) return "GitHub CLI credentials";
+}
+/**
+* Tells whether a search glob targets secrets files, such as `.env*` or `*.pem`.
+* @param glob The glob.
+* @returns True when the glob's last segment names secrets files.
+*/
+function globTargetsSecrets(glob) {
+	const sample = (segments(glob).at(-1) ?? "").replace(/\{([^,}]*)[^}]*\}/g, "$1").replace(/[*?]/g, "");
+	if (sample === "") return false;
+	return secretFileKind(sample) !== void 0 || secretFileKind(`x${sample}`) !== void 0 || /^\.env/.test(sample);
+}
+/**
+* Resolves a path the way a shell would from a folder, reading `~` as the home folder.
+* @param path The path as written.
+* @param cwd The folder it is relative to.
+* @param home The home folder, when known.
+* @returns The absolute path.
+*/
+function resolvePath(path, cwd, home) {
+	if (home !== void 0 && (path === "~" || path.startsWith("~/"))) return resolve(home, path.slice(2));
+	return isAbsolute(path) ? path : resolve(cwd, path);
+}
+
+// src/rules/where.ts
+/**
+* Lists the folder each program runs in, following `cd` and `pushd` in reading order. Subshells
+* are not scoped, so a `cd` inside `( )` also moves later programs; this errs toward checking more.
+* @param programs The programs of one command line.
+* @param cwd The session folder.
+* @param home The home folder, for `~`.
+* @returns One folder per program, or undefined where a variable decides it.
+*/
+function programFolders(programs, cwd, home) {
+	let here = cwd;
+	let previous;
+	return programs.map((inv) => {
+		const at = here;
+		if (inv.name === "cd" || inv.name === "pushd") {
+			const target = inv.args.find((arg) => arg.value === "-" || !arg.value.startsWith("-"));
+			if (target?.value === "-") here = previous;
+			else if (target === void 0) here = home;
+			else if (target.dynamic || here === void 0) here = void 0;
+			else here = resolvePath(target.value, here, home);
+			previous = at;
+		}
+		return at;
+	});
+}
+/**
+* Reads the folder a git command acts on: its own folder moved by each `-C <dir>`.
+* @param inv A git program.
+* @param folder The folder it runs in, or undefined when unknown.
+* @param home The home folder, for `~`.
+* @returns The folder, or undefined when a variable decides it.
+*/
+function gitFolder(inv, folder, home) {
+	let here = folder;
+	for (let i = 0; i < inv.args.length; i += 1) {
+		const text = inv.args[i]?.value ?? "";
+		if (!text.startsWith("-")) break;
+		if (text === "-C") {
+			const dir = inv.args[i + 1];
+			if (dir === void 0 || dir.dynamic || here === void 0) return void 0;
+			here = resolvePath(dir.value, here, home);
+			i += 1;
+		} else if (text === "-c" || [
+			"--git-dir",
+			"--work-tree",
+			"--namespace",
+			"--config-env",
+			"--attr-source"
+		].includes(text)) {
+			if (text === "--git-dir" || text === "--work-tree") return void 0;
+			i += 1;
+		} else if (text.startsWith("--git-dir=") || text.startsWith("--work-tree=")) return;
+	}
+	return here;
+}
+
+// src/rules/account.ts
+/** Variables that point gh at another account. */
+const ACCOUNT_VARIABLES = [
+	"GH_TOKEN",
+	"GITHUB_TOKEN",
+	"GH_ENTERPRISE_TOKEN",
+	"GITHUB_ENTERPRISE_TOKEN",
+	"GH_CONFIG_DIR"
+];
+/**
+* gh subcommands that only read, by group. Anything else, including a group or subcommand gh adds
+* later, counts as a write.
+*/
+const READS = {
+	pr: [
+		"list",
+		"view",
+		"diff",
+		"checks",
+		"status"
+	],
+	issue: [
+		"list",
+		"view",
+		"status"
+	],
+	repo: [
+		"view",
+		"list",
+		"clone"
+	],
+	release: [
+		"list",
+		"view",
+		"download"
+	],
+	run: [
+		"list",
+		"view",
+		"watch",
+		"download"
+	],
+	workflow: ["list", "view"],
+	gist: [
+		"list",
+		"view",
+		"clone"
+	],
+	label: ["list"],
+	secret: ["list"],
+	variable: ["list", "get"],
+	cache: ["list"],
+	ruleset: [
+		"list",
+		"view",
+		"check"
+	],
+	project: [
+		"list",
+		"view",
+		"field-list",
+		"item-list"
+	],
+	org: ["list"],
+	search: [
+		"repos",
+		"issues",
+		"prs",
+		"code",
+		"commits"
+	],
+	codespace: ["list", "view"],
+	attestation: ["verify", "download"]
+};
+/** gh groups that change only local settings, never GitHub. */
+const LOCAL = /* @__PURE__ */ new Set([
+	"",
+	"alias",
+	"config",
+	"extension",
+	"completion",
+	"help",
+	"version",
+	"browse",
+	"status"
+]);
+/** Time limit for reading the active gh account, in milliseconds. */
+const GH_TIMEOUT_MS = 1e4;
+/**
+* Tells whether a gh command may write to GitHub. A GraphQL query read from a file or stdin
+* counts as a write, because its text is not on the command line.
+* @param gh The gh command.
+* @returns True when it may write.
+*/
+function writes(gh) {
+	if (gh.group === "api") {
+		if (ghApiWrites(gh)) return true;
+		const split = splitArgs(gh.args, GH_API_OPTIONS);
+		const fromFile = hasOption(split, "--input") || split.options.some((option) => ["-F", "--field"].includes(option.name) && /^query=@/.test(option.value?.value ?? ""));
+		return gh.sub === "graphql" && fromFile;
+	}
+	if (LOCAL.has(gh.group)) return false;
+	return !(READS[gh.group]?.includes(gh.sub) ?? false);
+}
+/**
+* Reads the account `atelier.config.json` names.
+* @param ctx What the rule can read.
+* @returns The login, or undefined when there is no config file or it names no account.
+* @throws {GuardError} When the file exists but cannot be read as a config, so the check
+*   cannot be turned off by breaking the file.
+*/
+function expectedAccount(ctx) {
+	const root = ctx.repo.root();
+	if (root === void 0 || !ctx.ports.exists(join(root, "atelier.config.json"))) return void 0;
+	const config = ctx.repo.readRootJson("atelier.config.json");
+	if (!isRecord(config)) throw new GuardError("atelier.config.json is not a JSON object, so the account check cannot run");
+	const github = config["github"];
+	if (github === void 0) return void 0;
+	const account = isRecord(github) ? github["account"] : void 0;
+	if (typeof account !== "string" || !/^[A-Za-z0-9-]+$/.test(account)) throw new GuardError("atelier.config.json has no valid github.account, so the account check cannot run");
+	return account;
+}
+/**
+* Reads the account gh acts as from the session folder, by asking GitHub. `gh auth status` can
+* name another account than the one a folder-based gh wrapper uses.
+* @param ctx What the rule can read.
+* @param folder The folder the gh command runs in, or undefined when a variable decides it.
+* @returns The active login.
+* @throws {GuardError} When gh cannot run or reports no active account.
+*/
+function activeAccount(ctx, folder) {
+	if (folder === void 0) throw new GuardError("the folder this gh command runs in is not readable from the command, so its account is unknown");
+	const cwd = ctx.ports.exists(folder) ? folder : ctx.cwd;
+	const result = mustRun(ctx.ports, "gh", [
+		"api",
+		"user",
+		"--jq",
+		".login"
+	], {
+		cwd,
+		timeoutMs: GH_TIMEOUT_MS
+	});
+	const login = result.stdout.trim();
+	if (result.status !== 0 || !/^[A-Za-z0-9-]+$/.test(login)) throw new GuardError("gh api user did not name the account gh acts as");
+	return login;
+}
+/** Denies gh auth changes, injected tokens, and gh writes as the wrong account. */
+const accountIdentity = {
+	id: "account-and-identity",
+	title: "Deny gh auth changes, GH_TOKEN or GH_CONFIG_DIR, and gh writes as the wrong account",
+	profile: "core",
+	event: "PreToolUse",
+	tools: ["shell"],
+	check(call, ctx) {
+		const reasons = [];
+		const folders = programFolders(call.programs, ctx.cwd, ctx.ports.env["HOME"]);
+		for (const [index, inv] of call.programs.entries()) {
+			const injected = ACCOUNT_VARIABLES.filter((name) => inv.env.has(name) || inv.name === "export" && inv.args.some((arg) => arg.value.startsWith(`${name}=`)));
+			for (const name of injected) reasons.push(`Setting ${name} switches the GitHub account. Use the account gh already has for this folder.`);
+			const gh = ghCall(inv);
+			if (gh === void 0) continue;
+			if (gh.group === "auth") {
+				if (!(gh.sub === "status" && !gh.args.some((arg) => ["-t", "--show-token"].includes(arg.value)))) reasons.push(`gh auth ${gh.sub} changes or prints the GitHub login. Only gh auth status is allowed; ask a person to change accounts.`);
+				continue;
+			}
+			if (!writes(gh)) continue;
+			const expected = expectedAccount(ctx);
+			if (expected === void 0) continue;
+			const active = activeAccount(ctx, folders[index]);
+			if (active.toLowerCase() !== expected.toLowerCase()) reasons.push(`gh would act as ${active}, but atelier.config.json names ${expected}. Stop and ask a person; never switch accounts.`);
+		}
+		return reasons;
+	}
+};
+/**
+* Says at session start when `atelier.config.json` exists but names no `github.account`, so a
+* typo such as `gitHub` does not turn the account check off unseen.
+*/
+const accountNotice = {
+	id: "account-check-notice",
+	title: "Say at session start when atelier.config.json turns the account check off",
+	profile: "core",
+	event: "SessionStart",
+	context(ctx) {
+		let root;
+		try {
+			root = ctx.repo.root();
+		} catch {
+			return;
+		}
+		if (root === void 0 || !ctx.ports.exists(join(root, "atelier.config.json"))) return void 0;
+		const config = ctx.repo.readRootJson("atelier.config.json");
+		if (!isRecord(config)) return "atelier.config.json cannot be read as a JSON object, so every gh write is denied. Fix the file.";
+		if (config["github"] !== void 0) return void 0;
+		return "Account check off: no github.account in atelier.config.json.";
+	}
+};
+
+// src/rules/checks.ts
+/** Time limit for one check after an edit, in milliseconds. */
+const EDIT_CHECK_TIMEOUT_MS = 3e4;
+/** Characters of a check's output kept in a report. */
+const OUTPUT_LIMIT = 1500;
+/** Where the workflow checker lives: the installed kit for each host, then the kit's own tree. */
+const WORKFLOW_CHECKERS = [
+	".claude/skills/atelier/skills/github-actions/scripts/check-workflows.mjs",
+	".agents/plugins/atelier/skills/github-actions/scripts/check-workflows.mjs",
+	"skills/github-actions/scripts/check-workflows.mjs"
+];
+/** Files ESLint reads. */
+const LINTED = /* @__PURE__ */ new Set([
+	".ts",
+	".tsx",
+	".mts",
+	".cts",
+	".js",
+	".jsx",
+	".mjs",
+	".cjs"
+]);
+/** ESLint flat config file names. */
+const ESLINT_CONFIGS = [
+	"js",
+	"mjs",
+	"cjs",
+	"ts",
+	"mts",
+	"cts"
+].map((ext) => `eslint.config.${ext}`);
+/**
+* Keeps the end of a check's output.
+* @param stdout Standard output.
+* @param stderr Standard error.
+* @returns At most {@link OUTPUT_LIMIT} characters.
+*/
+function tail(stdout, stderr) {
+	const text = `${stdout}\n${stderr}`.trim();
+	return text.length <= OUTPUT_LIMIT ? text : `...${text.slice(-1500)}`;
+}
+/**
+* Finds the nearest folder at or above a file that holds a given entry, stopping at the root.
+* @param ports The machine.
+* @param from A file or folder inside the root.
+* @param root The repository root.
+* @param entry The entry to look for, such as `package.json`.
+* @returns The folder, or undefined when none holds it.
+*/
+function nearest(ports, from, root, entry) {
+	let dir = dirname(from);
+	for (;;) {
+		if (ports.exists(join(dir, entry))) return dir;
+		if (dir === root || !dir.startsWith(root + sep)) return void 0;
+		dir = dirname(dir);
+	}
+}
+/**
+* Runs the format and lint checks that apply to one edited file.
+* @param ports The machine.
+* @param file The edited file.
+* @param root The repository root.
+* @returns The checks that failed.
+*/
+function checkEditedFile(ports, file, root) {
+	const failures = [];
+	/** Runs a package binary and records a failure. */
+	const run = (dir, bin, args) => {
+		const result = ports.run(join(dir, "node_modules", ".bin", bin), args, {
+			cwd: dir,
+			timeoutMs: EDIT_CHECK_TIMEOUT_MS
+		});
+		if (result.error !== void 0 || result.status === null) failures.push({
+			label: `${bin} ${args.join(" ")}`,
+			output: `did not finish: ${result.error ?? "it was stopped"}`,
+			unrunnable: true
+		});
+		else if (result.status !== 0) failures.push({
+			label: `${bin} ${args.join(" ")}`,
+			output: tail(result.stdout, result.stderr)
+		});
+	};
+	const prettierDir = nearest(ports, file, root, join("node_modules", ".bin", "prettier"));
+	if (prettierDir !== void 0) run(prettierDir, "prettier", [
+		"--check",
+		"--ignore-unknown",
+		relative(prettierDir, file)
+	]);
+	const eslintDir = nearest(ports, file, root, join("node_modules", ".bin", "eslint"));
+	const configured = eslintDir !== void 0 && ESLINT_CONFIGS.some((name) => ports.exists(join(eslintDir, name)));
+	if (eslintDir !== void 0 && configured && LINTED.has(extname(file))) run(eslintDir, "eslint", ["--max-warnings=0", relative(eslintDir, file)]);
+	return failures;
+}
+/**
+* Runs the kit's workflow checker, found under the repository root, on a checkout's `.github`.
+* @param ports The machine.
+* @param root The repository root, where the installed kit is.
+* @param tree The checkout to check: the root, or a worktree of the base commit.
+* @returns The failure, a note that the checker is missing, or undefined when it passes.
+*/
+function checkWorkflows(ports, root, tree = root) {
+	const checker = WORKFLOW_CHECKERS.map((path) => join(root, path)).find((path) => ports.exists(path));
+	if (checker === void 0) return {
+		unrunnable: true,
+		label: "check-workflows.mjs",
+		output: "The workflow checker is not installed here. Run the atelier install, then check .github again."
+	};
+	const result = ports.run(process.execPath, [checker, ".github"], {
+		cwd: tree,
+		timeoutMs: EDIT_CHECK_TIMEOUT_MS
+	});
+	if (result.status === 0) return void 0;
+	const unrunnable = result.error !== void 0 || result.status === null;
+	return {
+		label: "check-workflows.mjs .github",
+		output: tail(result.stdout, result.error ?? result.stderr),
+		...unrunnable ? { unrunnable } : {}
+	};
+}
+/** The package scripts the stop gate runs, in order, when a package has them. */
+const GATE_SCRIPTS = [
+	"typecheck",
+	"lint",
+	"format:check",
+	"test:unit"
+];
+/**
+* Lists the gate scripts a package defines.
+* @param ports The machine.
+* @param dir The package folder.
+* @returns Script names from {@link GATE_SCRIPTS}.
+*/
+function gateScripts(ports, dir) {
+	const raw = ports.readText(join(dir, "package.json"));
+	if (raw === void 0) return [];
+	let data;
+	try {
+		data = JSON.parse(raw);
+	} catch {
+		return [];
+	}
+	const scripts = isRecord(data) ? data["scripts"] : void 0;
+	return isRecord(scripts) ? GATE_SCRIPTS.filter((name) => typeof scripts[name] === "string") : [];
+}
+
+// src/rules/after-edit.ts
+/**
+* Finds the edited files inside the repository.
+* @param paths Paths the tool wrote.
+* @param ctx What the rule can read.
+* @returns The root and the files under it, or undefined outside a repository.
+*/
+function editedFiles(paths, ctx) {
+	const root = ctx.repo.root();
+	if (root === void 0) return void 0;
+	return {
+		root,
+		files: paths.filter((path) => path.startsWith(root + sep))
+	};
+}
+/** Reports format and lint failures in an edited file. */
+const lintAfterEdit = {
+	id: "lint-and-format-after-edits",
+	title: "Report format and lint failures in the file just edited",
+	profile: "core",
+	event: "PostToolUse",
+	tools: ["edit", "write"],
+	hosts: ["claude"],
+	report(call, ctx) {
+		const found = editedFiles(call.tool.paths, ctx);
+		if (found === void 0) return [];
+		return found.files.flatMap((file) => checkEditedFile(ctx.ports, file, found.root).map((failure) => failure.unrunnable === true ? `${failure.label} ${failure.output}` : `${failure.label} failed:\n${failure.output}`));
+	}
+};
+/** Reports workflow checker failures after an edit under `.github`. */
+const workflowAfterEdit = {
+	id: "workflow-check-after-edits",
+	title: "Run check-workflows.mjs after an edit under .github and report what it finds",
+	profile: "core",
+	event: "PostToolUse",
+	tools: ["edit", "write"],
+	hosts: ["claude"],
+	report(call, ctx) {
+		const found = editedFiles(call.tool.paths, ctx);
+		if (found === void 0) return [];
+		if (!found.files.some((file) => relative(found.root, file).startsWith(`.github${sep}`))) return [];
+		const failure = checkWorkflows(ctx.ports, found.root);
+		if (failure === void 0) return [];
+		return [`${failure.label} failed; the stop gate blocks until it passes:\n${failure.output}`];
+	}
+};
+
 // src/rules/branches.ts
 /** A branch name that starts with a ticket id; the same pattern `check-repo.mjs` uses. */
 const TICKET_BRANCH = /^[A-Za-z]+-\d+(?:[-/][A-Za-z0-9._/-]*)?$/;
@@ -1970,6 +2627,643 @@ const ticketBranch = {
 	}
 };
 
+// src/rules/secrets.ts
+/** Time limit for one gitleaks scan, in milliseconds; the call's shared deadline may cut it. */
+const SCAN_TIMEOUT_MS = 25e3;
+/** New files read into one scan, at most, so a huge `git add .` cannot stall the hook. */
+const MAX_NEW_FILES = 200;
+/** Flags every gitleaks run gets: no banner, findings redacted, only errors logged. */
+const GITLEAKS_FLAGS = [
+	"--no-banner",
+	"--redact",
+	"--log-level",
+	"error"
+];
+/** A ref the guard passes to git: no leading dash, no spaces, only ref characters. */
+const PLAIN_REF = /^(?!-)[\w./@^~+-]+$/;
+/** `git commit` options that take a value, so a message such as `-m "-a fix"` is not a flag. */
+const COMMIT_OPTIONS = {
+	short: "mFCct",
+	long: [
+		"--message",
+		"--file",
+		"--reuse-message",
+		"--reedit-message",
+		"--template",
+		"--author",
+		"--date",
+		"--fixup",
+		"--squash",
+		"--trailer",
+		"--cleanup",
+		"--pathspec-from-file"
+	]
+};
+/**
+* Runs one gitleaks scan.
+* @param ctx What the rule can read.
+* @param root The repository root.
+* @param args gitleaks arguments.
+* @param what What is scanned, for the reason.
+* @param input Text for `gitleaks stdin`.
+* @returns A reason when the scan fails or finds a secret.
+* @throws {GuardError} When gitleaks cannot run, or the call's deadline has passed.
+*/
+function scan(ctx, root, args, what, input) {
+	const options = {
+		cwd: root,
+		timeoutMs: SCAN_TIMEOUT_MS,
+		...input === void 0 ? {} : { input }
+	};
+	const result = ctx.ports.run("gitleaks", [...args, ...GITLEAKS_FLAGS], options);
+	if (result.error !== void 0) throw new GuardError(`gitleaks could not scan ${what} (${result.error}). Install gitleaks so commits and pushes can be scanned.`);
+	if (result.status === 0) return void 0;
+	return `gitleaks found a secret in ${what}, or could not scan it (exit ${String(result.status)}). Remove the secret; rerun \`gitleaks ${args.join(" ")} -v --redact\` to see where.`;
+}
+/**
+* Reads the untracked, not ignored files the chained `git add` commands would stage. `git add -u`
+* stages tracked files only, so it adds none.
+* @param ctx What the rule can read.
+* @param root The repository root.
+* @param adds The `git add` commands.
+* @returns The files' text, joined; empty when no add can stage a new file.
+* @throws {GuardError} When there are too many to scan.
+*/
+function newFilesText(ctx, root, adds) {
+	const adding = adds.map((add) => splitArgs(add.args, {
+		short: "",
+		long: ["--pathspec-from-file", "--chmod"]
+	})).filter((split) => !hasOption(split, "-u", "--update"));
+	const everything = adding.some((split) => hasOption(split, "-A", "--all") || split.operands.some((w) => [".", ":/"].includes(w.value)));
+	const specs = adding.flatMap((split) => split.operands.map((w) => w.value));
+	if (!everything && specs.length === 0) return "";
+	const files = mustRun(ctx.ports, "git", [
+		"ls-files",
+		"--others",
+		"--exclude-standard",
+		"-z",
+		"--",
+		...everything ? [] : specs
+	], {
+		cwd: root,
+		timeoutMs: 1e4
+	}).stdout.split("\0").filter((file) => file !== "");
+	if (files.length > MAX_NEW_FILES) throw new GuardError(`the chained git add stages ${String(files.length)} new files, more than the ${String(MAX_NEW_FILES)} the guard scans. Run git add first, then commit.`);
+	return files.map((file) => ctx.ports.readText(join(root, file)) ?? "").join("\n");
+}
+/**
+* Finds the repository a git command acts on.
+* @param ctx What the rule can read.
+* @param folder The folder the command acts on, or undefined when a variable decides it.
+* @returns The repository root, or undefined outside a repository.
+* @throws {GuardError} When the folder cannot be known.
+*/
+function targetRoot(ctx, folder) {
+	if (folder === void 0) throw new GuardError("the repository this command commits or pushes in is not readable from the command (a variable folder, or --git-dir). Run it from that repository.");
+	if (folder === ctx.cwd) return ctx.repo.root();
+	if (!ctx.ports.exists(folder)) return ctx.repo.root();
+	const result = mustRun(ctx.ports, "git", ["rev-parse", "--show-toplevel"], {
+		cwd: folder,
+		timeoutMs: 5e3
+	});
+	return result.status === 0 ? result.stdout.trim() : void 0;
+}
+/** Denies a commit or push when gitleaks finds a secret in what it records. */
+const commitSecrets = {
+	id: "no-secrets-in-commits",
+	title: "Deny git commit and git push when gitleaks finds a secret in what they record",
+	profile: "core",
+	event: "PreToolUse",
+	tools: ["shell"],
+	check(call, ctx) {
+		const reasons = [];
+		const adds = [];
+		const home = ctx.ports.env["HOME"];
+		const folders = programFolders(call.programs, ctx.cwd, home);
+		call.programs.forEach((inv, index) => {
+			const git = gitCall(inv);
+			if (git === void 0) return;
+			if (git.sub === "add") {
+				adds.push(git);
+				return;
+			}
+			if (git.sub !== "commit" && git.sub !== "push") return;
+			const root = targetRoot(ctx, gitFolder(inv, folders[index], home));
+			if (root === void 0) return;
+			const found = [];
+			if (git.sub === "commit") {
+				const commitAll = hasOption(splitArgs(git.args, COMMIT_OPTIONS), "-a", "--all");
+				found.push(scan(ctx, root, [
+					"git",
+					"--pre-commit",
+					"--staged",
+					root
+				], "the staged changes"));
+				if (commitAll || adds.length > 0) found.push(scan(ctx, root, [
+					"git",
+					"--pre-commit",
+					root
+				], "the unstaged changes"));
+				const text = newFilesText(ctx, root, adds);
+				if (text !== "") found.push(scan(ctx, root, ["stdin"], "the new files", text));
+			} else {
+				const plan = pushPlan(git.args);
+				if (plan.dryRun) return;
+				const sources = plan.everyBranch ? ["--branches"] : plan.targets.flatMap((target) => {
+					if (target.kind === "head") return ["HEAD"];
+					return target.source === void 0 ? [] : [target.source];
+				});
+				const revs = sources.length === 0 || plan.bare ? ["HEAD"] : sources;
+				const odd = revs.filter((rev) => rev !== "--branches" && !PLAIN_REF.test(rev));
+				if (odd.length > 0) {
+					reasons.push(`The push source ${JSON.stringify(odd[0])} is not a plain ref, so it cannot be scanned. Write a branch name or commit.`);
+					return;
+				}
+				const logOpts = `--log-opts=${[
+					...revs,
+					"--not",
+					"--remotes"
+				].join(" ")}`;
+				found.push(scan(ctx, root, [
+					"git",
+					logOpts,
+					root
+				], "the commits this push sends"));
+			}
+			reasons.push(...found.filter((reason) => reason !== void 0));
+		});
+		return reasons;
+	}
+};
+/** Programs that print a file's content. */
+const READERS = /* @__PURE__ */ new Set([
+	"cat",
+	"tac",
+	"less",
+	"more",
+	"most",
+	"head",
+	"tail",
+	"bat",
+	"batcat",
+	"nl",
+	"od",
+	"xxd",
+	"hexdump",
+	"strings",
+	"base64",
+	"grep",
+	"egrep",
+	"fgrep",
+	"rg",
+	"ag",
+	"ack",
+	"awk",
+	"gawk",
+	"sed",
+	"cut",
+	"sort",
+	"uniq",
+	"diff",
+	"jq",
+	"yq",
+	"column",
+	"paste",
+	"get-content",
+	"gc",
+	"type",
+	"select-string"
+]);
+/** grep's value options, and the options that give it the pattern. */
+const GREP = {
+	spec: {
+		short: "efmABCdD",
+		long: [
+			"--regexp",
+			"--file",
+			"--max-count",
+			"--context",
+			"--include",
+			"--exclude",
+			"--exclude-dir"
+		]
+	},
+	given: [
+		"-e",
+		"-f",
+		"--regexp",
+		"--file"
+	]
+};
+/** awk's value options, and the options that give it the program. */
+const AWK$1 = {
+	spec: {
+		short: "fvF",
+		long: [
+			"--file",
+			"--assign",
+			"--field-separator"
+		]
+	},
+	given: ["-f", "--file"]
+};
+/**
+* Readers whose first operand is a pattern or program, not a file, unless an option gave it.
+* Each maps to its value-taking options and the options that supply the pattern.
+*/
+const PATTERN_FIRST = {
+	grep: GREP,
+	egrep: GREP,
+	fgrep: GREP,
+	gawk: AWK$1,
+	rg: {
+		spec: {
+			short: "efgtTmABCM",
+			long: [
+				"--regexp",
+				"--file",
+				"--glob",
+				"--iglob",
+				"--type",
+				"--max-count",
+				"--context"
+			]
+		},
+		given: [
+			"-e",
+			"-f",
+			"--regexp",
+			"--file"
+		]
+	},
+	ag: {
+		spec: {
+			short: "GmABC",
+			long: ["--file-search-regex", "--ignore"]
+		},
+		given: []
+	},
+	ack: {
+		spec: {
+			short: "m",
+			long: ["--type", "--match"]
+		},
+		given: ["--match"]
+	},
+	awk: AWK$1,
+	sed: {
+		spec: {
+			short: "efl",
+			long: [
+				"--expression",
+				"--file",
+				"--line-length"
+			]
+		},
+		given: [
+			"-e",
+			"-f",
+			"--expression",
+			"--file"
+		]
+	},
+	jq: {
+		spec: {
+			short: "fL",
+			long: [
+				"--from-file",
+				"--arg",
+				"--argjson",
+				"--indent"
+			]
+		},
+		given: ["-f", "--from-file"]
+	},
+	yq: {
+		spec: {
+			short: "oIp",
+			long: [
+				"--output-format",
+				"--indent",
+				"--input-format"
+			]
+		},
+		given: []
+	}
+};
+/**
+* Lists the file operands of a reader: its operands, less the pattern or program in front.
+* @param inv A reader.
+* @returns The operands that name files.
+*/
+function readerFiles(inv) {
+	const pattern = PATTERN_FIRST[inv.name];
+	if (pattern === void 0) return splitArgs(inv.args, {
+		short: "",
+		long: []
+	}).operands;
+	const split = splitArgs(inv.args, pattern.spec);
+	return hasOption(split, ...pattern.given) ? split.operands : split.operands.slice(1);
+}
+/**
+* Tells whether a grep-like reader searches folders recursively and reads hidden files.
+* @param inv A reader.
+* @returns True for `grep -r`, `rg --hidden` or `rg -uu`.
+*/
+function recursiveWithHidden(inv) {
+	const words = inv.args.map((arg) => arg.value);
+	if ([
+		"grep",
+		"egrep",
+		"fgrep"
+	].includes(inv.name)) return words.some((w) => /^-[a-zA-Z]*[rR]/.test(w) || ["--recursive", "--dereference-recursive"].includes(w));
+	if (inv.name === "rg") return words.some((w) => w === "--hidden" || /^-[a-zA-Z]*uu/.test(w));
+	return false;
+}
+/**
+* Tells whether a file glob matches a file name. `*` and `?` match within the name.
+* @param glob The glob, such as `*.env`.
+* @param name The file name.
+* @returns True when it matches.
+*/
+function globMatches(glob, name) {
+	const source = glob.split("").map((ch) => ch === "*" ? ".*" : ch === "?" ? "." : ch.replace(/[\\^$.|+()[\]{}]/g, "\\$&")).join("");
+	return new RegExp(`^${source}$`).test(name);
+}
+/**
+* Tells whether a recursive search's include and exclude globs let it read a `.env` file:
+* grep's `--include` and `--exclude`, and rg's `-g`/`--glob`, where a leading `!` excludes.
+* @param inv A recursive grep or rg.
+* @returns True when a `.env` file stays in the search.
+*/
+function searchesEnvFile(inv) {
+	const pattern = PATTERN_FIRST[inv.name];
+	if (pattern === void 0) return true;
+	const split = splitArgs(inv.args, pattern.spec);
+	/** Reads the values of the named options. */
+	const values = (...names) => split.options.filter((o) => names.includes(o.name)).map((o) => o.value?.value ?? "");
+	const includes = [];
+	const excludes = [];
+	if (inv.name === "rg") for (const glob of values("-g", "--glob", "--iglob")) if (glob.startsWith("!")) excludes.push(glob.slice(1));
+	else includes.push(glob);
+	else {
+		includes.push(...values("--include"));
+		excludes.push(...values("--exclude"));
+	}
+	if (excludes.some((glob) => globMatches(glob, ".env"))) return false;
+	return includes.length === 0 || includes.some((glob) => globMatches(glob, ".env"));
+}
+/** Variable names that hold secrets by convention. */
+const SECRET_NAME = /TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|CREDENTIAL/i;
+/**
+* Lists why one program prints a secret value.
+* @param inv The program.
+* @param folder The folder it runs in, or undefined when unknown.
+* @param ctx What the rule can read.
+* @returns Reasons; empty when it prints none.
+*/
+function printsSecret(inv, folder, ctx) {
+	const reasons = [];
+	const home = ctx.ports.env["HOME"];
+	const here = folder ?? ctx.cwd;
+	const via = inv.via.length > 0 ? ` (under ${inv.via.join(", ")})` : "";
+	const operands = splitArgs(inv.args, {
+		short: "",
+		long: []
+	}).operands;
+	if (inv.name === "env") reasons.push(`env${via} prints environment values, secrets included. Read only the variable you need, by name, without printing it.`);
+	if (inv.name === "printenv") {
+		const secret = operands.find((arg) => SECRET_NAME.test(arg.value));
+		if (operands.length === 0) reasons.push(`printenv${via} prints every environment value, secrets included.`);
+		else if (secret !== void 0) reasons.push(`printenv${via} would print ${secret.value}. Never print a secret value.`);
+	}
+	if ((inv.name === "export" || inv.name === "set") && inv.args.every((arg) => arg.value === "-p")) reasons.push(`${inv.name} with no arguments prints every variable, secrets included.`);
+	if (inv.name === "echo" || inv.name === "printf" || inv.name === "write-output") {
+		const secret = inv.args.flatMap((arg) => arg.variables).find((name) => SECRET_NAME.test(name));
+		if (secret !== void 0) reasons.push(`${inv.name} would print $${secret}. Never print a secret value.`);
+	}
+	if (inv.name === "bws") {
+		const rest = afterOptions(inv.args, {
+			short: "tocfpu",
+			long: [
+				"--access-token",
+				"--output",
+				"--color",
+				"--profile",
+				"--server-url",
+				"--config-file"
+			]
+		});
+		if (rest[0]?.value === "secret" && ["get", "list"].includes(rest[1]?.value ?? "")) reasons.push(`bws secret ${rest[1]?.value ?? ""} prints secret values. Pass secrets with bws run -- <command>.`);
+	}
+	const gh = ghCall(inv);
+	if (gh?.group === "auth") {
+		if (gh.sub === "token" || gh.sub === "status" && gh.args.some((a) => ["-t", "--show-token"].includes(a.value))) reasons.push("This gh command prints the GitHub token.");
+	}
+	const inPlace = inv.name === "sed" && inv.args.some((a) => /^-[a-zA-Z]*i|^--in-place/.test(a.value));
+	if (READERS.has(inv.name) && !inPlace) {
+		const files = readerFiles(inv);
+		for (const operand of files) {
+			const kind = secretTarget(resolvePath(operand.value, here, home), home);
+			if (kind !== void 0) reasons.push(`${operand.value} reaches secrets (${kind}); reading it prints them.`);
+		}
+		if (recursiveWithHidden(inv) && searchesEnvFile(inv)) {
+			const holding = (files.length === 0 ? [here] : files.map((w) => resolvePath(w.value, here, home))).find((dir) => ctx.ports.exists(join(dir, ".env")));
+			if (holding !== void 0) reasons.push(`This recursive search reads ${join(holding, ".env")}. Exclude it, such as --exclude='.env*'.`);
+		}
+	}
+	for (const redirect of inv.redirects) {
+		if (redirect.op !== "<" || redirect.target === void 0 || inv.name === "") continue;
+		const kind = secretTarget(resolvePath(redirect.target.value, here, home), home);
+		if (kind !== void 0) reasons.push(`${redirect.target.value} reaches secrets (${kind}); reading it prints them.`);
+	}
+	return reasons;
+}
+/** Denies commands and reads that print secret values. A net for mistakes, not a boundary. */
+const secretPrinting = {
+	id: "no-printing-secrets",
+	title: "Deny env, printenv, bws secret get, gh auth token and reading .env or key files",
+	profile: "core",
+	event: "PreToolUse",
+	tools: [
+		"shell",
+		"read",
+		"search"
+	],
+	check(call, ctx) {
+		if (call.tool.kind === "shell") {
+			const folders = programFolders(call.programs, ctx.cwd, ctx.ports.env["HOME"]);
+			return call.programs.flatMap((inv, index) => printsSecret(inv, folders[index], ctx));
+		}
+		const home = ctx.ports.env["HOME"];
+		const reasons = call.tool.paths.flatMap((path) => {
+			const kind = secretTarget(path, home);
+			return kind === void 0 ? [] : [`${path} reaches secrets (${kind}); reading it shows them.`];
+		});
+		const glob = call.tool.glob;
+		if (glob !== void 0 && (globTargetsSecrets(glob) || secretTarget(glob, home) !== void 0)) reasons.push(`The search glob ${glob} targets secrets files.`);
+		return reasons;
+	}
+};
+
+// src/rules/local-gates.ts
+/** git subcommands whose hooks `--no-verify` skips. */
+const HOOKED = /* @__PURE__ */ new Set([
+	"commit",
+	"push",
+	"merge",
+	"rebase",
+	"cherry-pick",
+	"am",
+	"revert",
+	"pull"
+]);
+/** `git config` options that take a value, such as `-f <file>`. */
+const CONFIG_OPTIONS = {
+	short: "f",
+	long: [
+		"--file",
+		"--blob",
+		"--type",
+		"--default",
+		"--comment"
+	]
+};
+/** Variables that turn hook runners off. */
+const HOOK_SWITCHES = {
+	HUSKY: "0",
+	LEFTHOOK: "0"
+};
+/** uv's global options that take a value, before the command. */
+const UV_GLOBALS = {
+	short: "p",
+	long: [
+		"--directory",
+		"--project",
+		"--config-file",
+		"--cache-dir",
+		"--python",
+		"--color"
+	]
+};
+/** pnpm's global options that take a value, before the command. */
+const PNPM_GLOBALS = {
+	short: "CF",
+	long: [
+		"--dir",
+		"--filter",
+		"--reporter",
+		"--workspace-dir"
+	]
+};
+/**
+* Lists how one program skips git hooks.
+* @param inv The program.
+* @returns Reasons; empty when it skips none.
+*/
+function skipsHooks(inv) {
+	const reasons = [];
+	const assigned = new Map(inv.env);
+	if ([
+		"export",
+		"declare",
+		"typeset",
+		"set"
+	].includes(inv.name)) for (const arg of inv.args) {
+		const eq = arg.value.indexOf("=");
+		if (eq > 0) assigned.set(arg.value.slice(0, eq), arg.value.slice(eq + 1));
+	}
+	const written = [inv.name, ...inv.args.map((arg) => arg.value)].join(" ");
+	const powershell = /^\$env:(\w+)\s*=\s*['"]?([^'"\s]*)/i.exec(written);
+	if (powershell?.[1] !== void 0) assigned.set(powershell[1].toUpperCase(), powershell[2] ?? "");
+	for (const [name, off] of Object.entries(HOOK_SWITCHES)) if (assigned.get(name) === off) reasons.push(`${name}=${off} turns the git hooks off.`);
+	for (const [name, value] of assigned) if ((name === "GIT_CONFIG_PARAMETERS" || /^GIT_CONFIG_KEY_\d+$/.test(name)) && /core\.hookspath/i.test(value)) reasons.push(`${name} sets core.hooksPath, which replaces the git hooks.`);
+	const git = gitCall(inv);
+	if (git === void 0) return reasons;
+	if (git.configs.some((config) => /^core\.hookspath=/i.test(config))) reasons.push("git -c core.hooksPath=... replaces the git hooks.");
+	if (git.sub === "config") {
+		const words = splitArgs(git.args, CONFIG_OPTIONS).operands.map((arg) => arg.value);
+		const operands = ["set", "add"].includes(words[0] ?? "") ? words.slice(1) : words;
+		if (/^core\.hookspath$/i.test(operands[0] ?? "") && operands.length > 1) reasons.push("git config core.hooksPath replaces the git hooks.");
+	}
+	if (!HOOKED.has(git.sub)) return reasons;
+	const options = git.sub === "commit" ? COMMIT_OPTIONS : {
+		short: "oXs",
+		long: [
+			"--strategy",
+			"--strategy-option",
+			"--push-option"
+		]
+	};
+	const split = splitArgs(git.args, options);
+	if (hasOption(split, "--no-verify") || git.sub === "commit" && hasOption(split, "-n")) reasons.push(`git ${git.sub} --no-verify skips the git hooks. Fix what the hook reports instead.`);
+	return reasons;
+}
+/**
+* Lists how one program installs without its lockfile.
+* @param inv The program.
+* @returns Reasons; empty when it follows the lockfile.
+*/
+function unlockedInstall(inv) {
+	const words = inv.args.map((arg) => arg.value);
+	/** Tells whether any of the flags is present. */
+	const has = (...flags) => words.some((word) => flags.includes(word));
+	switch (inv.name) {
+		case "pnpm": {
+			const rest = afterOptions(inv.args, PNPM_GLOBALS).map((arg) => arg.value);
+			if (!["install", "i"].includes(rest[0] ?? "")) return [];
+			if (has("--lockfile-only") || has("--frozen-lockfile") && !has("--no-frozen-lockfile")) return [];
+			return ["pnpm install without --frozen-lockfile can change the lockfile. Use pnpm install --frozen-lockfile, or pnpm add -E <package> to add one."];
+		}
+		case "npm": {
+			const rest = afterOptions(inv.args, {
+				short: "",
+				long: ["--prefix", "--workspace"]
+			});
+			const verb = rest[0]?.value ?? "";
+			const packages = rest.slice(1).filter((arg) => !arg.value.startsWith("-"));
+			if (![
+				"install",
+				"i",
+				"in",
+				"add",
+				"isntall"
+			].includes(verb) || packages.length > 0) return [];
+			return ["npm install without a package can change the lockfile. Use npm ci."];
+		}
+		case "yarn": {
+			if (has("--version", "-v", "--help", "-h")) return [];
+			const verb = afterOptions(inv.args, {
+				short: "",
+				long: ["--cwd"]
+			})[0]?.value;
+			if (verb !== void 0 && verb !== "install") return [];
+			if (has("--immutable", "--frozen-lockfile")) return [];
+			return ["yarn install without --immutable can change the lockfile."];
+		}
+		case "bun":
+			if (!["install", "i"].includes(words[0] ?? "")) return [];
+			if (words.slice(1).filter((word) => !word.startsWith("-")).length > 0 || has("--frozen-lockfile")) return [];
+			return ["bun install without --frozen-lockfile can change the lockfile."];
+		case "uv":
+			if (afterOptions(inv.args, UV_GLOBALS)[0]?.value !== "sync") return [];
+			if (has("--locked") && !has("--frozen")) return [];
+			return ["uv sync needs --locked, which checks that uv.lock matches pyproject.toml (never --frozen)."];
+		default: return [];
+	}
+}
+/** Denies skipping git hooks and installing without the lockfile. */
+const noBypass = {
+	id: "no-bypassing-local-gates",
+	title: "Deny --no-verify, replaced hook paths, installs without a frozen lockfile, uv sync without --locked",
+	profile: "core",
+	event: "PreToolUse",
+	tools: ["shell"],
+	check(call) {
+		return call.programs.flatMap((inv) => [...skipsHooks(inv), ...unlockedInstall(inv)]);
+	}
+};
+
 // src/rules/rule-card.ts
 /**
 * The rule card. A unit test keeps it under 2,048 bytes.
@@ -2018,15 +3312,371 @@ const ruleCard = {
 	}
 };
 
+// src/rules/self-protection.ts
+/** Redirections that write their target. */
+const WRITE_REDIRECTS = /* @__PURE__ */ new Set([
+	">",
+	">>",
+	">|",
+	"&>",
+	"&>>",
+	"<>"
+]);
+/** Programs that write or remove every operand. */
+const WRITES_ALL = /* @__PURE__ */ new Set([
+	"rm",
+	"rmdir",
+	"unlink",
+	"shred",
+	"truncate",
+	"touch",
+	"chmod",
+	"chown",
+	"chgrp",
+	"tee",
+	"remove-item",
+	"set-content",
+	"add-content",
+	"out-file"
+]);
+/** Programs that write their last operand, and remove their sources when they move. */
+const COPIES = /* @__PURE__ */ new Set([
+	"cp",
+	"mv",
+	"install",
+	"ln",
+	"rsync",
+	"copy-item",
+	"move-item"
+]);
+/** Value-taking options of the programs above that matter for finding operands. */
+const VALUE_OPTIONS = {
+	short: "tSgmo",
+	long: [
+		"--target-directory",
+		"--suffix",
+		"--mode"
+	]
+};
+/** Programs that remove what they name. */
+const REMOVES = /* @__PURE__ */ new Set([
+	"rm",
+	"rmdir",
+	"unlink",
+	"shred",
+	"remove-item"
+]);
+/**
+* Builds a written path.
+* @param word The path.
+* @param removes True when the path is removed.
+* @param sources Sources that may land inside it.
+* @returns The written path.
+*/
+function written(word, removes = false, sources = []) {
+	return {
+		word,
+		removes,
+		sources
+	};
+}
+/** `-i` or `--in-place`, alone or in a short cluster. */
+const DASH_I = (words) => words.some((word) => /^(?:-[a-zA-Z]*i|--in-place)/.test(word));
+/** awk's in-place extension: `-i inplace`, `-iinplace` or `--include=inplace`. */
+const AWK_INPLACE = (words) => words.some((word, i) => word === "-iinplace" || word === "--include=inplace" || ["-i", "--include"].includes(word) && words[i + 1] === "inplace");
+/** sed's options. */
+const SED = {
+	inPlace: DASH_I,
+	spec: {
+		short: "efl",
+		long: [
+			"--expression",
+			"--file",
+			"--line-length"
+		]
+	},
+	scriptOptions: [
+		"-e",
+		"-f",
+		"--expression",
+		"--file"
+	]
+};
+/** awk's options. */
+const AWK = {
+	inPlace: AWK_INPLACE,
+	spec: {
+		short: "fvFi",
+		long: [
+			"--file",
+			"--assign",
+			"--field-separator",
+			"--include"
+		]
+	},
+	scriptOptions: ["-f", "--file"]
+};
+/** Programs that edit files in place, by name. */
+const IN_PLACE = {
+	sed: SED,
+	gsed: SED,
+	perl: {
+		inPlace: DASH_I,
+		spec: {
+			short: "eEIM",
+			long: []
+		},
+		scriptOptions: ["-e", "-E"]
+	},
+	ruby: {
+		inPlace: DASH_I,
+		spec: {
+			short: "eErI",
+			long: []
+		},
+		scriptOptions: ["-e"]
+	},
+	awk: AWK,
+	gawk: AWK
+};
+/**
+* Lists the files an in-place `sed` or `perl` edits: its operands, less the script in front
+* unless `-e` or `-f` gave the script.
+* @param inv The program.
+* @returns The files, or none when it does not edit in place.
+*/
+function inPlaceFiles(inv) {
+	const editor = IN_PLACE[inv.name];
+	if (editor === void 0 || !editor.inPlace(inv.args.map((arg) => arg.value))) return [];
+	const split = splitArgs(inv.args, editor.spec);
+	return [...hasOption(split, ...editor.scriptOptions) ? split.operands : split.operands.slice(1)];
+}
+/**
+* Lists the paths a program writes or removes.
+* @param inv The program.
+* @returns The paths.
+*/
+function writtenPaths(inv) {
+	const paths = [];
+	for (const redirect of inv.redirects) if (WRITE_REDIRECTS.has(redirect.op) && redirect.target !== void 0) paths.push(written(redirect.target));
+	const split = splitArgs(inv.args, VALUE_OPTIONS);
+	const operands = split.operands;
+	if (WRITES_ALL.has(inv.name)) paths.push(...operands.map((word) => written(word, REMOVES.has(inv.name))));
+	if (COPIES.has(inv.name)) {
+		const option = split.options.find((o) => ["-t", "--target-directory"].includes(o.name));
+		const target = option?.value ?? operands.at(-1);
+		const sources = option?.value === void 0 ? operands.slice(0, -1) : operands;
+		if (inv.name === "mv" || inv.name === "move-item") paths.push(...sources.map((word) => written(word, true)));
+		if (target !== void 0) paths.push(written(target, false, sources));
+	}
+	paths.push(...inPlaceFiles(inv).map((word) => written(word)));
+	if (inv.name === "dd") {
+		for (const arg of inv.args) if (arg.value.startsWith("of=")) paths.push(written({
+			...arg,
+			value: arg.value.slice(3)
+		}));
+	}
+	const git = gitCall(inv);
+	if (git !== void 0 && [
+		"rm",
+		"mv",
+		"update-index"
+	].includes(git.sub)) {
+		const gitOperands = splitArgs(git.args, {
+			short: "",
+			long: []
+		}).operands;
+		paths.push(...gitOperands.map((word) => written(word, git.sub !== "update-index")));
+	}
+	return paths;
+}
+/**
+* Names why a written path is refused.
+* @param path The written path.
+* @param folder The folder the program runs in.
+* @param ctx What the rule can read.
+* @returns The reason, or undefined when the path may be written.
+*/
+function refusal(path, folder, ctx) {
+	const home = ctx.ports.env["HOME"];
+	const absolute = resolvePath(path.word.value, folder, home);
+	const root = rootOrNothing(ctx);
+	const kind = guardFileKind(absolute, root);
+	if (kind !== void 0) return `${path.word.value} is ${kind}`;
+	for (const source of path.sources) {
+		const inside = join(absolute, basename(source.value));
+		const landed = guardFileKind(inside, root);
+		if (landed !== void 0) return `${path.word.value}/${basename(source.value)} would be ${landed}`;
+	}
+	if (path.removes && holdsGuardFiles(absolute, root)) return `${path.word.value} is or holds the guard files`;
+}
+/**
+* Reads the repository root, or nothing when git cannot run: then files known by name alone count
+* everywhere, which errs toward refusing.
+* @param ctx What the rule can read.
+* @returns The root, or undefined.
+*/
+function rootOrNothing(ctx) {
+	try {
+		return ctx.repo.root();
+	} catch {
+		return;
+	}
+}
+/** Denies edits to the guard's own files, except through `atelier install` or `sync`. */
+const selfProtection = {
+	id: "guard-self-protection",
+	title: "Deny changes to hook settings, the bundled guard, the kit lock and the MCP list",
+	profile: "core",
+	event: "PreToolUse",
+	tools: [
+		"shell",
+		"edit",
+		"write"
+	],
+	check(call, ctx) {
+		const advice = "These files register and run the guards. Change them only with `atelier install` or `atelier sync`, or ask a person.";
+		if (call.tool.kind !== "shell") {
+			const root = rootOrNothing(ctx);
+			return call.tool.paths.flatMap((path) => {
+				const kind = guardFileKind(path, root);
+				return kind === void 0 ? [] : [`${path} is ${kind}. ${advice}`];
+			});
+		}
+		const folders = programFolders(call.programs, ctx.cwd, ctx.ports.env["HOME"]);
+		return call.programs.flatMap((inv, index) => {
+			const folder = folders[index] ?? "/unknown-folder";
+			return writtenPaths(inv).flatMap((path) => {
+				const reason = refusal(path, folder, ctx);
+				return reason === void 0 ? [] : [`${reason}. ${advice}`];
+			});
+		});
+	}
+};
+
+// src/rules/stop-gate.ts
+/**
+* Time the whole gate may take, in milliseconds: under the hosts' 600-second Stop timeout.
+* @internal Exported for the tests.
+*/
+const STOP_BUDGET_MS = 54e4;
+/** Time limit for one gate script, in milliseconds. */
+const SCRIPT_TIMEOUT_MS = 24e4;
+/** Time left below which no new script starts, in milliseconds. */
+const MIN_SCRIPT_MS = 5e3;
+/** Time limit for one git command, in milliseconds. */
+const GIT_TIMEOUT_MS = 3e4;
+/**
+* Runs git in the repository root.
+* @param ctx What the rule can read.
+* @param root The repository root.
+* @param args git arguments.
+* @returns Standard output, or undefined on a non-zero exit.
+*/
+function git(ctx, root, ...args) {
+	const result = mustRun(ctx.ports, "git", args, {
+		cwd: root,
+		timeoutMs: GIT_TIMEOUT_MS
+	});
+	return result.status === 0 ? result.stdout : void 0;
+}
+/**
+* Lists files changed against the base branch, committed or not, and new files.
+* @param ctx What the rule can read.
+* @param root The repository root.
+* @returns Paths relative to the root.
+*/
+function touchedFiles(ctx, root) {
+	const refs = [...ctx.repo.protectedBranches()].flatMap((name) => [`origin/${name}`, name]);
+	let base = "HEAD";
+	for (const ref of refs) {
+		const sha = git(ctx, root, "merge-base", "HEAD", ref)?.trim();
+		if (sha !== void 0 && sha !== "") {
+			base = sha;
+			break;
+		}
+	}
+	const files = `${git(ctx, root, "diff", "--name-only", "--no-renames", base) ?? ""}\n${git(ctx, root, "ls-files", "--others", "--exclude-standard") ?? ""}`.split("\n").filter((line) => line.trim() !== "");
+	return [...new Set(files)];
+}
+/** Blocks the first stop while a gate fails in a touched package. */
+const stopGate = {
+	id: "local-gates-before-stopping",
+	title: "Block the first stop while typecheck, lint, format, unit tests or the workflow checker fail in touched packages",
+	profile: "core",
+	event: "Stop",
+	check(ctx) {
+		const root = ctx.repo.root();
+		if (root === void 0) return {
+			block: [],
+			report: []
+		};
+		const ends = ctx.ports.now() + STOP_BUDGET_MS;
+		const touched = touchedFiles(ctx, root);
+		const packages = /* @__PURE__ */ new Set();
+		for (const file of touched) {
+			const dir = nearest(ctx.ports, join(root, file), root, "package.json");
+			if (dir !== void 0) packages.add(relative(root, dir));
+		}
+		const runner = ctx.ports.exists(join(root, "pnpm-lock.yaml")) ? "pnpm" : "npm";
+		const block = [];
+		const report = [];
+		for (const rel of [...packages].sort()) {
+			const where = rel === "" ? "the root package" : rel;
+			for (const script of gateScripts(ctx.ports, join(root, rel))) {
+				const left = ends - ctx.ports.now();
+				const label = `${runner} run ${script} in ${where}`;
+				if (left < MIN_SCRIPT_MS) {
+					report.push(`${label} did not run: the time ran out.`);
+					continue;
+				}
+				const result = ctx.ports.run(runner, ["run", script], {
+					cwd: join(root, rel),
+					timeoutMs: Math.min(SCRIPT_TIMEOUT_MS, left)
+				});
+				if (result.error !== void 0 || result.status === null) report.push(`${label} could not run: ${result.error ?? "it was stopped"}.`);
+				else if (result.status !== 0) block.push(`${label} failed:\n${tail(result.stdout, result.stderr)}`);
+			}
+		}
+		if (touched.some((file) => file.startsWith(".github/"))) {
+			const failure = checkWorkflows(ctx.ports, root);
+			if (failure?.unrunnable === true) report.push(`${failure.label}: ${failure.output}`);
+			else if (failure !== void 0) block.push(`${failure.label} failed:\n${failure.output}`);
+		}
+		return {
+			block,
+			report
+		};
+	}
+};
+
 // src/rules/table.ts
 /** Every rule, in the order the design's hook table lists them. */
 const RULES = [
 	ruleCard,
+	selfProtection,
 	protectDefaultBranch,
-	ticketBranch
+	commitSecrets,
+	secretPrinting,
+	accountIdentity,
+	accountNotice,
+	ticketBranch,
+	noBypass,
+	lintAfterEdit,
+	workflowAfterEdit,
+	stopGate
 ];
 
 // src/guard.ts
+/**
+* Time every program one hook call runs may take together, in milliseconds, below each event's
+* registered timeout. The stop gate keeps its own budget.
+*/
+const BUDGETS_MS = {
+	SessionStart: 8e3,
+	PreToolUse: 25e3,
+	PostToolUse: 5e4
+};
 /**
 * Reads the host from the arguments.
 * @param argv Arguments after the script.
@@ -2070,11 +3720,13 @@ function runGuard(argv, stdin, ports, rules = RULES) {
 		const data = JSON.parse(stdin);
 		event = eventName(host, data);
 		const parsed = readEvent(host, data);
+		const budget = BUDGETS_MS[parsed.event];
+		const limited = budget === void 0 ? ports : withDeadline(ports, budget);
 		const ctx = {
 			host,
 			cwd: parsed.cwd,
-			ports,
-			repo: createRepo(parsed.cwd, ports)
+			ports: limited,
+			repo: createRepo(parsed.cwd, limited)
 		};
 		return render(host, parsed.event, decide(parsed, ctx, rules));
 	} catch (error) {

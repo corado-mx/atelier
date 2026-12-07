@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { HOST_IDS, type HostId } from '../../src/host.ts';
@@ -13,11 +14,11 @@ const FEATURE: CorpusContext = {
   ghLogin: 'dev',
   account: 'dev',
 };
-const PUSH: Case = {
-  label: 'push',
+const COMMIT: Case = {
+  label: 'commit',
   context: 'feature',
   tool: 'shell',
-  input: 'git push origin cor-7-login',
+  input: 'git commit -m wip',
   denies: [],
 };
 
@@ -59,11 +60,20 @@ describe.each(HOST_IDS)('the bundle on %s', (host) => {
     expect(readVerdict(host, out).denied).toBe(true);
   });
 
+  test('denies a commit when gitleaks is not installed', async () => {
+    const stdin = preToolInput(host, COMMIT, root, box.home);
+    const out = await runBundle(['--host', host], stdin, root, guardEnv(box, FEATURE, false));
+    const verdict = readVerdict(host, out);
+    expect(verdict.rules).toEqual(['no-secrets-in-commits']);
+    expect(verdict.reason).toContain('Install gitleaks');
+  });
+
   test('denies a push when git cannot run', async () => {
     const env = { ...guardEnv(box, FEATURE), PATH: box.bin };
+    const push: Case = { ...COMMIT, input: 'git push origin cor-7-login' };
     const out = await runBundle(
       ['--host', host],
-      preToolInput(host, PUSH, root, box.home),
+      preToolInput(host, push, root, box.home),
       root,
       env,
     );
@@ -83,6 +93,37 @@ describe.each(HOST_IDS)('the bundle on %s', (host) => {
         ? data.hookSpecificOutput?.additionalContext
         : data.injectSteps?.[0]?.systemMessage.systemMessage;
     expect(text).toBe(RULE_CARD);
+  });
+
+  test('blocks the first stop while a touched package fails its unit tests, then lets the next stop through', async () => {
+    const pkg = join(root, 'packages', `web-${host}`);
+    mkdirSync(pkg, { recursive: true });
+    const script = 'node -e "process.exit(1)"';
+    writeFileSync(
+      join(pkg, 'package.json'),
+      JSON.stringify({ name: `web-${host}`, scripts: { 'test:unit': script } }),
+    );
+    try {
+      const first = await runBundle(
+        ['--host', host],
+        eventInput(host, 'Stop'),
+        root,
+        guardEnv(box, FEATURE),
+      );
+      const firstData = hookOutput(first.stdout);
+      expect(firstData.decision).toBe(host === 'claude' ? 'block' : 'continue');
+      expect(firstData.reason).toContain(`npm run test:unit in packages/web-${host} failed`);
+      const repeat = host === 'claude' ? { stop_hook_active: true } : { continuationActive: true };
+      const second = await runBundle(
+        ['--host', host],
+        eventInput(host, 'Stop', repeat),
+        root,
+        guardEnv(box, FEATURE),
+      );
+      expect(second.stdout).toBe(host === 'claude' ? '' : '{"decision":"stop"}\n');
+    } finally {
+      spawnSync('rm', ['-rf', pkg]);
+    }
   });
 });
 

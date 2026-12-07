@@ -58,7 +58,7 @@ export interface DenyRule extends RuleBase {
 }
 
 /** A rule that reports on a tool call after it ran. Never blocks. */
-interface ReportRule extends RuleBase {
+export interface ReportRule extends RuleBase {
   /** The event. */
   readonly event: 'PostToolUse';
   /** Tool kinds the rule reads. */
@@ -83,7 +83,7 @@ interface StopFindings {
 }
 
 /** A rule that runs when the agent stops. */
-interface StopRule extends RuleBase {
+export interface StopRule extends RuleBase {
   /** The event. */
   readonly event: 'Stop';
   /**

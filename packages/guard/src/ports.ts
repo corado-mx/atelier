@@ -44,12 +44,44 @@ export interface Ports {
    * @returns True when it exists.
    */
   exists(path: string): boolean;
+  /**
+   * Reads the clock.
+   * @returns Milliseconds since the epoch.
+   */
+  now(): number;
   /** Environment variables of the hook process. */
   readonly env: Readonly<Record<string, string | undefined>>;
 }
 
+/**
+ * Wraps ports so every program they run shares one deadline: each run gets at most the time
+ * left, and a run after the deadline fails without starting. A host that kills a slow hook
+ * prints nothing, which Antigravity reads as allow, so the guard must answer first.
+ * @param ports The machine.
+ * @param budgetMs Time all runs together may take, in milliseconds.
+ * @returns Ports that keep the deadline.
+ */
+export function withDeadline(ports: Ports, budgetMs: number): Ports {
+  const at = ports.now() + budgetMs;
+  return {
+    ...ports,
+    run(program: string, args: readonly string[], options: RunOptions): RunResult {
+      const left = at - ports.now();
+      if (left <= 0) {
+        return {
+          status: null,
+          stdout: '',
+          stderr: '',
+          error: `the guard's ${String(budgetMs / 1000)}-second budget for this call ran out before ${program} could run`,
+        };
+      }
+      return ports.run(program, args, { ...options, timeoutMs: Math.min(options.timeoutMs, left) });
+    },
+  };
+}
+
 /** Thrown when a check cannot run, such as git missing. Deny rules turn it into a deny. */
-class GuardError extends Error {
+export class GuardError extends Error {
   /** The error's name, for messages. */
   override readonly name = 'GuardError';
 }

@@ -5,6 +5,8 @@ import { RULE_CARD } from '../../src/rules/rule-card.ts';
 import { RULES } from '../../src/rules/table.ts';
 import type { Rule } from '../../src/rules/types.ts';
 import { CORPUS, preToolInput, readVerdict, type Case } from '../src/corpus.ts';
+import type { RunOptions } from '../../src/ports.ts';
+import { STOP_BUDGET_MS } from '../../src/rules/stop-gate.ts';
 import { fakeMachine, ran } from '../src/fake-ports.ts';
 import { hookOutput, inputRecord } from '../src/output.ts';
 
@@ -58,6 +60,19 @@ describe.each(HOST_IDS)('on %s, a tool call is denied when', (host) => {
       git: () => ({ status: null, stdout: '', stderr: '', error: 'spawnSync git ENOENT' }),
     });
     expect(verdict(host, preToolInput(host, PUSH, ROOT, HOME), RULES, machine).denied).toBe(true);
+  });
+
+  test('gitleaks is missing', () => {
+    const machine = fakeMachine(FEATURE, ROOT, HOME, {
+      gitleaks: () => ({
+        status: null,
+        stdout: '',
+        stderr: '',
+        error: 'spawnSync gitleaks ENOENT',
+      }),
+    });
+    const result = verdict(host, preToolInput(host, PUSH, ROOT, HOME), RULES, machine);
+    expect(result.rules).toEqual(['no-secrets-in-commits']);
   });
 
   test('the input is not JSON', () => {
@@ -139,6 +154,132 @@ function eventInput(host: HostId, event: string, extra: Record<string, unknown> 
   const key = host === 'claude' ? 'hook_event_name' : 'hookEventName';
   return JSON.stringify({ [key]: event, cwd: ROOT, ...extra });
 }
+
+describe('the stop gate', () => {
+  /**
+   * Builds a repository where `test:unit` fails in the root package.
+   * @returns The fake machine and the folders scripts ran in.
+   */
+  const repo = () => {
+    const ranIn: string[] = [];
+    const machine = fakeMachine(
+      FEATURE,
+      ROOT,
+      HOME,
+      {
+        git: (args) => {
+          const line = args.join(' ');
+          if (line === 'merge-base HEAD origin/main') return ran(0, 'abc123\n');
+          if (line === 'diff --name-only --no-renames abc123') return ran(0, 'src/login.ts\n');
+          if (line === 'ls-files --others --exclude-standard') return ran(0, '');
+          return undefined;
+        },
+        npm: (args, options) => {
+          ranIn.push(options.cwd);
+          return args.join(' ') === 'run test:unit' ? ran(1, 'FAIL src/login.test.ts') : ran(0);
+        },
+      },
+      { [`${ROOT}/package.json`]: JSON.stringify({ scripts: { 'test:unit': 'vitest run' } }) },
+    );
+    return { machine, ranIn };
+  };
+
+  test.each(HOST_IDS)(
+    'on %s blocks the first stop on any failing gate, with no base rerun',
+    (host) => {
+      const { machine, ranIn } = repo();
+      const out = runGuard(['--host', host], eventInput(host, 'Stop'), machine.ports);
+      const data = hookOutput(out.stdout);
+      expect(data.decision).toBe(host === 'claude' ? 'block' : 'continue');
+      expect(data.reason).toContain('npm run test:unit in the root package failed');
+      expect(ranIn).toEqual([ROOT]);
+      expect(machine.unexpected).toEqual([]);
+    },
+  );
+
+  test.each(HOST_IDS)('on %s lets the second stop through', (host) => {
+    const repeat = host === 'claude' ? { stop_hook_active: true } : { continuationActive: true };
+    const out = runGuard(['--host', host], eventInput(host, 'Stop', repeat), repo().machine.ports);
+    expect(out.stdout).toBe(host === 'claude' ? '' : '{"decision":"stop"}\n');
+  });
+
+  test('stops starting scripts when the time budget runs out, and reports what did not run', () => {
+    const { machine } = repo();
+    let calls = 0;
+    const ports = {
+      ...machine.ports,
+      run: (program: string, args: readonly string[], options: RunOptions) => {
+        if (program === 'npm') {
+          calls += 1;
+          machine.clock.now += STOP_BUDGET_MS;
+          return ran(0);
+        }
+        return machine.ports.run(program, args, options);
+      },
+      readText: (path: string) =>
+        path === `${ROOT}/package.json`
+          ? JSON.stringify({ scripts: { typecheck: 'tsc', 'test:unit': 'vitest run' } })
+          : machine.ports.readText(path),
+    };
+    const out = runGuard(['--host', 'claude'], eventInput('claude', 'Stop'), ports);
+    expect(calls).toBe(1);
+    expect(hookOutput(out.stdout).systemMessage).toContain(
+      'npm run test:unit in the root package did not run: the time ran out.',
+    );
+  });
+
+  test.each(HOST_IDS)('on %s reports a gate that cannot start, without blocking', (host) => {
+    const { machine } = repo();
+    const ports = {
+      ...machine.ports,
+      run: (program: string, args: readonly string[], options: RunOptions) =>
+        program === 'npm'
+          ? { status: null, stdout: '', stderr: '', error: 'spawnSync npm ENOENT' }
+          : machine.ports.run(program, args, options),
+    };
+    const out = runGuard(['--host', host], eventInput(host, 'Stop'), ports);
+    const data = hookOutput(out.stdout);
+    expect(data.decision).toBe(host === 'claude' ? undefined : 'stop');
+    expect(host === 'claude' ? data.systemMessage : data.reason).toContain('could not run');
+  });
+
+  test('reports a missing workflow checker instead of blocking', () => {
+    const machine = fakeMachine(FEATURE, ROOT, HOME, {
+      git: (args) => {
+        const line = args.join(' ');
+        if (line === 'merge-base HEAD origin/main') return ran(0, 'abc123\n');
+        if (line.startsWith('diff --name-only')) return ran(0, '.github/workflows/ci.yml\n');
+        if (line.startsWith('ls-files')) return ran(0, '');
+        return undefined;
+      },
+    });
+    const out = runGuard(['--host', 'claude'], eventInput('claude', 'Stop'), machine.ports);
+    const data = hookOutput(out.stdout);
+    expect(data.decision).toBeUndefined();
+    expect(data.systemMessage).toContain('The workflow checker is not installed here');
+  });
+
+  test('lets the stop through when the gate itself crashes', () => {
+    const machine = fakeMachine(FEATURE, ROOT, HOME, {
+      git: (args) =>
+        args[0] === 'rev-parse'
+          ? ran(0, `${ROOT}\n`)
+          : { status: null, stdout: '', stderr: '', error: 'gone' },
+    });
+    const out = runGuard(['--host', 'claude'], eventInput('claude', 'Stop'), machine.ports);
+    expect(out.exitCode).toBe(0);
+    expect(hookOutput(out.stdout).decision).toBeUndefined();
+  });
+
+  test('leaves an Antigravity stop alone when the person cancelled', () => {
+    const out = runGuard(
+      ['--host', 'antigravity'],
+      eventInput('antigravity', 'Stop', { terminationReason: 'USER_CANCELED' }),
+      repo().machine.ports,
+    );
+    expect(hookOutput(out.stdout)).toEqual({ decision: 'stop' });
+  });
+});
 
 describe('the rule card', () => {
   test('stays under 2 KB', () => {
