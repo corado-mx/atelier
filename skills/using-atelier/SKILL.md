@@ -35,6 +35,10 @@ Read the row's skill before you act on it. Never quote a skill you have not load
 | `design-doc`          | Writing or updating a design and its research as `docs/design/<feature>/DESIGN.html`                                           | ADRs, READMEs, PR descriptions                                |
 | `author-kit-item`     | Adding or changing a skill, subagent or hook in atelier itself                                                                 | Writing skills for other plugins, or editing project code     |
 | `skill-evals`         | Writing, fixing, running or reading eval cases for a skill or subagent, or recording its gain                                  | Evaluating an app's model features, or benchmarking models    |
+| `ansible-change`      | Writing or running an Ansible playbook, role or inventory under `infra/`, with preview, approval and a no-change rerun         | Provisioning the server itself (OpenTofu)                     |
+| `caddy-route`         | Adding or changing a Caddy route for an app, public or tailnet-only, its TLS, or installing Caddy                              | Other web servers, or the app behind the proxy                |
+| `vps-bootstrap`       | Setting up or rebuilding a server: from a fresh VPS to hardened and on the tailnet, or recovering from a lockout               | One change on a server that is already running                |
+| `server-hardening`    | Changing SSH, firewalld, automatic updates or SELinux on a server, or fixing an SELinux denial                                 | First-time server setup, containers, desktops                 |
 
 Later waves add rows here. A row names one skill, when to use it, and the nearest task it is not for.
 

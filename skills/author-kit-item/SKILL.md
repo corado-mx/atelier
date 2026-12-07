@@ -60,6 +60,10 @@ NOTICE.md                     credit for every copied or adapted file
 Host-specific frontmatter keys (such as `allowed-tools` or `argument-hint`) are allowed only if the
 skill stays safe on a host that ignores them.
 
+A skill that configures a server may name the target host's folders (`/etc`, `/usr`, `/var`) by
+adding `# allow: server-paths <reason>` to its frontmatter. Temporary and private folders, home
+folders and personal paths stay forbidden.
+
 ## Add a subagent
 
 Copy [references/templates/agent.template.md](references/templates/agent.template.md) to

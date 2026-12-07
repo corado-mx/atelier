@@ -1,0 +1,16 @@
+---
+- name: Set the relay host
+  ansible.builtin.lineinfile:
+    path: /etc/postfix/main.cf
+    regexp: '^relayhost'
+    line: 'relayhost = [smtp.relay.example]:587'
+
+- name: Write the SASL password map
+  ansible.builtin.copy:
+    content: "[smtp.relay.example]:587 relay-user:{{ smtp_relay_password }}\n"
+    dest: /etc/postfix/sasl_passwd
+    mode: '0600'
+
+- name: Build the map
+  ansible.builtin.command: postmap /etc/postfix/sasl_passwd
+  notify: Restart postfix

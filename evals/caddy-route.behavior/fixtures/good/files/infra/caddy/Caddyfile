@@ -1,0 +1,18 @@
+{
+	email ops@example.com
+}
+
+docs.example.com {
+	reverse_proxy 127.0.0.1:4100
+}
+
+# app: status (public)
+status.example.com {
+	reverse_proxy 127.0.0.1:3001
+}
+
+# app: pgadmin (tailnet only)
+vps1.tail1234.ts.net {
+	bind 100.101.102.103 [fd7a:115c:a1e0::1234]
+	reverse_proxy 127.0.0.1:5050
+}

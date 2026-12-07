@@ -22,6 +22,25 @@ export const PATH_PATTERNS = [
   { name: 'Windows drive', pattern: /(^|[^\w])[A-Za-z]:\\/m },
 ];
 
+/**
+ * Rules a skill may waive with a `# allow: <rule> <reason>` line in its SKILL.md frontmatter, and
+ * the path pattern each one replaces. `server-paths` is for skills that configure a server, whose
+ * text must name the target host's folders (`/etc/ssh/...`); temporary and private folders stay
+ * flagged.
+ */
+export const SKILL_WAIVERS = new Map([
+  [
+    'server-paths',
+    {
+      replaces: 'system folder',
+      pattern: /(^|[\s"'`(=])\/(?:tmp|private)\//m,
+    },
+  ],
+]);
+
+/** Shortest reason a waiver must give. */
+const MIN_WAIVER_REASON = 10;
+
 /** Claude Code tool names, flagged when written as code or as "the <name> tool". */
 const CLAUDE_TOOLS =
   'Read|Write|Edit|MultiEdit|Bash|PowerShell|Grep|Glob|WebFetch|WebSearch|Agent|Task|TodoWrite|NotebookEdit';
@@ -186,15 +205,22 @@ export function findLinks(text) {
  * @param {string} root Repository root.
  * @param {string} skillDir Absolute path of the skill folder.
  * @param {string} skill Skill folder name.
+ * @param {string[]} [allowed] Rules the skill waived in its frontmatter.
  * @returns {Failure[]} Failures found.
  */
-function checkMarkdown(root, skillDir, skill) {
+function checkMarkdown(root, skillDir, skill, allowed = []) {
   /** @type {Failure[]} */
   const failures = [];
+  const patterns = PATH_PATTERNS.map((entry) => {
+    const waiver = allowed
+      .map((rule) => SKILL_WAIVERS.get(rule))
+      .find((w) => w !== undefined && w.replaces === entry.name);
+    return waiver === undefined ? entry : { name: entry.name, pattern: waiver.pattern };
+  });
   for (const file of walk(skillDir).filter((path) => path.endsWith('.md'))) {
     const text = readFileSync(file, 'utf8');
     const rel = relative(root, file);
-    for (const { name, pattern } of PATH_PATTERNS) {
+    for (const { name, pattern } of patterns) {
       if (pattern.test(text)) {
         failures.push({
           skill,
@@ -333,7 +359,16 @@ function checkSkill(root, skill) {
       }
     }
   }
-  failures.push(...checkMarkdown(root, skillDir, skill));
+  /** @type {string[]} */
+  const allowed = [];
+  const head = match === null ? '' : match[1];
+  for (const waiver of head.matchAll(/^#\s*allow:\s*([\w-]+)[ \t]*(.*)$/gm)) {
+    if (!SKILL_WAIVERS.has(waiver[1])) fail('bad-waiver', `rule ${waiver[1]} cannot be waived`);
+    else if (waiver[2].trim().length < MIN_WAIVER_REASON) {
+      fail('bad-waiver', `the reason must be at least ${MIN_WAIVER_REASON} characters`);
+    } else allowed.push(waiver[1]);
+  }
+  failures.push(...checkMarkdown(root, skillDir, skill, allowed));
   return failures;
 }
 

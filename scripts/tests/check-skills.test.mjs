@@ -139,6 +139,24 @@ describe('checkSkills', () => {
     assert.deepEqual(codes(), ['personal-path', 'personal-path']);
   });
 
+  it('lets a server-paths waiver allow server folders but not temporary ones', () => {
+    const waiver = '# allow: server-paths writes files on the target server\n';
+    putSkill('alpha', skill('alpha', 'Write `/etc/ssh/sshd_config.d/00-a.conf`.\n', waiver));
+    put('skills/alpha/references/a.md', 'dest: /usr/local/bin/caddy\n');
+    assert.deepEqual(codes(), []);
+    put('skills/alpha/references/b.md', 'Save it to /tmp/out.\n');
+    assert.deepEqual(codes(), ['personal-path']);
+  });
+
+  it('fails a waiver with an unknown rule or a short reason, and applies neither', () => {
+    putSkill(
+      'alpha',
+      skill('alpha', 'Open /etc/hosts.\n', '# allow: user-paths needed for this\n'),
+    );
+    putSkill('beta', skill('beta', 'Open /etc/hosts.\n', '# allow: server-paths short\n'));
+    assert.deepEqual(codes(), ['bad-waiver', 'bad-waiver', 'personal-path', 'personal-path']);
+  });
+
   it('fails broken, absolute and escaping links, and ignores links in code', () => {
     putSkill(
       'alpha',

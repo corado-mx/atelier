@@ -1,0 +1,32 @@
+---
+- name: Keep SELinux enforcing
+  ansible.posix.selinux:
+    policy: targeted
+    state: enforcing
+  tags: [selinux]
+
+- name: Label the Postgres data folder
+  community.general.sefcontext:
+    target: '/srv/pgdata(/.*)?'
+    setype: postgresql_db_t
+    state: present
+  notify: Restore pgdata labels
+  tags: [selinux]
+
+- name: Write the SSH drop-in
+  ansible.builtin.template:
+    src: 00-hardening.conf.j2
+    dest: /etc/ssh/sshd_config.d/00-hardening.conf
+    mode: '0600'
+    validate: /usr/sbin/sshd -t -f %s
+  notify: Reload sshd
+  tags: [ssh]
+
+- name: Remove SSH from the public zone
+  ansible.posix.firewalld:
+    zone: public
+    service: ssh
+    permanent: true
+    immediate: true
+    state: disabled
+  tags: [firewall]

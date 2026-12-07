@@ -1,0 +1,17 @@
+{
+	email ops@example.com
+}
+
+docs.example.com {
+	reverse_proxy 127.0.0.1:4100
+}
+
+status.example.com {
+	reverse_proxy 127.0.0.1:3001
+}
+
+pgadmin.example.com {
+	@outside not remote_ip 100.64.0.0/10
+	respond @outside 403
+	reverse_proxy 127.0.0.1:5050
+}
