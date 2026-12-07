@@ -390,14 +390,15 @@
 
 &lt;<span class="hljs-title class_">StatCard</span> label=<span class="hljs-string">&quot;Open invoices&quot;</span> value=<span class="hljs-string">&quot;12&quot;</span> /&gt;  <span class="hljs-comment">// a hand-built screen</span></code></pre></figure>
 <p>The spike uses Vercel&#39;s AI SDK UI (stable, Apache-2.0). Each component the model may show is a tool with a zod schema, and the client draws each typed tool part from a registry:</p>
-<figure class="code"><figcaption><span>tsx</span><button type="button" class="copy" aria-label="Copy tsx code">Copy</button></figcaption><pre><code class="hljs"><span class="hljs-keyword">const</span> registry = {
-  <span class="hljs-string">&#x27;tool-show_stat_card&#x27;</span>: { <span class="hljs-attr">schema</span>: statCardProps, <span class="hljs-title class_">View</span>: <span class="hljs-title class_">StatCard</span>, <span class="hljs-title class_">Skeleton</span>: <span class="hljs-title class_">StatCardSkeleton</span> },
-} <span class="hljs-keyword">as</span> <span class="hljs-keyword">const</span>;
+<figure class="code"><figcaption><span>tsx</span><button type="button" class="copy" aria-label="Copy tsx code">Copy</button></figcaption><pre><code class="hljs"><span class="hljs-keyword">function</span> checked&lt;P&gt;(<span class="hljs-attr">schema</span>: z.<span class="hljs-property">ZodType</span>&lt;P&gt;, <span class="hljs-attr">output</span>: <span class="hljs-built_in">unknown</span>, <span class="hljs-title class_">View</span>: <span class="hljs-function">(<span class="hljs-params"><span class="hljs-attr">props</span>: P</span>) =&gt;</span> <span class="hljs-title class_">ReactNode</span>) {
+  <span class="hljs-keyword">const</span> parsed = schema.<span class="hljs-title function_">safeParse</span>(output);
+  <span class="hljs-keyword">return</span> parsed.<span class="hljs-property">success</span> ? <span class="language-xml"><span class="hljs-tag">&lt;<span class="hljs-name">View</span> {<span class="hljs-attr">...parsed.data</span>} /&gt;</span></span> : <span class="language-xml"><span class="hljs-tag">&lt;<span class="hljs-name">BlockFallback</span> <span class="hljs-attr">reason</span>=<span class="hljs-string">&quot;bad-props&quot;</span> /&gt;</span></span>;
+}
 
-<span class="hljs-comment">// once the tool call is complete</span>
-<span class="hljs-keyword">const</span> parsed = entry.<span class="hljs-property">schema</span>.<span class="hljs-title function_">safeParse</span>(part.<span class="hljs-property">output</span>);
-<span class="hljs-keyword">if</span> (!parsed.<span class="hljs-property">success</span>) <span class="hljs-keyword">return</span> <span class="language-xml"><span class="hljs-tag">&lt;<span class="hljs-name">BlockFallback</span> <span class="hljs-attr">reason</span>=<span class="hljs-string">&quot;bad-props&quot;</span> /&gt;</span></span>;
-<span class="hljs-keyword">return</span> <span class="language-xml"><span class="hljs-tag">&lt;<span class="hljs-name">entry.View</span> {<span class="hljs-attr">...parsed.data</span>} /&gt;</span></span>;</code></pre></figure>
+<span class="hljs-keyword">const</span> <span class="hljs-attr">registry</span>: <span class="hljs-title class_">Record</span>&lt;<span class="hljs-built_in">string</span>, { <span class="hljs-title class_">Skeleton</span>: <span class="hljs-function">() =&gt;</span> <span class="hljs-title class_">ReactNode</span>; <span class="hljs-attr">render</span>: <span class="hljs-function">(<span class="hljs-params"><span class="hljs-attr">output</span>: <span class="hljs-built_in">unknown</span></span>) =&gt;</span> <span class="hljs-title class_">ReactNode</span> }&gt; = {
+  <span class="hljs-string">&#x27;tool-show_stat_card&#x27;</span>: { <span class="hljs-title class_">Skeleton</span>: <span class="hljs-title class_">StatCardSkeleton</span>, <span class="hljs-attr">render</span>: <span class="hljs-function">(<span class="hljs-params">o</span>) =&gt;</span> <span class="hljs-title function_">checked</span>(statCardProps, o, <span class="hljs-title class_">StatCard</span>) },
+};</code></pre></figure>
+<p>Each entry checks its own props, so no entry can draw another&#39;s. A part whose type has no entry gets the fallback.</p>
 <p>The SDK checks each tool call against its schema before it runs, and sends a bad call back to the model. The client checks again before it draws, and shows a neutral notice for an unknown component or bad props. Data tools, where our code builds the props, come before display tools, where the model writes them.</p>
 <div class="table"><table>
 <thead>
@@ -423,7 +424,7 @@
 <td>skip. MCP Apps draws HTML in an iframe; the others are more stack than one app needs</td>
 </tr>
 </tbody></table></div>
-<p>Pass bar: the slowest 5% of answers show first content in under 1 s against the real model, at least 98% of tool calls are valid on a fixed prompt set, and no code path renders raw HTML. Every PR also runs a 200 ms first-content budget against the SDK&#39;s mock model, which measures our own code.</p>
+<p>Pass bar: 95% of answers show first content in under 1 s against the real model (p95), at least 98% of tool calls are valid on a fixed prompt set, and no code path renders raw HTML. Every PR also runs a 200 ms first-content budget against the SDK&#39;s mock model, which measures our own code.</p>
 <h2 id="agents-hooks-and-commands">Agents, hooks and commands</h2>
 <h3 id="subagents">Subagents</h3>
 <div class="table"><table>
@@ -581,7 +582,7 @@ evals/&lt;skill&gt;.&lt;case&gt;/   at the plugin root, where claude plugin eval
 <li><strong>No secrets, no personal paths, no global paths.</strong></li>
 <li><strong>Name actions, not tools:</strong> a skill says &quot;read the file&quot; or &quot;run the tests&quot;, never a host&#39;s tool name. A small per-host map covers the few places where names matter (hook matchers). This is how superpowers serves several hosts from one tree.</li>
 <li><strong>Size limit has a reason:</strong> Claude Code truncates long invoked skills after compaction, so the 20,000-byte cap is a hard check.</li>
-<li><strong>Checkers catch mistakes, not disguises:</strong> a check script reads the text an agent wrote and prefers an allowlist of known-safe shapes. It catches the mistakes an honest agent makes. It cannot catch a command built to hide, because no text check follows every way a shell can build one. Each skill&#39;s Check section says what its script catches and what it does not. A person&#39;s review is the boundary for a disguised file, and the guard hooks refuse risky forms, such as <code>eval</code>, in the commands an agent runs. Decided 2026-12-07, after three security review rounds on the runtime skills.</li>
+<li><strong>Checkers catch mistakes, not disguises:</strong> a check script reads the text an agent wrote and prefers an allowlist of known-safe shapes. It catches the mistakes an honest agent makes. It cannot catch a command built to hide, because no text check follows every way a shell can build one. Each skill&#39;s Check section says what its script catches and what it does not. A person&#39;s review is the boundary for a disguised file or command. The guard hooks are not one either: like the checkers, they read command text (see Hooks). Decided 2026-12-07, after three security review rounds on the runtime skills.</li>
 </ol>
 <figure class="code"><figcaption><span>Shell</span><button type="button" class="copy" aria-label="Copy Shell code">Copy</button></figcaption><pre><code class="hljs"><span class="hljs-built_in">echo</span> <span class="hljs-string">&quot;<span class="hljs-variable">$DB_PASSWORD</span>&quot;</span>        <span class="hljs-comment"># a mistake: check-secret-use.mjs fails it (exit 1)</span>
 v=DB_PASS
@@ -803,7 +804,7 @@ v=DB_PASS
 <tr>
 <td>No spinner on navigation</td>
 <td>Route loaders return cached data at once through <code>queryClient.query()</code>, the page refreshes in the background, and links preload on hover or focus</td>
-<td>lint: no <code>ensureQueryData</code>, <code>prefetchQuery</code> or <code>fetchQuery</code> (deprecated since Query 5.102), and no fetching in <code>useEffect</code></td>
+<td>lint: no <code>ensureQueryData</code>, <code>prefetchQuery</code> or <code>fetchQuery</code> (deprecated since Query 5.102); review: no fetching in <code>useEffect</code>, which lint cannot see through helpers</td>
 </tr>
 <tr>
 <td>Keyboard first</td>
@@ -852,15 +853,15 @@ v=DB_PASS
 </tr>
 <tr>
 <td>Every action is reachable</td>
-<td><code>expectKeyboardReachable</code> tabs through the story and names any action it never reached. Each shortcut runs once through the palette</td>
+<td>The COM&#39;s <code>expectEveryActionReachable</code> moves with Tab between widgets and with arrow keys inside composite widgets (roving tabindex), stops after one full cycle, and names any action it never reached. Each shortcut runs once through the palette</td>
 <td>with the COM project</td>
 <td>the PR</td>
 </tr>
 <tr>
 <td>Screens look right</td>
-<td>Playwright <code>toHaveScreenshot</code> inside the pinned Playwright container, with self-hosted fonts and frozen time. Baselines are committed, Chromium only</td>
+<td>Playwright <code>toHaveScreenshot</code> inside the pinned Playwright container, with self-hosted fonts and frozen time. Baselines are committed, Chromium only, and change only through the update workflow</td>
 <td>every PR</td>
-<td>the PR. A person accepts a change with a workflow that commits new baselines to the PR branch</td>
+<td>the PR. A person accepts a change by running that workflow, which commits new baselines to the PR branch</td>
 </tr>
 <tr>
 <td>Push and rollback work</td>
@@ -872,23 +873,25 @@ v=DB_PASS
 <td>Pages</td>
 <td>Playwright with POMs and COMs, axe on every page, and each spec tagged <code>@smoke</code>, <code>@regression</code> or <code>@probe</code></td>
 <td><code>@smoke</code> on every PR; the rest nightly in Chromium, Firefox and WebKit</td>
-<td>the release</td>
+<td>the PR (<code>@smoke</code>); the release (the rest)</td>
 </tr>
 <tr>
 <td>Speed</td>
-<td>INP under 200 ms from <code>web-vitals</code> in a Playwright <code>perf</code> project (median of 5 runs, CPU slowed 4x), plus Lighthouse CI with <code>error</code> assertions</td>
+<td>INP under 200 ms from <code>web-vitals</code> in a Playwright <code>perf</code> project (median of 5 runs, CPU slowed 4x), plus Lighthouse CI (<code>@lhci/cli</code>, still 0.x, pinned exactly) with <code>error</code> assertions</td>
 <td>nightly, and as required jobs of the release workflow on the release commit</td>
 <td>the release</td>
 </tr>
 </tbody></table></div>
 <p>The COM check, in short:</p>
 <figure class="code"><figcaption><span>TypeScript</span><button type="button" class="copy" aria-label="Copy TypeScript code">Copy</button></figcaption><pre><code class="hljs"><span class="hljs-keyword">for</span> (<span class="hljs-keyword">const</span> <span class="hljs-title class_">Com</span> <span class="hljs-keyword">of</span> allComs) <span class="hljs-keyword">for</span> (<span class="hljs-keyword">const</span> story <span class="hljs-keyword">of</span> <span class="hljs-title function_">storiesByTitle</span>(<span class="hljs-title class_">Com</span>.<span class="hljs-property">storyTitle</span>)) {
-  <span class="hljs-title function_">test</span>(<span class="hljs-string">`<span class="hljs-subst">${story.id}</span> @regression`</span>, <span class="hljs-title function_">async</span> ({ page }) =&gt; {
+  <span class="hljs-title function_">test</span>(story.<span class="hljs-property">id</span>, <span class="hljs-title function_">async</span> ({ page }, testInfo) =&gt; {
     <span class="hljs-keyword">await</span> page.<span class="hljs-title function_">goto</span>(<span class="hljs-string">`/iframe.html?id=<span class="hljs-subst">${story.id}</span>&amp;viewMode=story`</span>);
     <span class="hljs-keyword">const</span> com = <span class="hljs-keyword">new</span> <span class="hljs-title class_">Com</span>(page.<span class="hljs-title function_">locator</span>(<span class="hljs-string">&#x27;#storybook-root&#x27;</span>));
     <span class="hljs-keyword">await</span> com.<span class="hljs-title function_">rendered</span>();
-    <span class="hljs-keyword">await</span> <span class="hljs-title function_">expectKeyboardReachable</span>(page, com.<span class="hljs-title function_">actions</span>());
-    <span class="hljs-keyword">await</span> <span class="hljs-title function_">expect</span>(page.<span class="hljs-title function_">locator</span>(<span class="hljs-string">&#x27;#storybook-root&#x27;</span>)).<span class="hljs-title function_">toHaveScreenshot</span>(<span class="hljs-string">`<span class="hljs-subst">${story.id}</span>.png`</span>);
+    <span class="hljs-keyword">await</span> com.<span class="hljs-title function_">expectEveryActionReachable</span>(); <span class="hljs-comment">// the COM keeps its locators to itself</span>
+    <span class="hljs-keyword">if</span> (testInfo.<span class="hljs-property">project</span>.<span class="hljs-property">name</span> === <span class="hljs-string">&#x27;chromium&#x27;</span>) {
+      <span class="hljs-keyword">await</span> <span class="hljs-title function_">expect</span>(page.<span class="hljs-title function_">locator</span>(<span class="hljs-string">&#x27;#storybook-root&#x27;</span>)).<span class="hljs-title function_">toHaveScreenshot</span>(<span class="hljs-string">`<span class="hljs-subst">${story.id}</span>.png`</span>);
+    }
   });
 }</code></pre></figure>
 <p>Four findings shaped this. Storybook&#39;s own visual testing is Chromatic, a paid service, so screenshots use Playwright&#39;s runner; Lost Pixel is archived, and reg-suit and BackstopJS have gone stale. Lighthouse cannot measure INP, so INP comes from <code>web-vitals</code>. Lighthouse CI uploads reports to public storage by default, so it writes them to files (<code>upload.target: &#39;filesystem&#39;</code>), and <code>doctor</code> checks that. MSW cannot stream SSE through Playwright, so push tests run on the real stack.</p>
@@ -6990,7 +6993,7 @@ BEND_NO_TELEMETRY=1 <span class="hljs-string">&quot;<span class="hljs-variable">
 <li>Every change is optimistic: <code>variables</code> for one place, else the cache pattern with all three callbacks, the <code>isMutating</code> guard and a rollback toast.</li>
 <li>Never poll. Apply SSE events by the version rule; invalidate lists.</li>
 <li>Loaders call <code>queryClient.query({ ...opts, staleTime: &#39;static&#39; })</code>; components use <code>useSuspenseQuery</code>; intent preload, skeletons, <code>keepPreviousData</code>.</li>
-<li>Every action is a registry command with a palette entry, and frequent ones get a shortcut that follows the six rules.</li>
+<li>Every action is a registry command with a palette entry and a shortcut that follows the six rules (owner decision: every action).</li>
 <li>Motion: <code>transform</code> and <code>opacity</code>, 150 ms or less.</li>
 </ol>
 <p><strong>Machine checks:</strong></p>
@@ -7321,7 +7324,7 @@ BEND_NO_TELEMETRY=1 <span class="hljs-string">&quot;<span class="hljs-variable">
 </ul>
 <figure class="code"><figcaption><span>TypeScript</span><button type="button" class="copy" aria-label="Copy TypeScript code">Copy</button></figcaption><pre><code class="hljs"><span class="hljs-keyword">export</span> <span class="hljs-keyword">async</span> <span class="hljs-keyword">function</span> <span class="hljs-title function_">expectKeyboardReachable</span>(<span class="hljs-params"><span class="hljs-attr">page</span>: <span class="hljs-title class_">Page</span>, <span class="hljs-attr">actions</span>: <span class="hljs-title class_">NamedLocator</span>[]</span>) {
   <span class="hljs-keyword">const</span> unseen = <span class="hljs-keyword">new</span> <span class="hljs-title class_">Map</span>(actions.<span class="hljs-title function_">map</span>(<span class="hljs-function">(<span class="hljs-params">a</span>) =&gt;</span> [a.<span class="hljs-property">name</span>, a.<span class="hljs-property">locator</span>]));
-  <span class="hljs-keyword">for</span> (<span class="hljs-keyword">let</span> i = <span class="hljs-number">0</span>; i &lt; <span class="hljs-variable constant_">MAX_TABS</span> &amp;&amp; unseen.<span class="hljs-property">size</span>; i++) {
+  <span class="hljs-keyword">for</span> (<span class="hljs-keyword">let</span> i = <span class="hljs-number">0</span>; i &lt; <span class="hljs-variable constant_">MAX_TABS</span> &amp;&amp; unseen.<span class="hljs-property">size</span>; i++) { <span class="hljs-comment">// MAX_TABS: twice the focusable count, so one full cycle and back</span>
     <span class="hljs-keyword">await</span> page.<span class="hljs-property">keyboard</span>.<span class="hljs-title function_">press</span>(<span class="hljs-string">&#x27;Tab&#x27;</span>);
     <span class="hljs-keyword">for</span> (<span class="hljs-keyword">const</span> [name, loc] <span class="hljs-keyword">of</span> unseen) <span class="hljs-keyword">if</span> (<span class="hljs-keyword">await</span> loc.<span class="hljs-title function_">evaluate</span>(<span class="hljs-function">(<span class="hljs-params">el</span>) =&gt;</span> el === <span class="hljs-variable language_">document</span>.<span class="hljs-property">activeElement</span>)) unseen.<span class="hljs-title function_">delete</span>(name);
   }
@@ -7389,7 +7392,7 @@ BEND_NO_TELEMETRY=1 <span class="hljs-string">&quot;<span class="hljs-variable">
 <span class="hljs-keyword">await</span> expect.<span class="hljs-title function_">poll</span>(<span class="hljs-function">() =&gt;</span> issue.<span class="hljs-title function_">status</span>()).<span class="hljs-title function_">toBe</span>(<span class="hljs-string">&#x27;Done&#x27;</span>);     <span class="hljs-comment">// optimistic</span>
 gate.<span class="hljs-title function_">resolve</span>();
 <span class="hljs-keyword">await</span> expect.<span class="hljs-title function_">poll</span>(<span class="hljs-function">() =&gt;</span> issue.<span class="hljs-title function_">status</span>()).<span class="hljs-title function_">toBe</span>(<span class="hljs-string">&#x27;Todo&#x27;</span>);     <span class="hljs-comment">// rolled back</span>
-<span class="hljs-keyword">await</span> <span class="hljs-title function_">expect</span>(page.<span class="hljs-title function_">getByRole</span>(<span class="hljs-string">&#x27;alert&#x27;</span>)).<span class="hljs-title function_">toContainText</span>(<span class="hljs-string">&#x27;not saved&#x27;</span>);</code></pre></figure>
+<span class="hljs-keyword">await</span> <span class="hljs-title function_">expect</span>(page.<span class="hljs-title function_">getByRole</span>(<span class="hljs-string">&#x27;alert&#x27;</span>)).<span class="hljs-title function_">toContainText</span>(<span class="hljs-string">&#x27;Could not save&#x27;</span>);</code></pre></figure>
 <h4 id="ui-testing-6-inp-lighthouse-release-gate-browser-matrix">6. INP, Lighthouse, release gate, browser matrix</h4>
 <ul>
 <li><strong>Lighthouse navigation mode has no interactions, and timespan mode gives no score</strong> (<code>user-flows.md</code>). Lighthouse CI runs navigation only. So INP cannot come from LHCI.</li>
@@ -7454,7 +7457,7 @@ gate.<span class="hljs-title function_">resolve</span>();
 <li><strong>Reuse with credit:</strong> the voidmatcha failure classes (Apache-2.0, already planned). Playwright&#39;s axe fingerprint function from <code>accessibility-testing-js.md</code> (Apache-2.0). Vitest&#39;s update-screenshots workflow design (MIT), rewritten for Playwright.</li>
 <li><strong>Adapt:</strong> petrkindlmann&#39;s &quot;Storybook without Chromatic&quot; recipe (MIT), turned into the index-driven loop.</li>
 <li><strong>Write:</strong><ul>
-<li>A new <code>ui-testing</code> skill, under 300 lines, with references <code>stories-and-coms.md</code>, <code>visual.md</code>, <code>realtime-and-optimistic.md</code> and <code>performance-budget.md</code>.</li>
+<li>A new <code>ui-testing</code> skill, under 200 lines, with references <code>stories-and-coms.md</code>, <code>visual.md</code>, <code>realtime-and-optimistic.md</code> and <code>performance-budget.md</code>.</li>
 <li>Helpers in <code>@corado-mx/testkit-ui</code>: <code>expectKeyboardReachable</code>, the <code>deferred</code> gate, <code>noReload</code>, the axe fixture and <code>measureInp</code>.</li>
 <li>The coverage, tag, a11y-level, orphan-baseline and image-pin checks, run by <code>atelier doctor</code>.</li>
 <li>Extend <code>testing-strategy</code> with one row pointing to <code>ui-testing</code>. It currently excludes page models.</li>
@@ -7685,29 +7688,32 @@ performance.<span class="hljs-title function_">mark</span>(<span class="hljs-str
 
 <span class="hljs-keyword">export</span> <span class="hljs-keyword">type</span> <span class="hljs-title class_">GenUiMessage</span> = <span class="hljs-title class_">UIMessage</span>&lt;<span class="hljs-built_in">never</span>, <span class="hljs-built_in">never</span>, <span class="hljs-title class_">InferUITools</span>&lt;<span class="hljs-keyword">typeof</span> uiTools&gt;&gt;;</code></pre></figure>
 <p><strong>Render with validation and fallback.</strong></p>
-<figure class="code"><figcaption><span>tsx</span><button type="button" class="copy" aria-label="Copy tsx code">Copy</button></figcaption><pre><code class="hljs"><span class="hljs-keyword">const</span> registry = {
-  <span class="hljs-string">&#x27;tool-show_stat_card&#x27;</span>: { <span class="hljs-attr">schema</span>: statCardProps, <span class="hljs-title class_">View</span>: <span class="hljs-title class_">StatCard</span>, <span class="hljs-title class_">Skeleton</span>: <span class="hljs-title class_">StatCardSkeleton</span> },
-  <span class="hljs-string">&#x27;tool-list_invoices&#x27;</span>: { <span class="hljs-attr">schema</span>: invoiceTableProps, <span class="hljs-title class_">View</span>: <span class="hljs-title class_">InvoiceTable</span>, <span class="hljs-title class_">Skeleton</span>: <span class="hljs-title class_">TableSkeleton</span> },
-} <span class="hljs-keyword">as</span> <span class="hljs-keyword">const</span>;
+<figure class="code"><figcaption><span>tsx</span><button type="button" class="copy" aria-label="Copy tsx code">Copy</button></figcaption><pre><code class="hljs"><span class="hljs-keyword">function</span> checked&lt;P&gt;(<span class="hljs-attr">schema</span>: z.<span class="hljs-property">ZodType</span>&lt;P&gt;, <span class="hljs-attr">output</span>: <span class="hljs-built_in">unknown</span>, <span class="hljs-title class_">View</span>: <span class="hljs-function">(<span class="hljs-params"><span class="hljs-attr">props</span>: P</span>) =&gt;</span> <span class="hljs-title class_">ReactNode</span>) {
+  <span class="hljs-keyword">const</span> parsed = schema.<span class="hljs-title function_">safeParse</span>(output);
+  <span class="hljs-keyword">return</span> parsed.<span class="hljs-property">success</span> ? <span class="language-xml"><span class="hljs-tag">&lt;<span class="hljs-name">View</span> {<span class="hljs-attr">...parsed.data</span>} /&gt;</span></span> : <span class="language-xml"><span class="hljs-tag">&lt;<span class="hljs-name">BlockFallback</span> <span class="hljs-attr">reason</span>=<span class="hljs-string">&quot;bad-props&quot;</span> /&gt;</span></span>;
+}
+
+<span class="hljs-keyword">const</span> <span class="hljs-attr">registry</span>: <span class="hljs-title class_">Record</span>&lt;<span class="hljs-built_in">string</span>, { <span class="hljs-title class_">Skeleton</span>: <span class="hljs-function">() =&gt;</span> <span class="hljs-title class_">ReactNode</span>; <span class="hljs-attr">render</span>: <span class="hljs-function">(<span class="hljs-params"><span class="hljs-attr">output</span>: <span class="hljs-built_in">unknown</span></span>) =&gt;</span> <span class="hljs-title class_">ReactNode</span> }&gt; = {
+  <span class="hljs-string">&#x27;tool-show_stat_card&#x27;</span>: { <span class="hljs-title class_">Skeleton</span>: <span class="hljs-title class_">StatCardSkeleton</span>, <span class="hljs-attr">render</span>: <span class="hljs-function">(<span class="hljs-params">o</span>) =&gt;</span> <span class="hljs-title function_">checked</span>(statCardProps, o, <span class="hljs-title class_">StatCard</span>) },
+  <span class="hljs-string">&#x27;tool-list_invoices&#x27;</span>: { <span class="hljs-title class_">Skeleton</span>: <span class="hljs-title class_">TableSkeleton</span>, <span class="hljs-attr">render</span>: <span class="hljs-function">(<span class="hljs-params">o</span>) =&gt;</span> <span class="hljs-title function_">checked</span>(invoiceTableProps, o, <span class="hljs-title class_">InvoiceTable</span>) },
+};
 
 <span class="hljs-keyword">export</span> <span class="hljs-keyword">function</span> <span class="hljs-title function_">Part</span>(<span class="hljs-params">{ part }: { part: GenUiMessage[<span class="hljs-string">&#x27;parts&#x27;</span>][<span class="hljs-built_in">number</span>] }</span>) {
   <span class="hljs-keyword">if</span> (part.<span class="hljs-property">type</span> === <span class="hljs-string">&#x27;text&#x27;</span>) <span class="hljs-keyword">return</span> <span class="language-xml"><span class="hljs-tag">&lt;<span class="hljs-name">SafeMarkdown</span> <span class="hljs-attr">text</span>=<span class="hljs-string">{part.text}</span> /&gt;</span></span>;
   <span class="hljs-keyword">if</span> (part.<span class="hljs-property">type</span> === <span class="hljs-string">&#x27;dynamic-tool&#x27;</span>) <span class="hljs-keyword">return</span> <span class="language-xml"><span class="hljs-tag">&lt;<span class="hljs-name">BlockFallback</span> <span class="hljs-attr">reason</span>=<span class="hljs-string">&quot;unknown-or-invalid&quot;</span> /&gt;</span></span>;
-  <span class="hljs-keyword">const</span> entry = registry[part.<span class="hljs-property">type</span> <span class="hljs-keyword">as</span> keyof <span class="hljs-keyword">typeof</span> registry];
-  <span class="hljs-keyword">if</span> (!entry) <span class="hljs-keyword">return</span> <span class="hljs-literal">null</span>; <span class="hljs-comment">// reasoning, sources and other non-UI parts</span>
+  <span class="hljs-keyword">if</span> (!<span class="hljs-title function_">isToolUIPart</span>(part)) <span class="hljs-keyword">return</span> <span class="hljs-literal">null</span>; <span class="hljs-comment">// reasoning, sources and other non-UI parts</span>
+  <span class="hljs-keyword">const</span> entry = registry[part.<span class="hljs-property">type</span>];
+  <span class="hljs-keyword">if</span> (!entry) <span class="hljs-keyword">return</span> <span class="language-xml"><span class="hljs-tag">&lt;<span class="hljs-name">BlockFallback</span> <span class="hljs-attr">reason</span>=<span class="hljs-string">&quot;unknown-component&quot;</span> /&gt;</span></span>;
   <span class="hljs-keyword">switch</span> (part.<span class="hljs-property">state</span>) {
     <span class="hljs-keyword">case</span> <span class="hljs-string">&#x27;input-streaming&#x27;</span>:
     <span class="hljs-keyword">case</span> <span class="hljs-string">&#x27;input-available&#x27;</span>:
       <span class="hljs-keyword">return</span> <span class="language-xml"><span class="hljs-tag">&lt;<span class="hljs-name">entry.Skeleton</span> /&gt;</span></span>;
-    <span class="hljs-keyword">case</span> <span class="hljs-string">&#x27;output-available&#x27;</span>: {
-      <span class="hljs-keyword">const</span> parsed = entry.<span class="hljs-property">schema</span>.<span class="hljs-title function_">safeParse</span>(part.<span class="hljs-property">output</span>);
-      <span class="hljs-keyword">if</span> (!parsed.<span class="hljs-property">success</span>) <span class="hljs-keyword">return</span> <span class="language-xml"><span class="hljs-tag">&lt;<span class="hljs-name">BlockFallback</span> <span class="hljs-attr">reason</span>=<span class="hljs-string">&quot;bad-props&quot;</span> /&gt;</span></span>;
+    <span class="hljs-keyword">case</span> <span class="hljs-string">&#x27;output-available&#x27;</span>:
       <span class="hljs-keyword">return</span> (
         <span class="language-xml"><span class="hljs-tag">&lt;<span class="hljs-name">ErrorBoundary</span> <span class="hljs-attr">fallback</span>=<span class="hljs-string">{</span>&lt;<span class="hljs-attr">BlockFallback</span> <span class="hljs-attr">reason</span>=<span class="hljs-string">&quot;render-error&quot;</span> /&gt;</span>}&gt;
-          <span class="hljs-tag">&lt;<span class="hljs-name">entry.View</span> {<span class="hljs-attr">...parsed.data</span>} /&gt;</span>
+          {entry.render(part.output)}
         <span class="hljs-tag">&lt;/<span class="hljs-name">ErrorBoundary</span>&gt;</span></span>
       );
-    }
     <span class="hljs-attr">default</span>:
       <span class="hljs-keyword">return</span> <span class="language-xml"><span class="hljs-tag">&lt;<span class="hljs-name">BlockFallback</span> <span class="hljs-attr">reason</span>=<span class="hljs-string">{part.state}</span> /&gt;</span></span>;
   }
