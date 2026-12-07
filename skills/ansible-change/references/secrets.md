@@ -55,7 +55,10 @@ bws run -- uv run ansible-playbook -i inventory/hosts.yml playbooks/site.yml --c
 ```
 
 Never `bws secret get` or `bws secret list`: both print values. Check that a secret is there without
-printing it: `bws run -- sh -c 'test -n "$DB_APP_PASSWORD"'`.
+printing it: `bws run -- 'test -n "$DB_APP_PASSWORD"'`. Pass the test as one quoted string: `bws run`
+joins everything after `--` with spaces and runs it with `sh -c`, so the shell expands the name
+and the value never reaches a process's arguments. `bws run -- sh -c '...'` nests a second shell
+that receives the joined words as separate arguments, so the test fails every time.
 
 `bws run` needs `BWS_ACCESS_TOKEN` in the environment of the shell that starts it; never write the
 token to a file or the repository. The `bws-secrets` skill covers machine accounts and projects.

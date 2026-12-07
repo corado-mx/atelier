@@ -136,8 +136,13 @@ describe('recap-check', () => {
       report.warnings.map((/** @type {{ code: string }} */ w) => w.code),
       ['facts-only'],
     );
+    // A --tags typo: no task matched, so nothing was skipped either.
+    const typo = run(output([['vps1', 0]], { ok: 1, skipped: 0 }), ['--json']);
+    assert.equal(typo.code, 0);
+    assert.equal(typo.out.includes('facts-only'), true);
+    // A real run with tasks that ran does not warn.
     assert.equal(
-      run(output([['vps1', 0]], { ok: 1, skipped: 0 }), ['--json']).out.includes('facts-only'),
+      run(output([['vps1', 0]], { ok: 5 }), ['--json']).out.includes('facts-only'),
       false,
     );
   });

@@ -16,6 +16,9 @@ back before any reload.
   a second `sshd -t` tests it together with every other drop-in, and by then the file is in place,
   so a failure must put the backup back (the `rescue` block) and stop before the reload handler.
   Ansible's backup files end in `~`, so the `*.conf` include never reads them.
+- The rescue decides from what existed before, not from the backup alone: a change to the file mode
+  only makes no backup, and then the drop-in on disk is still the old one and must stay. The file is
+  removed only when it did not exist before the run.
 - A key that works from one device proves nothing for another. Test each with passwords off.
 
 ## Wrong
@@ -36,6 +39,11 @@ back before any reload.
 
 ```yaml
 # roles/ssh_hardening/tasks/main.yml
+- name: Read whether the drop-in exists before the change
+  ansible.builtin.stat:
+    path: /etc/ssh/sshd_config.d/00-hardening.conf
+  register: ssh_hardening_before
+
 - name: Place the drop-in and test the full configuration
   block:
     - name: Write the SSH hardening drop-in
@@ -63,13 +71,13 @@ back before any reload.
         owner: root
         group: root
         mode: '0600'
-      when: ssh_hardening_dropin is changed and ssh_hardening_dropin.backup_file is defined
+      when: ssh_hardening_dropin.backup_file is defined
 
     - name: Remove the new drop-in when there was none before
       ansible.builtin.file:
         path: /etc/ssh/sshd_config.d/00-hardening.conf
         state: absent
-      when: ssh_hardening_dropin is changed and ssh_hardening_dropin.backup_file is not defined
+      when: not ssh_hardening_before.stat.exists
 
     - name: Stop before sshd reloads
       ansible.builtin.fail:

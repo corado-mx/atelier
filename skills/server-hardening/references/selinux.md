@@ -67,6 +67,6 @@ The role itself:
       - ansible_facts.selinux.mode == 'enforcing'
 ```
 
-If the host reports `Disabled`, enabling it needs a full relabel (`touch /.autorelabel`) and a
+If the host reports `Disabled`, enabling it needs a full relabel (an empty `.autorelabel` file in the root folder) and a
 reboot. Do it as its own change, with the provider's recovery mode confirmed first, before the other
 controls.

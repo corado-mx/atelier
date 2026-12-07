@@ -56,6 +56,7 @@ committed in the repository (`cosign_sha256`, read from cosign's `cosign_checksu
 was pinned):
 
 ```sh
+set -euo pipefail
 cv=v3.1.6
 curl -fsSLO "https://github.com/sigstore/cosign/releases/download/$cv/cosign-linux-amd64"
 echo "<cosign_sha256 from group_vars>  cosign-linux-amd64" | sha256sum -c -
@@ -65,6 +66,7 @@ chmod +x cosign-linux-amd64
 Then verify the Caddy release and record its SHA-512:
 
 ```sh
+set -euo pipefail
 v=2.11.9
 base="https://github.com/caddyserver/caddy/releases/download/v$v"
 for f in "caddy_${v}_linux_amd64.tar.gz" "caddy_${v}_checksums.txt" \
@@ -77,7 +79,9 @@ for f in "caddy_${v}_linux_amd64.tar.gz" "caddy_${v}_checksums.txt" \
 grep "caddy_${v}_linux_amd64.tar.gz" "caddy_${v}_checksums.txt" | sha512sum -c -
 ```
 
-`Verified OK`, then `OK`, and only then copy the SHA-512 into `caddy_sha512`. cosign 3 calls
+`set -euo pipefail` stops the block at the first failed step, so a failed signature check never
+reaches the checksum line. `Verified OK`, then `OK`, and only then copy the SHA-512 into
+`caddy_sha512`. cosign 3 calls
 `--certificate` and `--signature` deprecated in favour of a bundle, but Caddy publishes no bundle;
 on 2026-12-06 both flags still verified Caddy 2.11.9 and rejected a changed checksums file. The
 check needs the network: cosign confirms the signature against Sigstore's public log.

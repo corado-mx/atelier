@@ -1,7 +1,7 @@
 # Prove a way back in before closing a way in
 
-Before public SSH closes, confirm a path into the server that needs neither SSH nor the tailnet,
-and keep a working session open until the new path is proven.
+Before the first SSH or firewall change, confirm a path into the server that needs neither SSH nor
+the tailnet, and keep a working session open until each new path is proven.
 
 ## Why
 
@@ -24,8 +24,9 @@ and keep a working session open until the new path is proven.
 ## Right
 
 ```text
-1. In hPanel (or the Hostinger API), start recovery mode for this server once; confirm the
-   rescue shell opens and the server's disk is listed (lsblk). Stop recovery mode.
+1. Before any SSH or firewall change (bootstrap step 2), start recovery mode for this server in
+   hPanel or the Hostinger API; confirm the rescue shell opens and lists the server's disk (lsblk).
+   Stop recovery mode.
 2. Keep the tailnet session open.
 3. Set firewall_public_ssh: false; preview, approve and run it.
 4. From a new terminal, ssh over the tailnet with passwords off. Only then close the old session.

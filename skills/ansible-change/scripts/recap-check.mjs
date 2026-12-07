@@ -118,11 +118,13 @@ export function judge(recap, changesAllowed) {
         message: `${host}: changed=${counts.changed}; a second run must change nothing`,
       });
     }
-    if ((counts.ok ?? 0) <= 1 && (counts.changed ?? 0) === 0 && (counts.skipped ?? 0) > 0) {
+    // ok<=1 and nothing changed: at most fact gathering ran, whatever was skipped. A `--tags`
+    // typo matches no task and skips none, so the skipped count cannot be required.
+    if ((counts.ok ?? 0) <= 1 && (counts.changed ?? 0) === 0) {
       warnings.push({
         code: 'facts-only',
         host,
-        message: `${host}: only fact gathering ran (ok=${counts.ok ?? 0}, skipped=${counts.skipped}); check tags and conditions`,
+        message: `${host}: only fact gathering ran (ok=${counts.ok ?? 0}, skipped=${counts.skipped ?? 0}); check tags and conditions`,
       });
     }
   }

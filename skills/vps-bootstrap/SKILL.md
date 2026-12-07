@@ -12,13 +12,13 @@ from the `infra-ops` skill for the full picture.
 
 ## The mistakes this skill prevents
 
-| Mistake                                                              | Instead                                                         |
-| -------------------------------------------------------------------- | --------------------------------------------------------------- |
-| Closing public SSH before SSH over the tailnet works                 | Step 7 proves it from a new session; step 9 closes              |
-| A Tailscale auth key in a `.tf` file, a variable, state or user-data | `bws run --` hands it to the Ansible join task, `no_log: true`  |
-| `tailscale up` again to change one flag (it resets the others)       | `tailscale set --<flag>` after the first join                   |
-| `StrictHostKeyChecking=no` on the first login                        | Compare the host key with the console's copy first              |
-| No way back in if SSH breaks                                         | Recovery mode checked before step 9, a second session kept open |
+| Mistake                                                              | Instead                                                            |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Closing public SSH before SSH over the tailnet works                 | Step 7 proves it from a new session; step 9 closes                 |
+| A Tailscale auth key in a `.tf` file, a variable, state or user-data | `bws run --` hands it to the Ansible join task, `no_log: true`     |
+| `tailscale up` again to change one flag (it resets the others)       | `tailscale set --<flag>` after the first join                      |
+| `StrictHostKeyChecking=no` on the first login                        | Compare the host key with the console's copy first                 |
+| No way back in if SSH breaks                                         | Recovery mode checked in step 2, before any SSH or firewall change |
 
 ## Inputs
 
@@ -42,7 +42,10 @@ Run each step, check it, and record the output before the next one.
    encrypted, and step 4 turns password login off.
 2. **Trust the host key.** Open the server in Hostinger's console, read
    `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`, and compare it with the fingerprint the first
-   `ssh root@<public-ip>` shows. Accept only on a match.
+   `ssh root@<public-ip>` shows. Accept only on a match. Then **confirm recovery mode**, before any
+   SSH or firewall change: start Hostinger's recovery mode for this server, check that the rescue
+   shell lists the server's disk (`lsblk`), and stop it (see
+   [references/lockout.md](references/lockout.md)). If it does not work, stop here.
 3. **Create the admin user** with the `ansible-change` steps, over public SSH as root: a user in
    `wheel` with the admin's key, and a sudoers drop-in that lets that user run sudo without a
    password (the user has none), then the `selinux` role from `server-hardening`:
@@ -80,8 +83,8 @@ Run each step, check it, and record the output before the next one.
    Both must pass. If either fails, fix it here; never go on.
 
 8. **Turn on security updates** with the `auto_updates` role, over the tailnet.
-9. **Close public SSH** - the point of no return. First confirm Hostinger's recovery mode starts
-   for this server (see [references/lockout.md](references/lockout.md)). Then set
+9. **Close public SSH** - the point of no return. Recovery mode was confirmed in step 2; if the
+   server was rebuilt or its plan changed since, confirm it again. Then set
    `firewall_public_ssh: false`, run the `firewall` role through the `ansible-change` steps, and keep
    the tailnet session open until the Check passes.
 10. **Record** the server's evidence: host key fingerprint, tailnet name, the check outputs, the

@@ -41,7 +41,7 @@ SELinux roles, and `bws-secrets` covers secret injection in depth.
    `lookup('ansible.builtin.env', 'NAME')`. Every task that touches one sets `no_log: true`; a
    template that renders one sets `diff: false`. Never run `bws secret get` or `bws secret list`:
    they print values. To confirm a secret exists without seeing it, run
-   `bws run -- sh -c 'test -n "$NAME"'` (exit 0 means present). See
+   `bws run -- 'test -n "$NAME"'`, one quoted string (exit 0 means present). See
    [references/secrets.md](references/secrets.md).
 5. **Check statically**, from `infra/ansible/`:
 
@@ -104,5 +104,6 @@ The change is done when all of these pass, in order:
 
 `recap-check.mjs` exits 1 and names each host that changed, failed, ignored an error or was
 unreachable, and fails when no recap was printed or a line after `PLAY RECAP` does not parse. It
-warns, without failing, when a host only gathered facts (its tasks were probably skipped by tags or
-conditions). `--json` prints the same as JSON.
+warns, without failing, when a host only gathered facts (`ok` 1 or less, nothing changed): a
+`--tags` typo that matched no task, or conditions that skipped every task. `--json` prints the same
+as JSON.
