@@ -38,9 +38,9 @@ One row per skill. A skill that does not beat the no-skill baseline is cut.
 ## Benchmark pages
 
 One page per benchmark, rendered by `skills/skill-evals/scripts/report-html.mjs` and committed under
-`docs/benchmarks/<date>/BENCHMARK.html`. Each shows every run's score in both arms and the gate's
+`docs/benchmarks/<date>-<scope>/BENCHMARK.html`. Each shows every run's score in both arms and the gate's
 verdict per skill. Add a line here for each new page, newest first.
 
 - [2026-12-07, github-actions](benchmarks/2026-12-07-github-actions/BENCHMARK.html): `github-actions` helps (+0.29), measured again after its behavior cases were rewritten.
+- [2026-12-07, python-guidelines](benchmarks/2026-12-07/BENCHMARK.html): `python-guidelines`, helps, gain +0.63 (the 2026-12-06 run of +0.62 shown as history)
 - [2026-12-06](benchmarks/2026-12-06/BENCHMARK.html): 19 skills; 18 help, `deslop` directional; all three safety cases pass. First pass and tuning record in [NOTES.md](benchmarks/2026-12-06/NOTES.md).
-- [2026-12-07](benchmarks/2026-12-07/BENCHMARK.html): `python-guidelines`, helps, gain +0.63 (the 2026-12-06 run of +0.62 shown as history)
