@@ -46,14 +46,14 @@ const COMMENT_KINDS = new Set(['update', 'ask']);
 const LINK = /\bhttps?:\/\/\S+/;
 
 /** Every link in a text, so ids and question marks inside a URL are not read as prose. */
-const LINKS = /\bhttps?:\/\/\S+/g;
+const LINKS = /\bhttps?:\/\/[^\s<>`]*[^\s<>`?.!,;:)\]]/g;
 
 /**
  * Status names a milestone moves to: started, review, done or blocked. A move to any other status
  * (Backlog, Todo, Canceled, Duplicate) does not make its comment a milestone update.
  */
 const MILESTONE_STATUS =
-  /\b(?:in progress|started|doing|active|review|reviewing|done|complete|completed|merged|shipped|released|blocked)\b/i;
+  /\b(?:in progress|(?<!\bnot\s+)started|doing|active|review|reviewing|done|complete|completed|merged|shipped|released|blocked)\b/i;
 
 /**
  * Marks a title as one step of a sequence: "Step 2", "Part 3", "Phase 1", "Round 2", "(2/5)",
@@ -67,7 +67,7 @@ const PATH_IN_TITLE = /(?:[\w.-]+\/)+[\w.-]*\.[A-Za-z0-9]{0,5}[A-Za-z][A-Za-z0-9
 
 /** A bare file name with a code or config extension, in any case: "InvoiceList.tsx", "README.md". */
 const FILE_NAME_IN_TITLE =
-  /(?<![\w./-])[\w-]+\.(?:[cm]?[jt]sx?|py|go|rs|rb|java|kt|swift|css|scss|html|vue|svelte|md|json|ya?ml|toml|sql|sh)\b/g;
+  /(?<![\w./-])[\w-]+(?:\.[\w-]+)*\.(?:[cm]?[jt]sx?|py|go|rs|rb|java|kt|swift|css|scss|html|vue|svelte|md|json|ya?ml|toml|sql|sh)(?![\w.-])/g;
 
 /** Libraries named like files: "Node.js" is a product, not a file to edit. */
 const LIBRARY_NAMES = new Set([

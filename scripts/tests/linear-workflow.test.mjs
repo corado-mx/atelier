@@ -457,6 +457,7 @@ describe('milestone updates', () => {
     for (const status of ['Canceled', 'Backlog', 'Todo', 'Duplicate']) {
       assert.deepEqual(planCodes(move(status, 'Dropped: the vendor ended the API.')), [], status);
     }
+    assert.deepEqual(planCodes(move('Not Started', 'Reset after triage.')), []);
     for (const status of ['In Progress', 'In Review', 'Done', 'Blocked']) {
       assert.deepEqual(planCodes(move(status, 'Moved along.')), ['update-no-link'], status);
     }
@@ -539,6 +540,22 @@ describe('needs-review', () => {
     assert.match(failure.message, /the question/);
   });
 
+  it('keeps a question mark or bracket that follows a link', () => {
+    for (const question of [
+      'Should we ship https://github.com/o/r/pull/42?',
+      'Should we adopt [the RFC](https://example.com/rfc)?',
+      'Should we ship `https://example.com/x` now?',
+    ]) {
+      const body = `${question}\n\n- Ship now\n- Wait a week\n\nI recommend shipping now.`;
+      const comment = { op: 'add-comment', issue: 'COR-5', body };
+      assert.deepEqual(
+        planCodes({ team: 'COR', operations: [...head, count, label, comment] }),
+        [],
+        question,
+      );
+    }
+  });
+
   it('counts only open issues with the label', () => {
     const comment = { op: 'add-comment', issue: 'COR-5', body: ask };
     for (const open of [undefined, false]) {
@@ -564,7 +581,7 @@ describe('needs-review', () => {
   });
 
   it('counts only the same team, and matches the label in any case', () => {
-    const other = { op: 'list-issues', team: 'ENG', label: 'needs-review' };
+    const other = { op: 'list-issues', team: 'ENG', label: 'needs-review', open: true };
     const upper = { op: 'update-issue', issue: 'COR-5', addLabels: ['Needs-Review'] };
     const comment = { op: 'add-comment', issue: 'COR-5', body: ask };
     assert.deepEqual(planCodes({ team: 'COR', operations: [...head, other, upper, comment] }), [
@@ -647,6 +664,7 @@ describe('checkSizes', () => {
     assert.deepEqual(sizes('Convert src/a/list.tsx', 'Convert src/a/card.tsx'), ['file-tickets']);
     assert.deepEqual(sizes('Type-check billing.ts', 'Type-check invoices.ts'), ['file-tickets']);
     assert.deepEqual(sizes('Split InvoiceList.tsx', 'Rewrite README.md'), ['file-tickets']);
+    assert.deepEqual(sizes('Fix billing.test.ts', 'Tidy eslint.config.mjs'), ['file-tickets']);
     assert.deepEqual(sizes('Phase 2: backfill', 'Phase 3: cut over'), ['step-tickets']);
     assert.deepEqual(sizes('Migrate batch 0', 'Migrate batch 1', 'Migrate batch 2'), [
       'step-tickets',
@@ -667,6 +685,7 @@ describe('checkSizes', () => {
     assert.deepEqual(sizes('Upgrade Vue.js', 'Remove Node.js 22 support'), []);
     assert.deepEqual(sizes('Serve HTTP/2.0', 'Keep HTTP/1.1 for old clients'), []);
     assert.deepEqual(sizes('Require TLS 1.2', 'Require TLS 1.3 by 2027'), []);
+    assert.deepEqual(sizes('Link docs on pkg.go.dev', 'Publish to go.dev'), []);
   });
 
   it('passes outcome titles, one numbered title, and names such as Node.js or OAuth2', () => {
