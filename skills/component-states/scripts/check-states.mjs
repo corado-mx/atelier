@@ -3,7 +3,8 @@
 // props can reach: default, disabled, loading, error, empty, long text, each variant, right-to-left,
 // and a `play` function when it is interactive. The state list is read from the props type. It
 // reads text, not types: it catches honest mistakes, not files written to hide from it.
-// Usage: node check-states.mjs [<folder-or-file>...] [--json]
+// Usage: node check-states.mjs [<folder-or-file>...] [--include-ui] [--json]
+//   shadcn's generated `components/ui/` folder is skipped unless --include-ui is given.
 //   With no path it reads `src/components`.
 // Exit codes: 0 every check passes, 1 at least one failure or nothing to check, 2 usage error.
 
@@ -49,7 +50,7 @@ const STATE_PROPS = {
 const VARIANT_PROPS = new Set(['variant', 'status', 'state', 'tone', 'intent']);
 /** Native props a component can inherit, and whether they bring `disabled`. */
 const NATIVE =
-  /ComponentProps(?:WithoutRef|WithRef)?<\s*['"](button|input|select|textarea|a)['"]\s*>|\b(Button|Input|Select|TextArea|Anchor)HTMLAttributes\b/;
+  /ComponentProps(?:WithoutRef|WithRef)?<\s*['"](button|input|select|textarea|a)['"]\s*>|\b(Button|Input|Select|Textarea|Anchor)HTMLAttributes\b/;
 
 /**
  * @typedef {object} Failure
@@ -300,7 +301,9 @@ export function pascal(name) {
 function componentName(file, code) {
   const names = [
     ...code.matchAll(/\bexport\s+(?:default\s+)?(?:function\s+|const\s+|let\s+)([A-Z]\w*)/g),
-  ].map((m) => m[1] ?? '');
+  ]
+    .map((m) => m[1] ?? '')
+    .filter((name) => !/^[A-Z0-9_]+$/.test(name));
   const own = pascal(basename(file).replace(/\.[jt]sx$/, ''));
   if (names.includes(own)) return own;
   return names[0] ?? null;
@@ -314,20 +317,22 @@ function componentName(file, code) {
  * @returns {string | null} The declaration's text after its name, or null.
  */
 function typeText(code, bare, name) {
-  const m = new RegExp(`\\b(type|interface)\\s+${name}\\b`).exec(code);
+  const m = new RegExp(
+    `^[ \\t]*(?:export\\s+)?(?:declare\\s+)?(type|interface)\\s+${name}\\b`,
+    'm',
+  ).exec(code);
   if (m === null) return null;
   const from = m.index + m[0].length;
-  if (m[1] === 'interface') {
-    const open = code.indexOf('{', from);
-    return open === -1 ? null : bare.slice(from, matchClose(code, open) + 1);
-  }
   let angle = 0;
   for (let k = from; k < code.length; k += 1) {
     const c = code[k] ?? '';
-    if (c === '{' || c === '(' || c === '[') k = matchClose(code, k);
-    else if (c === '<') angle += 1;
+    if (c === '<') angle += 1;
     else if (c === '>' && code[k - 1] !== '=') angle -= 1;
+    else if (c === '{' && angle <= 0 && m[1] === 'interface') {
+      return bare.slice(from, matchClose(code, k) + 1);
+    } else if (c === '{' || c === '(' || c === '[') k = matchClose(code, k);
     else if (
+      m[1] === 'type' &&
       angle <= 0 &&
       (c === ';' ||
         (c === '\n' && /^\s*(?:export|type|interface|function|const)\b/.test(code.slice(k + 1))))
@@ -339,6 +344,32 @@ function typeText(code, bare, name) {
 }
 
 /**
+ * Adds the text of every type the props text names that the file declares, so inherited props,
+ * intersections and aliased unions are read too.
+ * @param {string} code Masked code.
+ * @param {string} bare Code without comments.
+ * @param {string} text Props text.
+ * @returns {string} The props text followed by the named types' text.
+ */
+function withNamedTypes(code, bare, text) {
+  const seen = new Set();
+  let all = text;
+  for (let round = 0; round < 3; round += 1) {
+    let added = '';
+    for (const m of all.matchAll(/\b([A-Z]\w*)\b/g)) {
+      const name = m[1] ?? '';
+      if (seen.has(name)) continue;
+      seen.add(name);
+      const found = typeText(code, bare, name);
+      if (found !== null) added += `\ntype ${name}${found};`;
+    }
+    if (added === '') break;
+    all += added;
+  }
+  return all;
+}
+
+/**
  * Finds the props text of a component: its `<Name>Props` type, or the type in its signature.
  * @param {string} code Masked code.
  * @param {string} bare Code without comments.
@@ -347,12 +378,12 @@ function typeText(code, bare, name) {
  */
 export function propsText(code, bare, name) {
   const own = typeText(code, bare, `${name}Props`);
-  if (own !== null) return own;
+  if (own !== null) return withNamedTypes(code, bare, own);
   const annotated = new RegExp(
     `\\bconst\\s+${name}\\s*:\\s*(?:React\\.)?(?:FC|FunctionComponent)\\s*<\\s*(\\w+)|\\bconst\\s+${name}\\s*=\\s*(?:React\\.)?forwardRef\\s*<[^,>]+,\\s*(\\w+)`,
   ).exec(code);
   const generic = annotated?.[1] ?? annotated?.[2];
-  if (generic !== undefined) return typeText(code, bare, generic) ?? '';
+  if (generic !== undefined) return withNamedTypes(code, bare, generic);
   const sig = new RegExp(
     `\\b(?:function\\s+${name}\\s*(?:<[^>]*>)?\\s*\\(|const\\s+${name}\\s*=\\s*(?:[\\w.]+\\s*(?:<[^>]*>)?\\s*\\(\\s*)*(?:function\\s*\\w*\\s*)?\\()`,
   ).exec(code);
@@ -363,13 +394,29 @@ export function propsText(code, bare, name) {
     const c = code[k] ?? '';
     if (c === '{' || c === '[' || c === '(') k = matchClose(code, k);
     else if (c === ',') return '';
-    else if (c === ':') {
-      const type = bare.slice(k + 1, close).trim();
-      const named = /^([A-Z]\w*)$/.exec(type);
-      return named === null ? type : (typeText(code, bare, named[1] ?? '') ?? '');
-    }
+    else if (c === ':')
+      return withNamedTypes(code, bare, bare.slice(k + 1, paramEnd(code, k + 1, close)).trim());
   }
   return '';
+}
+
+/**
+ * Finds where the first parameter's type ends: a top-level comma, a default, or the closing paren.
+ * @param {string} code Masked code.
+ * @param {number} from Offset after the colon.
+ * @param {number} close Offset of the parameter list's `)`.
+ * @returns {number} Offset after the type.
+ */
+function paramEnd(code, from, close) {
+  let angle = 0;
+  for (let k = from; k < close; k += 1) {
+    const c = code[k] ?? '';
+    if (c === '{' || c === '[' || c === '(') k = matchClose(code, k);
+    else if (c === '<') angle += 1;
+    else if (c === '>' && code[k - 1] !== '=') angle -= 1;
+    else if (angle <= 0 && (c === ',' || (c === '=' && code[k + 1] !== '>'))) return k;
+  }
+  return close;
 }
 
 /**
@@ -387,10 +434,10 @@ export function members(text) {
     const starts = [
       ...code
         .slice(k + 1, close)
-        .matchAll(/(?:^|[;,\n])\s*(?:readonly\s+)?(['"]?)([\w$-]+)\1\??\s*:/g),
+        .matchAll(/(?:^|[;,\n])\s*(?:readonly\s+)?(['"]?)([\w$-]+)\1\??\s*[:(]/g),
     ]
       .map((m) => ({ name: m[2] ?? '', at: k + 1 + m.index + m[0].length }))
-      .filter((s) => enclosingOpen(code, s.at) === k);
+      .filter((s) => enclosingOpen(code, s.at - 1) === k);
     starts.forEach((s, i) => {
       const next = starts[i + 1];
       const stop = next === undefined ? close : code.lastIndexOf(next.name, next.at);
@@ -430,7 +477,12 @@ export function deriveStates(text) {
     if (/\[\]\s*$|^(?:readonly\s+)?\w+(?:<[^>]*>)?\[\]|\b(?:Readonly)?Array</.test(member.type))
       states.add('Empty');
     if (VARIANT_PROPS.has(member.name)) {
-      for (const lit of member.type.matchAll(/(['"])([^'"]+)\1/g)) states.add(pascal(lit[2] ?? ''));
+      const alias = /^([A-Z]\w*)$/.exec(member.type.replace(/\s*\|\s*undefined$/, ''))?.[1];
+      const union =
+        alias === undefined
+          ? member.type
+          : (new RegExp(`\\btype\\s+${alias}\\s*=([^;]*)`).exec(text)?.[1] ?? member.type);
+      for (const lit of union.matchAll(/(['"])([^'"]+)\1/g)) states.add(pascal(lit[2] ?? ''));
     }
   }
   return { states: [...states], interactive };
@@ -464,15 +516,14 @@ export function checkComponent(file, source, storiesFile, storiesSource) {
   } else {
     const stories = mask(storiesSource).code;
     exports = [...stories.matchAll(/\bexport\s+const\s+([A-Z]\w*)/g)].map((m) => m[1] ?? '');
-    for (const state of states) {
-      if (!exports.some((e) => e.includes(state))) {
-        failures.push({
-          code: 'state-missing',
-          file: storiesFile,
-          line: 0,
-          message: `${name} can be ${state} but no story name holds "${state}"`,
-        });
-      }
+    const covered = assignStories(states, exports);
+    for (const state of states.filter((s) => !covered.has(s))) {
+      failures.push({
+        code: 'state-missing',
+        file: storiesFile,
+        line: 0,
+        message: `${name} can be ${state} but no story of its own is named for "${state}"`,
+      });
     }
     if (interactive && !/\bplay\s*[:(]/.test(stories)) {
       failures.push({
@@ -490,11 +541,72 @@ export function checkComponent(file, source, storiesFile, storiesSource) {
 }
 
 /**
+ * Splits a PascalCase name into its words.
+ * @param {string} name Name such as `ErrorMessage` or `StatusInReview`.
+ * @returns {string[]} Words such as `Error`, `Message`.
+ */
+function words(name) {
+  return name.match(/[A-Z]+(?![a-z])|[A-Z][a-z0-9]*|[0-9]+/g) ?? [];
+}
+
+/**
+ * Tells whether a story name is named for a state: the state's words appear in it, whole and in
+ * order, and not right after `No`, `Not` or `Without`.
+ * @param {string} story Story export name.
+ * @param {string} state State name.
+ * @returns {boolean} True when the story is named for the state.
+ */
+function namesState(story, state) {
+  const have = words(story);
+  const want = words(state);
+  for (let i = 0; i + want.length <= have.length; i += 1) {
+    if (
+      want.every((w, j) => have[i + j] === w) &&
+      !['No', 'Not', 'Without'].includes(have[i - 1] ?? '')
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Gives each state its own story, so one story never covers several states.
+ * @param {string[]} states States to cover.
+ * @param {string[]} stories Story export names.
+ * @returns {Set<string>} The states that got a story.
+ */
+function assignStories(states, stories) {
+  /** @type {Map<string, string>} */
+  const owner = new Map();
+  /**
+   * Tries to give a state a story, moving other states to their other stories (augmenting path).
+   * @param {string} state State.
+   * @param {Set<string>} tried Stories tried in this search.
+   * @returns {boolean} True when the state got a story.
+   */
+  const place = (state, tried) => {
+    for (const story of stories.filter((s) => namesState(s, state))) {
+      if (tried.has(story)) continue;
+      tried.add(story);
+      const other = owner.get(story);
+      if (other === undefined || place(other, tried)) {
+        owner.set(story, state);
+        return true;
+      }
+    }
+    return false;
+  };
+  for (const state of states) place(state, new Set());
+  return new Set(owner.values());
+}
+
+/**
  * Lists component files under a path.
  * @param {string} path File or folder.
  * @returns {string[]} Files, sorted.
  */
-export function findComponents(path) {
+export function findComponents(path, includeUi = false) {
   if (statSync(path).isFile())
     return COMPONENT.test(path) && !NOT_COMPONENT.test(basename(path)) ? [path] : [];
   /** @type {string[]} */
@@ -502,7 +614,10 @@ export function findComponents(path) {
   for (const entry of readdirSync(path, { withFileTypes: true })) {
     const full = join(path, entry.name);
     if (entry.isDirectory()) {
-      if (!SKIP_DIRS.has(entry.name)) files.push(...findComponents(full));
+      const shadcn = entry.name === 'ui' && basename(path) === 'components';
+      if (!SKIP_DIRS.has(entry.name) && (includeUi || !shadcn)) {
+        files.push(...findComponents(full, includeUi));
+      }
     } else if (COMPONENT.test(entry.name) && !NOT_COMPONENT.test(entry.name)) files.push(full);
   }
   return files.sort();
@@ -527,12 +642,13 @@ function storiesFor(file) {
  * @param {string[]} paths Files or folders.
  * @returns {{ reports: Report[], failures: Failure[] }} Reports and failures.
  */
-export function checkPaths(paths) {
+export function checkPaths(paths, includeUi = false) {
   /** @type {Report[]} */
   const reports = [];
   /** @type {Failure[]} */
   const failures = [];
-  for (const file of paths.flatMap(findComponents)) {
+  const files = paths.flatMap((path) => findComponents(path, includeUi));
+  for (const file of files) {
     const stories = storiesFor(file);
     const result = checkComponent(
       file,
@@ -543,12 +659,12 @@ export function checkPaths(paths) {
     if (result.report !== null) reports.push(result.report);
     failures.push(...result.failures);
   }
-  if (reports.length === 0) {
+  if (files.length === 0) {
     failures.push({
       code: 'no-components',
-      file: paths.join(', '),
+      file: paths.length === 1 ? (paths[0] ?? '.') : '.',
       line: 0,
-      message: 'no component files to check',
+      message: `no component files under ${paths.join(', ')}`,
     });
   }
   return { reports, failures };
@@ -566,7 +682,10 @@ export function main(argv) {
     parsed = parseArgs({
       args: argv,
       allowPositionals: true,
-      options: { json: { type: 'boolean', default: false } },
+      options: {
+        json: { type: 'boolean', default: false },
+        'include-ui': { type: 'boolean', default: false },
+      },
     });
   } catch (error) {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
@@ -580,13 +699,13 @@ export function main(argv) {
       return 2;
     }
   }
-  const { reports, failures } = checkPaths(paths);
+  const { reports, failures } = checkPaths(paths, values['include-ui'] === true);
   const ok = failures.length === 0;
   if (values.json === true) {
     process.stdout.write(`${JSON.stringify({ ok, components: reports, failures }, null, 2)}\n`);
   } else {
     for (const f of failures)
-      process.stdout.write(`${relative('.', f.file)}:${f.line} ${f.code}: ${f.message}\n`);
+      process.stdout.write(`${relative('.', f.file) || '.'}:${f.line} ${f.code}: ${f.message}\n`);
     process.stdout.write(
       ok
         ? `ok: ${reports.length} components pass\n`

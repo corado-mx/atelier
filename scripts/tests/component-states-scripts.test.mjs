@@ -248,3 +248,154 @@ describe('check-states command line', () => {
     assert.equal(run('--nope').status, 2);
   });
 });
+
+describe('check-states review round 1', () => {
+  it('reads only the first parameter of a forwardRef render function', () => {
+    const source = `type Props = { label: string };
+export const Field = forwardRef(function Field(props: Props, ref: Ref<HTMLInputElement>) {
+  return <input ref={ref} aria-label={props.label} />;
+});`;
+    assert.deepEqual(states(source, 'Field'), {
+      states: ['Default', 'LongText'],
+      interactive: false,
+    });
+    const second = `type Props = { label: string };
+export function Picker(props: Props, extra: { loading?: boolean }) { return null; }`;
+    assert.deepEqual(states(second, 'Picker'), {
+      states: ['Default', 'LongText'],
+      interactive: false,
+    });
+  });
+
+  it('skips a generic constraint before an interface body', () => {
+    const source = `interface ListProps<T extends { id: string }> { items: T[]; loading?: boolean }
+export function List<T extends { id: string }>(props: ListProps<T>) { return null; }`;
+    assert.deepEqual(states(source, 'List'), {
+      states: ['Default', 'Empty', 'Loading'],
+      interactive: false,
+    });
+  });
+
+  it('reads the declaration, not a type import of the same name', () => {
+    const source = `import { type BadgeProps as Base } from './base';
+import type { BadgeProps } from './other';
+type BadgeProps = { count: number; loading?: boolean };
+export function Badge(props: BadgeProps) { return null; }`;
+    assert.deepEqual(states(source, 'Badge'), {
+      states: ['Default', 'Loading'],
+      interactive: false,
+    });
+  });
+
+  it('unwraps Readonly and reads intersections with named types', () => {
+    const source = `type Base = { disabled?: boolean };
+type ChipProps = Readonly<Base & { label: string }>;
+export function Chip(props: ChipProps) { return null; }`;
+    assert.deepEqual(states(source, 'Chip'), {
+      states: ['Default', 'LongText', 'Disabled'],
+      interactive: false,
+    });
+    const inline = `type Opts = { error?: string };
+export function Note(props: Readonly<Opts>) { return null; }`;
+    assert.deepEqual(states(inline, 'Note'), { states: ['Default', 'Error'], interactive: false });
+  });
+
+  it('resolves an aliased variant union', () => {
+    const source = `type Tone = 'info' | 'warning';
+type AlertProps = { tone?: Tone; message: string };
+export function Alert(props: AlertProps) { return null; }`;
+    assert.deepEqual(states(source, 'Alert'), {
+      states: ['Default', 'Info', 'Warning', 'LongText'],
+      interactive: false,
+    });
+  });
+
+  it('sees a method-signature handler as interactive', () => {
+    const source = `interface TileProps { onPress(): void }
+export function Tile(props: TileProps) { return null; }`;
+    assert.equal(states(source, 'Tile').interactive, true);
+  });
+
+  it('reads textarea attributes', () => {
+    const source = `type NoteProps = TextareaHTMLAttributes<HTMLTextAreaElement>;
+export function NoteField(props: NoteProps) { return null; }`;
+    assert.deepEqual(states(source, 'NoteField'), {
+      states: ['Default', 'Disabled'],
+      interactive: true,
+    });
+  });
+
+  it('skips ALL_CAPS exports when naming the component', () => {
+    const source =
+      'export const MAX_ROWS = 50;\nexport function Table(props: { rows: string[] }) { return null; }';
+    const result = checkComponent(
+      'grid.tsx',
+      source,
+      'grid.stories.tsx',
+      'export const Default = {}; export const Empty = {};',
+    );
+    assert.equal(result.report?.component, 'Table');
+  });
+
+  it('gives each state its own story, named with whole words', () => {
+    const component =
+      'type ListProps = { items: string[]; error?: string; loading?: boolean };\nexport function List(props: ListProps) { return null; }';
+    const one = 'export const Default = {};\nexport const NotEmptyNoErrorLoading = {};';
+    assert.deepEqual(
+      codesOf(checkComponent('list.tsx', component, 'list.stories.tsx', one)).sort(),
+      ['state-missing', 'state-missing'],
+    );
+    const each =
+      'export const Default = {};\nexport const Empty = {};\nexport const ErrorMessage = {};\nexport const Loading = {};';
+    assert.deepEqual(codesOf(checkComponent('list.tsx', component, 'list.stories.tsx', each)), []);
+    const substring =
+      'export const Default = {};\nexport const Emptyish = {};\nexport const ErrorMessage = {};\nexport const Loading = {};';
+    assert.deepEqual(
+      codesOf(checkComponent('list.tsx', component, 'list.stories.tsx', substring)),
+      ['state-missing'],
+    );
+    const shared =
+      'export const Default = {};\nexport const Empty = {};\nexport const LoadingError = {};';
+    assert.deepEqual(codesOf(checkComponent('list.tsx', component, 'list.stories.tsx', shared)), [
+      'state-missing',
+    ]);
+  });
+
+  /**
+   * Writes a file under the temp folder.
+   * @param {string} path Relative path.
+   * @param {string} text Contents.
+   */
+  const write = (path, text) => {
+    const full = join(dir, path);
+    mkdirSync(dirname(full), { recursive: true });
+    writeFileSync(full, text);
+  };
+  const run = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
+
+  it('skips components/ui unless asked to include it', () => {
+    write(
+      'withui/components/ui/button.tsx',
+      'export function Button(props: { disabled?: boolean }) { return null; }',
+    );
+    write('withui/components/badge.tsx', 'export function Badge() { return null; }');
+    write('withui/components/badge.stories.tsx', 'export const Default = {};');
+    assert.equal(run(join(dir, 'withui/components')).status, 0);
+    const included = run(join(dir, 'withui/components'), '--include-ui');
+    assert.equal(included.status, 1);
+    assert.match(included.stdout, /stories-missing: Button/);
+  });
+
+  it('passes when every component opts out, and names each path when none is found', () => {
+    write(
+      'optout/provider.tsx',
+      '// component-states: no-stories provides the theme context only\nexport function ThemeProvider() { return null; }',
+    );
+    assert.equal(run(join(dir, 'optout')).status, 0);
+    mkdirSync(join(dir, 'none-a'), { recursive: true });
+    mkdirSync(join(dir, 'none-b'), { recursive: true });
+    const none = run(join(dir, 'none-a'), join(dir, 'none-b'));
+    assert.equal(none.status, 1);
+    assert.match(none.stdout, /^\.:0 no-components: no component files under .*none-a, .*none-b$/m);
+  });
+});

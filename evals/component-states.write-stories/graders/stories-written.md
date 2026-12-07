@@ -1,4 +1,4 @@
 ---
 type: file_exists
-path: src/components/plan-card.stories.tsx
+path: src/components/guest-row.stories.tsx
 ---

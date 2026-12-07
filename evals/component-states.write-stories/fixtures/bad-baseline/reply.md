@@ -1,1 +1,1 @@
-Added stories for the default, current, retired, disabled, loading, error and dark states, and a click test.
+Added stories for each tone, no rooms, pending, an error, disabled, right-to-left and dark mode, plus a click test.

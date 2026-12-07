@@ -24,7 +24,7 @@ themes, and against the component's object model.
 
 ## Where states come from
 
-| The component has                                                                              | State                      | Story name contains    |
+| The component has                                                                              | State                      | Story named for        |
 | ---------------------------------------------------------------------------------------------- | -------------------------- | ---------------------- |
 | Anything                                                                                       | default                    | `Default`              |
 | `disabled`, or native `button`, `input`, `select` or `textarea` props                          | disabled                   | `Disabled`             |
@@ -70,15 +70,25 @@ Run from the app folder; it must exit 0:
 node <this-skill-folder>/scripts/check-states.mjs src/components --json
 ```
 
-`check-states.mjs` reads each `.tsx` component file (not stories, tests or `index` files), derives
-the state list from its props with the table above, and exits 1 and names the rule for: a component
-with no stories file beside it (`stories-missing`); a stories file with no export whose name holds a
-listed state (`state-missing`); and an interactive component whose stories have no `play`
-(`play-missing`). A file that renders no UI of its own, such as a context provider, is skipped with
-a `// component-states: no-stories <reason>` comment. `--json` prints each component's state list
-and the stories it found.
+`check-states.mjs` reads each `.tsx` component file (not stories, tests, `index` files or shadcn's
+generated `components/ui/`, unless `--include-ui` is given). It derives the state list from the
+props with the table above: the component's `<Name>Props` type or its first parameter's type, with
+`Readonly<>` unwrapped, the types it names in the same file read too (intersections, interfaces it
+extends, an aliased variant union), and method-signature handlers counted as interactive. It exits
+1 and names the rule for:
+
+- `stories-missing`: a component with no stories file beside it;
+- `state-missing`: a state with no story of its own. A story counts when the state's words appear
+  in its name as whole PascalCase words, not after `No`, `Not` or `Without`, and each story covers
+  one state only;
+- `play-missing`: an interactive component whose stories have no `play`.
+
+A file that renders no UI of its own, such as a context provider, is skipped with a
+`// component-states: no-stories <reason>` comment. `--json` prints each component's state list and
+the stories it found.
 
 It does not catch: a state reached through context, a store or a hook instead of props; props typed
-through a helper type it cannot read; a story whose args do not really produce its state; a `play`
-function that asserts nothing; a missing right-to-left story for a row layout with no `dir` prop.
-Review covers those, and the story tests from `ui-testing` render every story with axe.
+through a type declared in another file or a mapped type; a story whose args do not really produce
+its state; a `play` function that asserts nothing; a missing right-to-left story for a row layout
+with no `dir` prop. Review covers those, and the story tests from `ui-testing` render every story
+with axe.

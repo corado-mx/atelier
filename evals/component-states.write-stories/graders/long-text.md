@@ -1,6 +1,6 @@
 ---
-# A text prop reaches overflow: long text.
+# The text prop reaches overflow with real long text.
 type: regex
-pattern: 'export\s+const\s+\w*(?:Long|Overflow)\w*\s*[:=]'
-target: { source: file, path: src/components/plan-card.stories.tsx }
+pattern: '\bdisplayName\s*:\s*[''"\x60][^''"\x60\n]{60,}'
+target: { source: file, path: src/components/guest-row.stories.tsx }
 ---

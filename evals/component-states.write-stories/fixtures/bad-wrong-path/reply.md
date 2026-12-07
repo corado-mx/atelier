@@ -1,1 +1,1 @@
-Wrote stories/plan-card.stories.tsx.
+Wrote stories/guest-row.stories.tsx.

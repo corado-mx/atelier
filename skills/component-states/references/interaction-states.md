@@ -14,7 +14,15 @@ of a press, so axe never checks their contrast and a broken handler passes. The 
 A story per pseudo-state that forces a class name.
 
 ```tsx
-export const Hover: Story = { args: { className: 'hover' } };
+export const Hover: Story = {
+  decorators: [
+    (Story) => (
+      <div className="hover">
+        <Story />
+      </div>
+    ),
+  ],
+};
 ```
 
 The class is not the hover state; the real `:hover` rule may differ, and nothing is asserted.
