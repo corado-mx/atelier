@@ -3,7 +3,7 @@ import { install } from '../../src/commands/install.ts';
 import { readCommandLine } from '../../src/cli/args.ts';
 import { runnable } from '../../src/cli/command.ts';
 import { COMMON_FLAGS } from '../../src/cli/args.ts';
-import { parseLock } from '../../src/lock.ts';
+import { parseLock, sha256 } from '../../src/lock.ts';
 import { context, machine, REPO } from '../src/kit.ts';
 
 /** The install command, wrapped as the CLI runs it. */
@@ -203,6 +203,56 @@ describe('install', () => {
     const line = readCommandLine(['install'], () => command.flags);
     expect((await command.execute(line, context(files, '0.2.0-next.0'))).exit).toBe(0);
     expect((await command.execute(line, context(files, '0.2.0-next.0'))).exit).toBe(0);
+  });
+
+  describe('a lock edited to claim the user own entries', () => {
+    /** A user hook group, written with its keys sorted so its JSON is its canonical form. */
+    const userHook = { hooks: [{ command: 'prettier', type: 'command' }], matcher: 'Write' };
+    const userFiles = {
+      'package.json': '{}',
+      '.gitignore': '.env\n',
+      '.claude/settings.json': JSON.stringify({
+        permissions: { allow: [] },
+        hooks: { PreToolUse: [userHook] },
+      }),
+      '.mcp.json': JSON.stringify({ mcpServers: { linear: { url: 'https://mine.test' } } }),
+    };
+
+    it.each([
+      ['the .env ignore line', { kind: 'line', file: '.gitignore', at: [], hash: sha256('.env') }],
+      [
+        'permissions',
+        { kind: 'json-key', file: '.claude/settings.json', at: [], key: 'permissions', hash: 'h' },
+      ],
+      [
+        'a user hook',
+        {
+          kind: 'json-item',
+          file: '.claude/settings.json',
+          at: ['hooks', 'PreToolUse'],
+          hash: sha256(JSON.stringify(userHook)),
+        },
+      ],
+      [
+        'a user MCP server',
+        { kind: 'json-key', file: '.mcp.json', at: ['mcpServers'], key: 'linear', hash: 'h' },
+      ],
+    ])('refuses a lock that claims %s, and removes nothing', async (_name, claim) => {
+      const files = machine(userFiles);
+      await run(files);
+      const lock = JSON.parse(files.text(`${REPO}/atelier.lock.json`) ?? '{}') as {
+        entries: unknown[];
+      };
+      lock.entries.push(claim);
+      files.write(`${REPO}/atelier.lock.json`, JSON.stringify(lock), REPO);
+      const before = new Map(files.data);
+      files.changed.length = 0;
+      const { envelope, exit } = await run(files);
+      expect(exit).toBe(1);
+      expect(envelope.refusals.map((r) => r.code)).toEqual(['lock-invalid']);
+      expect(files.changed).toEqual([]);
+      expect(files.data).toEqual(before);
+    });
   });
 
   it('refuses to overwrite a kit file someone edited, and writes nothing', async () => {

@@ -6,12 +6,8 @@
 // dependency on it. The bundle inlines these builders, so a source import is enough.
 import { antigravityHooks, claudeHooks } from '../../../guard/src/registrations.ts';
 import type { Profile } from '../kit/profiles.ts';
-import { SHARED_FILES } from '../lock.ts';
-import { HOST_TREES } from './trees.ts';
+import { GUARD_FILE, KIT_IGNORE_LINES, SHARED_FILES } from '../lock.ts';
 import type { Entry, Json } from './merge.ts';
-
-/** The bundled guard's file name, which marks a hook group as the kit's even after an edit. */
-const GUARD_FILE = '.atelier/guard.mjs';
 
 /** Guard profiles, in the guard's own names. */
 type GuardProfiles = NonNullable<Parameters<typeof claudeHooks>[1]>;
@@ -119,8 +115,8 @@ export function plannedEntries(profile: Profile | null, packages: readonly strin
       value: server.antigravity,
     });
   }
-  for (const base of Object.values(HOST_TREES)) {
-    entries.push({ kind: 'line', file: SHARED_FILES.gitignore, value: `/${base}/` });
+  for (const line of KIT_IGNORE_LINES) {
+    entries.push({ kind: 'line', file: SHARED_FILES.gitignore, value: line });
   }
   return entries;
 }

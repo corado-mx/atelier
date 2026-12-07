@@ -19,7 +19,7 @@ import {
   type LockedEntry,
 } from '../lock.ts';
 import { plannedEntries } from './entries.ts';
-import { mergeFile, type Entry } from './merge.ts';
+import { foreignClaims, mergeFile, type Entry } from './merge.ts';
 import { ownedFiles } from './trees.ts';
 import { workspacePackages } from './workspace.ts';
 
@@ -221,6 +221,11 @@ export function planInstall(ctx: Context, request: InstallRequest): InstallPlan 
     const data = files.read(join(root, file));
     const text = data === undefined ? undefined : new TextDecoder().decode(data);
     const wasCreated = text === undefined || (old?.created.includes(file) ?? false);
+    const claims = foreignClaims(text, slot.old);
+    if (claims.length > 0) {
+      refusals.push(...claims.map((message) => ({ code: 'lock-invalid', message })));
+      continue;
+    }
     const result = mergeFile(file, text, slot.old, slot.add, wasCreated);
     if (typeof result === 'string') {
       refusals.push({

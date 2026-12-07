@@ -1,6 +1,7 @@
 import { fc, test } from '@fast-check/vitest';
 import { describe, expect, it } from 'vitest';
-import { mergeFile, type Entry, type Merged } from '../../src/install/merge.ts';
+import { foreignClaims, mergeFile, type Entry, type Merged } from '../../src/install/merge.ts';
+import { sha256 } from '../../src/lock.ts';
 
 /** One hook group and one MCP server, as the kit adds them. */
 const HOOK: Entry = {
@@ -114,6 +115,26 @@ describe('mergeFile', () => {
     expect(upgraded.restored).toEqual([]);
   });
 
+  it('upgrades a kit key an older version wrote without calling it an edit', () => {
+    const older: Entry = { ...SERVER, value: { type: 'http', url: 'https://old.test/mcp' } };
+    const first = ok(mergeFile(SERVER.file, undefined, [], [older], true));
+    const upgraded = ok(mergeFile(SERVER.file, first.text, first.recorded, [SERVER], true));
+    expect(JSON.parse(upgraded.text ?? '')).toEqual({
+      mcpServers: { 'atelier-linear': SERVER.value },
+    });
+    expect(upgraded.restored).toEqual([]);
+  });
+
+  it('keeps every container it created when a run recreates only the inner one', () => {
+    const first = ok(mergeFile(HOOK.file, '{}\n', [], [HOOK], false));
+    expect(first.recorded[0]?.owns).toBe(2);
+    // Someone removed the PreToolUse list but left "hooks"; the next run recreates one level.
+    const trimmed = '{\n  "hooks": {}\n}\n';
+    const second = ok(mergeFile(HOOK.file, trimmed, first.recorded, [HOOK], false));
+    expect(second.recorded[0]?.owns).toBe(2);
+    expect(ok(mergeFile(HOOK.file, second.text, second.recorded, [], false)).text).toBe('{}\n');
+  });
+
   it('carries the containers it created over a run that changes the entry', () => {
     const older: Entry = {
       ...HOOK,
@@ -124,6 +145,19 @@ describe('mergeFile', () => {
     const second = ok(mergeFile(HOOK.file, first.text, first.recorded, [HOOK], false));
     expect(second.recorded[0]?.owns).toBe(2);
     expect(ok(mergeFile(HOOK.file, second.text, second.recorded, [], false)).text).toBe('{}\n');
+  });
+
+  it('never removes a group that does not run the guard, whatever the lock says', () => {
+    const userHook = { hooks: [{ command: 'prettier', type: 'command' }], matcher: 'Write' };
+    const user = `${JSON.stringify({ hooks: { PreToolUse: [userHook] } }, null, 2)}\n`;
+    const claim = {
+      kind: 'json-item' as const,
+      file: HOOK.file,
+      at: ['hooks', 'PreToolUse'],
+      hash: sha256(JSON.stringify(userHook)),
+    };
+    expect(foreignClaims(user, [claim])).toHaveLength(1);
+    expect(ok(mergeFile(HOOK.file, user, [claim], [], false)).text).toBe(user);
   });
 
   it('refuses a file that is not a JSON object, or the wrong shape where the entry goes', () => {

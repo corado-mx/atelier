@@ -109,9 +109,9 @@ function pnpmGlobs(text: string): string[] {
       continue;
     }
     if (!inside) continue;
-    const item = /^\s+-\s+(.+)$/.exec(line);
+    const item = /^\s*-\s+(.+)$/.exec(line);
     if (item !== null) globs.push((item[1] ?? '').trim().replace(/^(['"])(.*)\1$/, '$2'));
-    else if (/^\S/.test(line)) break;
+    else if (/^[^\s-]/.test(line)) break;
   }
   return globs;
 }
