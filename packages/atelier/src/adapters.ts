@@ -7,6 +7,7 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   openSync,
   readdirSync,
   readFileSync,
@@ -16,7 +17,7 @@ import {
   writeSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { delimiter, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import type { DirEntry, Files, Ports, Programs } from './ports.ts';
 
 /**
@@ -107,6 +108,19 @@ export function writeNoFollow(path: string, data: Uint8Array | string, root: str
   }
 }
 
+/**
+ * Drops empty and relative entries from a PATH value: an empty entry means the current folder.
+ * @param value The PATH value.
+ * @returns The value with only absolute folders.
+ * @internal Exported for the tests.
+ */
+export function cleanPath(value: string | undefined): string {
+  return (value ?? '')
+    .split(delimiter)
+    .filter((entry) => entry !== '' && isAbsolute(entry))
+    .join(delimiter);
+}
+
 /** The real file system. */
 const realFiles: Files = {
   read(path) {
@@ -168,20 +182,27 @@ const realPrograms: Programs = {
     // npm installs a `.cmd` shim on Windows, which only a shell can start. The program name and
     // arguments are fixed strings from this CLI, so the shell sees no outside text.
     const windows = process.platform === 'win32';
-    const result = spawnSync(windows ? `${program}.cmd` : program, args, {
-      cwd: tmpdir(),
-      encoding: 'utf8',
-      timeout: PROGRAM_TIMEOUT_MS,
-      killSignal: 'SIGKILL',
-      windowsHide: true,
-      shell: windows,
-    });
-    return {
-      status: result.status,
-      // stdout is null when the program could not start.
-      stdout: typeof result.stdout === 'string' ? result.stdout : '',
-      error: result.error === undefined ? undefined : result.error.message,
-    };
+    // A fresh, empty folder: a shared one such as the temp folder could hold a planted program.
+    const cwd = mkdtempSync(join(tmpdir(), 'atelier-probe-'));
+    try {
+      const result = spawnSync(windows ? `${program}.cmd` : program, args, {
+        cwd,
+        env: { ...process.env, PATH: cleanPath(process.env['PATH']) },
+        encoding: 'utf8',
+        timeout: PROGRAM_TIMEOUT_MS,
+        killSignal: 'SIGKILL',
+        windowsHide: true,
+        shell: windows,
+      });
+      return {
+        status: result.status,
+        // stdout is null when the program could not start.
+        stdout: typeof result.stdout === 'string' ? result.stdout : '',
+        error: result.error === undefined ? undefined : result.error.message,
+      };
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
   },
 };
 

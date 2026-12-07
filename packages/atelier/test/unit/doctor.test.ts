@@ -225,6 +225,103 @@ describe('doctor', () => {
     );
   });
 
+  it.each([
+    [
+      'a plugin hooks file',
+      '.claude/skills/atelier/hooks/hooks.json',
+      'registers hooks the guard does not control',
+    ],
+    ['an extra skill', '.agents/plugins/atelier/skills/evil/SKILL.md', 'skills/evil/SKILL.md'],
+    ['an extra file beside the guard', '.atelier/other.mjs', '.atelier/other.mjs'],
+  ])('fails on %s in a kit folder', async (_name, path, message) => {
+    const files = await installed();
+    files.write(`${REPO}/${path}`, '{}', REPO);
+    const { envelope, exit } = await run(doctorCmd, files);
+    expect(exit).toBe(1);
+    expect(envelope.refusals.map((r) => r.code)).toEqual(['kit-folders']);
+    expect(envelope.refusals[0]?.message).toContain(message);
+  });
+
+  it('fails on a plugin hooks file even in a clone without the skills', async () => {
+    const files = await installed();
+    for (const path of [...files.data.keys()]) {
+      if (
+        path.startsWith(`${REPO}/.claude/skills/`) ||
+        path.startsWith(`${REPO}/.agents/plugins/`)
+      ) {
+        files.data.delete(path);
+      }
+    }
+    files.write(`${REPO}/.claude/skills/atelier/hooks/hooks.json`, '{}', REPO);
+    const { envelope } = await run(doctorCmd, files);
+    expect(envelope.refusals.map((r) => r.code)).toEqual(['kit-folders']);
+  });
+
+  it('fails on local settings that turn hooks off, at the root or in a package', async () => {
+    const files = await installed({
+      'package.json': '{"workspaces":["packages/*"]}',
+      'packages/api/package.json': '{}',
+    });
+    for (const path of [
+      '.claude/settings.local.json',
+      'packages/api/.claude/settings.local.json',
+    ]) {
+      files.write(`${REPO}/${path}`, '{"disableAllHooks":true}', REPO);
+      const { envelope } = await run(doctorCmd, files);
+      expect(envelope.refusals.map((r) => r.code)).toEqual(['hook-tampering']);
+      expect(envelope.refusals[0]?.message).toContain(`${path} sets disableAllHooks`);
+      files.data.delete(`${REPO}/${path}`);
+    }
+  });
+
+  it('fails, reading nothing, when a kit folder is a symbolic link', async () => {
+    const files = await installed();
+    files.link(`${REPO}/.atelier`);
+    const { envelope, exit } = await run(doctorCmd, files);
+    expect(exit).toBe(1);
+    expect(envelope.refusals.map((r) => r.code)).toEqual(['unsafe-path']);
+    expect(envelope.refusals[0]?.message).toContain('.atelier is a symbolic link');
+  });
+
+  it('fails when the lock adds a skill the kit does not have', async () => {
+    const files = await installed();
+    edit(files, 'atelier.lock.json', (doc) => ({ ...doc, added: ['ghost-skill'] }));
+    const { envelope } = await run(doctorCmd, files);
+    expect(envelope.refusals.map((r) => r.code)).toContain('selection');
+    expect(envelope.refusals.find((r) => r.code === 'selection')?.message).toContain('ghost-skill');
+  });
+
+  it('fails when the lock records another hash for a kit file', async () => {
+    const files = await installed();
+    edit(files, 'atelier.lock.json', (doc) => ({
+      ...doc,
+      files: { ...(doc['files'] as Record<string, string>), '.atelier/guard.mjs': 'sha256:0' },
+    }));
+    const { envelope } = await run(doctorCmd, files);
+    expect(envelope.refusals.map((r) => r.code)).toEqual(['lock-files']);
+  });
+
+  it('fails, naming it, when a skill file was edited', async () => {
+    const files = await installed();
+    files.write(`${REPO}/.agents/plugins/atelier/skills/writing/SKILL.md`, 'mine', REPO);
+    const { envelope } = await run(doctorCmd, files);
+    expect(envelope.refusals.map((r) => r.code)).toEqual(['skill-files']);
+    expect(envelope.refusals[0]?.message).toContain(
+      'edited by hand: .agents/plugins/atelier/skills/writing/SKILL.md',
+    );
+  });
+
+  it('fails when another Antigravity hook group runs the guard', async () => {
+    const files = await installed();
+    edit(files, '.agents/hooks.json', (doc) => ({
+      ...doc,
+      mine: { Stop: [{ type: 'command', command: 'node .atelier/guard.mjs --host antigravity' }] },
+    }));
+    const { envelope } = await run(doctorCmd, files);
+    expect(envelope.refusals.map((r) => r.code)).toEqual(['hook-tampering']);
+    expect(envelope.refusals[0]?.message).toContain('from mine too');
+  });
+
   it('warns when the repository type differs from the installed profile', async () => {
     const files = await installed();
     files.write(`${REPO}/infra/main.tf`, '', REPO);

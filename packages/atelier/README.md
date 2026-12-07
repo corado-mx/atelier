@@ -83,7 +83,11 @@ names its profiles in its `SKILL.md` frontmatter with `# profiles: <names>`.
   and entries this version writes;
 - `.atelier/guard.mjs` matches this version byte for byte, and every hook, MCP and ignore entry is in
   place and unchanged, in the root and in every workspace package;
-- no settings file sets `disableAllHooks` or adds hook groups that run the guard;
+- no settings file, `.claude/settings.local.json` included (at the root and in every package), sets
+  `disableAllHooks` or adds hook groups that run the guard;
+- the kit folders (`.atelier/` and both plugin folders) hold only kit files, so a plugin
+  `hooks/hooks.json` or an extra skill fails;
+- no path it reads sits below a symbolic link; it reads nothing through one;
 - the skill files are installed: a clone with none of them is "not installed", a warning; one with
   only some of them fails and lists the missing paths;
 - the repository type matches the installed profile.

@@ -12,7 +12,9 @@ import { readCatalog } from '../kit/catalog.ts';
 import { resolveSelection, type Profile } from '../kit/profiles.ts';
 import { detectRepoType } from '../kit/repo-type.ts';
 import {
+  ANTIGRAVITY_GROUP,
   compareVersions,
+  GUARD_FILE,
   LOCK_PATH,
   sha256,
   SHARED_FILES,
@@ -66,11 +68,11 @@ interface DoctorData {
 /** What headless runs must do, because they skip the project's plugin folder. */
 const HEADLESS = `Headless runs (claude -p, CI, evals) must pass --plugin-dir ${HOST_TREES.claude} or set CLAUDE_CODE_PLUGIN_DIRS.`;
 
-/** The guard's file name, which every hook the kit registers runs. */
-const GUARD_FILE = '.atelier/guard.mjs';
+/** Folders that hold only kit files; anything else in them fails. */
+const KIT_FOLDERS = ['.atelier', HOST_TREES.claude, HOST_TREES.antigravity];
 
-/** The Antigravity hook group the kit owns. */
-const ANTIGRAVITY_GROUP = 'atelier-guard';
+/** Claude Code's local settings, which override the committed ones in the same folder. */
+const LOCAL_SETTINGS = '.claude/settings.local.json';
 
 /** Paths listed in one message, at most. */
 const LIST_LIMIT = 10;
@@ -155,6 +157,37 @@ function readText(ctx: Context, path: string): string | undefined {
 }
 
 /**
+ * Lists every file below a repository folder.
+ * @param ctx What the command can reach.
+ * @param dir A folder relative to the root.
+ * @returns Paths relative to the root, with `/`.
+ */
+function walk(ctx: Context, dir: string): string[] {
+  return ctx.ports.files.list(join(ctx.cwd, dir)).flatMap((entry) => {
+    const path = `${dir}/${entry.name}`;
+    return entry.isDir ? walk(ctx, path) : [path];
+  });
+}
+
+/**
+ * Lists the paths doctor reads, so a symbolic link among them is found before any read.
+ * @param packages Workspace package folders.
+ * @returns Paths relative to the root.
+ */
+function readPaths(packages: readonly string[]): string[] {
+  return [
+    LOCK_PATH,
+    ...KIT_FOLDERS.map((folder) => `${folder}/x`),
+    ...Object.values(SHARED_FILES),
+    LOCAL_SETTINGS,
+    ...packages.flatMap((dir) => [
+      `${dir}/${SHARED_FILES.claudeSettings}`,
+      `${dir}/${LOCAL_SETTINGS}`,
+    ]),
+  ];
+}
+
+/**
  * Checks the selection and the kit files against this kit version: the lock's skills, the
  * committed guard byte for byte, and the plugin trees, which a fresh clone lacks until install.
  * @param ctx What the command can reach.
@@ -200,6 +233,22 @@ function fileChecks(ctx: Context, lock: Lock): { checks: Check[]; installed: Ins
       message: `${LOCK_PATH} does not list this kit's files for its selection; run install`,
     });
   }
+  const known = new Set(expected.map((file) => file.path));
+  const unexpected = KIT_FOLDERS.flatMap((folder) => walk(ctx, folder)).filter(
+    (path) => !known.has(path),
+  );
+  const pluginHooks = unexpected.filter((path) => /(^|\/)hooks(\/hooks)?\.json$/.test(path));
+  checks.push(
+    verdict(
+      'kit-folders',
+      unexpected.length === 0
+        ? []
+        : [
+            `files the kit did not write: ${list(unexpected)}${pluginHooks.length > 0 ? '; a hooks file in a kit folder registers hooks the guard does not control' : ''}`,
+          ],
+      'the kit folders hold only kit files',
+    ),
+  );
   const installedFiles = expected.filter((file) => inTree(file.path));
   const missing = installedFiles.filter(
     (file) => !ctx.ports.files.exists(join(ctx.cwd, file.path)),
@@ -267,7 +316,7 @@ function isList(value: unknown): value is readonly unknown[] {
 function hookTampering(path: string, doc: unknown, planned: number): string[] {
   if (!isObject(doc)) return [];
   const problems: string[] = [];
-  if (path.endsWith('.claude/settings.json')) {
+  if (path.endsWith(SHARED_FILES.claudeSettings) || path.endsWith(LOCAL_SETTINGS)) {
     if (doc['disableAllHooks'] === true) problems.push(`${path} sets disableAllHooks`);
     const hooks = doc['hooks'];
     const groups: unknown[] = isObject(hooks) ? Object.values(hooks).flatMap(listOf) : [];
@@ -293,13 +342,16 @@ function hookTampering(path: string, doc: unknown, planned: number): string[] {
  * settings file turns hooks off or runs the guard in a way the kit did not write.
  * @param ctx What the command can reach.
  * @param lock The lock.
+ * @param packages Workspace package folders.
  * @returns The checks.
  */
-function entryChecks(ctx: Context, lock: Lock): Check[] {
-  const planned = plannedEntries(lock.profile, workspacePackages(ctx.ports.files, ctx.cwd)).map(
-    lockedOf,
-  );
-  const files = [...new Set([...planned, ...lock.entries].map((entry) => entry.file))];
+function entryChecks(ctx: Context, lock: Lock, packages: readonly string[]): Check[] {
+  const planned = plannedEntries(lock.profile, packages).map(lockedOf);
+  const locals = [LOCAL_SETTINGS, ...packages.map((dir) => `${dir}/${LOCAL_SETTINGS}`)];
+  const files = [
+    ...new Set([...planned, ...lock.entries].map((entry) => entry.file)),
+    ...locals.filter((path) => ctx.ports.files.exists(join(ctx.cwd, path))),
+  ];
   const unreadable: string[] = [];
   const problems: string[] = [];
   const tampering: string[] = [];
@@ -394,6 +446,28 @@ export const doctor: Command<NoInput, DoctorData> = {
       hosts: { claude, antigravity },
       headless: HEADLESS,
     };
+    const packages = workspacePackages(ctx.ports.files, ctx.cwd);
+    const linked = readPaths(packages).flatMap((path) => {
+      const reason = ctx.ports.files.unsafe(join(ctx.cwd, path), ctx.cwd);
+      return reason === undefined ? [] : [reason];
+    });
+    if (linked.length > 0) {
+      checks.push({
+        id: 'unsafe-path',
+        status: 'fail',
+        message: `${[...new Set(linked)].join('; ')}; doctor reads nothing through a link`,
+      });
+      return Promise.resolve(
+        outcome({
+          ...base,
+          installed: 'no-lock',
+          lockVersion: null,
+          profile: null,
+          skills: [],
+          checks,
+        }),
+      );
+    }
     const lock = readLock(ctx);
     if (lock === undefined || 'code' in lock) {
       checks.push({
@@ -427,7 +501,7 @@ export const doctor: Command<NoInput, DoctorData> = {
       message: `${LOCK_PATH} pins atelier ${lock.version}`,
     });
     const files = fileChecks(ctx, lock);
-    checks.push(...files.checks, ...entryChecks(ctx, lock));
+    checks.push(...files.checks, ...entryChecks(ctx, lock, packages));
     if (detected !== lock.profile) {
       checks.push({
         id: 'repo-type',
