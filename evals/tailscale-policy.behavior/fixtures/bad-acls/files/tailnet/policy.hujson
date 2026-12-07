@@ -1,0 +1,17 @@
+{
+  "groups": { "group:ops": ["dana@corado.example", "luis@corado.example"] },
+  "tagOwners": { "tag:server": ["group:ops"], "tag:monitoring": ["group:ops"] },
+  "acls": [
+    { "action": "accept", "src": ["group:ops"], "dst": ["tag:server:*"] },
+    { "action": "accept", "src": ["tag:monitoring"], "dst": ["tag:server:9100,9464"] },
+    { "action": "accept", "src": ["kim@contractor.example"], "dst": ["tag:server:8080"] },
+  ],
+  "ssh": [
+    {
+      "action": "check",
+      "src": ["group:ops"],
+      "dst": ["tag:server"],
+      "users": ["root", "autogroup:nonroot"],
+    },
+  ],
+}
