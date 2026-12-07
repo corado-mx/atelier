@@ -3,8 +3,8 @@
 // headers and steps, the same shared files, the same package scripts and the same pnpm settings.
 // Only the jobs and steps listed below are atelier's own.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -44,8 +44,17 @@ function parse(workflow) {
   const jobs = new Map();
   for (const block of workflow.slice(at + '\njobs:\n'.length).split(/^(?= {2}\S+:\n)/m)) {
     const id = block.slice(2, block.indexOf(':'));
-    const [head = '', ...steps] = block.split('\n      - name: ');
-    const lines = head.split('\n').slice(1, head.split('\n').indexOf('    steps:'));
+    const all = block.split('\n');
+    const stepsAt = all.indexOf('    steps:');
+    const lines = all.slice(1, stepsAt === -1 ? all.length : stepsAt);
+    // Every line after `steps:`, split where a step starts, whether it has a name or not.
+    const steps =
+      stepsAt === -1
+        ? []
+        : all
+            .slice(stepsAt + 1)
+            .join('\n')
+            .split(/^(?= {6}- )/m);
     const needsAt = lines.indexOf('    needs:');
     const needs = [];
     if (needsAt !== -1) {
@@ -55,7 +64,11 @@ function parse(workflow) {
       }
       lines.splice(needsAt, needs.length + 1);
     }
-    jobs.set(id, { header: lines, needs, steps: steps.map((step) => step.trimEnd()) });
+    jobs.set(id, {
+      header: lines,
+      needs,
+      steps: steps.map((step) => step.trimEnd()).filter((step) => step !== ''),
+    });
   }
   return { head: workflow.slice(0, at), jobs };
 }
@@ -74,6 +87,26 @@ function settings(text) {
 
 const ours = parse(read(root, '.github/workflows/ci.yml'));
 const theirs = parse(read(template, '.github/workflows/ci.yml'));
+
+test('the template holds exactly the expected files', () => {
+  const files = readdirSync(template, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(template, join(entry.parentPath, entry.name)).split('\\').join('/'))
+    .sort();
+  assert.deepEqual(files, [
+    '.dependency-cruiser.mjs',
+    '.github/actions/setup/action.yml',
+    '.github/scripts/check-gate.mjs',
+    '.github/workflows/ci.yml',
+    '.github/zizmor.yml',
+    '.prettierignore',
+    '.prettierrc.json',
+    'eslint.config.js',
+    'knip.config.js',
+    'pnpm-workspace.yaml',
+    'tsconfig.json',
+  ]);
+});
 
 for (const file of ['actions/setup/action.yml', 'scripts/check-gate.mjs', 'zizmor.yml']) {
   test(`.github/${file} is the same file atelier runs`, () => {
@@ -107,7 +140,9 @@ for (const [id, job] of theirs.jobs) {
       job.needs,
     );
     const extra = Object.entries(atelierSteps).find(([job]) => job === id)?.[1] ?? [];
-    const steps = mine.steps.filter((step) => !extra.some((name) => step.startsWith(`${name}\n`)));
+    const steps = mine.steps.filter(
+      (step) => !extra.some((name) => step.startsWith(`      - name: ${name}\n`)),
+    );
     assert.deepEqual(steps, job.steps);
   });
 }

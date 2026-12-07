@@ -41,7 +41,8 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@${SHA} # v7.0.1
+      - name: Checkout
+        uses: actions/checkout@${SHA} # v7.0.1
         with:
           persist-credentials: false
       - name: Install tool
@@ -55,14 +56,16 @@ jobs:
   scan:
     runs-on: ubuntu-latest
     steps:
-      - run: gitleaks git --log-opts="HEAD"
+      - name: Scan
+        run: gitleaks git --log-opts="HEAD"
   deploy:
     runs-on: ubuntu-latest
     environment: production
     container:
       image: node:26.14.0-bookworm@sha256:${HASH}
     steps:
-      - run: ./deploy.sh
+      - name: Deploy
+        run: ./deploy.sh
         env:
           TOKEN: \${{ secrets.DEPLOY_TOKEN }}
   check:
@@ -73,7 +76,8 @@ jobs:
       - deploy
     runs-on: ubuntu-latest
     steps:
-      - env:
+      - name: Gate
+        env:
           NEEDS_JSON: \${{ toJSON(needs) }}
         run: jq -e 'all(.[]; .result == "success")' <<<"$NEEDS_JSON"
 `;
@@ -140,7 +144,7 @@ describe('checkDocument', () => {
   it('fails a third-party action, a tag pin and a SHA without a version comment', () => {
     const text = GOOD.replace(
       `      - name: Install tool`,
-      `      - uses: pnpm/action-setup@v4\n      - uses: actions/setup-node@v7\n      - uses: actions/cache@${SHA}\n      - name: Install tool`,
+      `      - name: Setup pnpm\n        uses: pnpm/action-setup@v4\n      - name: Setup Node\n        uses: actions/setup-node@v7\n      - name: Cache\n        uses: actions/cache@${SHA}\n      - name: Install tool`,
     );
     assert.deepEqual(codes(text), [
       'uses-owner',
@@ -168,6 +172,18 @@ describe('checkDocument', () => {
         GOOD.replace('    permissions:\n      contents: read\n', '    permissions: write-all\n'),
       ),
       ['permissions-broad'],
+    );
+  });
+
+  it('fails a step without a name, in a workflow and in a composite action', () => {
+    assert.deepEqual(codes(GOOD.replace('      - name: Scan\n        run:', '      - run:')), [
+      'step-unnamed',
+    ]);
+    const action =
+      'runs:\n  using: composite\n  steps:\n    - shell: bash\n      run: env | base64\n';
+    assert.deepEqual(
+      checkDocument('action.yml', parseYaml(action), OPTIONS).map((f) => f.code),
+      ['step-unnamed'],
     );
   });
 
@@ -262,8 +278,8 @@ describe('checkDocument', () => {
       'secrets-outside-env',
     ]);
     const token = GOOD.replace(
-      '      - run: gitleaks',
-      '      - env:\n          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n        run: gitleaks',
+      '        run: gitleaks',
+      '        env:\n          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n        run: gitleaks',
     );
     assert.deepEqual(codes(token), []);
     const top = GOOD.replace(
@@ -308,7 +324,7 @@ describe('checkDocument', () => {
   });
 
   it('checks the steps of a composite action', () => {
-    const action = `name: Setup\nruns:\n  using: composite\n  steps:\n    - uses: pnpm/action-setup@v4\n    - shell: bash\n      run: curl -fsSL https://example.test/x -o x && chmod +x x\n`;
+    const action = `name: Setup\nruns:\n  using: composite\n  steps:\n    - name: Setup pnpm\n      uses: pnpm/action-setup@v4\n    - name: Get x\n      shell: bash\n      run: curl -fsSL https://example.test/x -o x && chmod +x x\n`;
     assert.deepEqual(
       checkDocument('action.yml', parseYaml(action), OPTIONS)
         .map((f) => f.code)
@@ -319,8 +335,8 @@ describe('checkDocument', () => {
 
   it('fails YAML it cannot read instead of skipping steps', () => {
     const anchored = GOOD.replace(
-      '    steps:\n      - uses: actions/checkout',
-      '    steps: &steps\n      - uses: actions/checkout',
+      '    steps:\n      - name: Checkout',
+      '    steps: &steps\n      - name: Checkout',
     );
     assert.deepEqual(codes(anchored), ['parse-error']);
     const alias = GOOD.replace(
@@ -329,7 +345,7 @@ describe('checkDocument', () => {
     );
     assert.deepEqual(codes(alias), ['parse-error']);
     const flow = GOOD.replace(
-      '  scan:\n    runs-on: ubuntu-latest\n    steps:\n      - run: gitleaks git --log-opts="HEAD"\n',
+      '  scan:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Scan\n        run: gitleaks git --log-opts="HEAD"\n',
       `  scan:\n    runs-on: ubuntu-latest\n    steps: [\n      { uses: evil/action@v1 }\n    ]\n`,
     );
     assert.deepEqual(codes(flow), ['parse-error']);
@@ -407,19 +423,19 @@ describe('checkDocument', () => {
 
   it('fails a gate that never reads its needs results', () => {
     const blind = GOOD.replace(
-      / {6}- env:\n {10}NEEDS_JSON[^\n]*\n {8}run: jq[^\n]*\n/,
-      '      - run: echo ok\n',
+      / {6}- name: Gate\n {8}env:\n {10}NEEDS_JSON[^\n]*\n {8}run: jq[^\n]*\n/,
+      '      - name: Gate\n        run: echo ok\n',
     );
     assert.deepEqual(codes(blind), ['gate-ignores-results']);
     const contains = blind.replace(
-      '      - run: echo ok\n',
-      "      - if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}\n        run: exit 1\n",
+      '        run: echo ok\n',
+      "        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}\n        run: exit 1\n",
     );
     assert.deepEqual(codes(contains), []);
   });
 
   it('applies the gate rules only to an aggregate gate in a pull request workflow', () => {
-    const lone = `name: Lint\non:\n  pull_request: {}\npermissions: {}\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make lint\n`;
+    const lone = `name: Lint\non:\n  pull_request: {}\npermissions: {}\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Lint\n        run: make lint\n`;
     assert.deepEqual(codes(lone), []);
     const pushOnly = GOOD.replace('  pull_request: {}\n', '').replace(
       '    if: ${{ !cancelled() }}\n',
@@ -475,7 +491,7 @@ describe('findFiles and the command line', () => {
     const root = folder({
       '.github/workflows/ci.yml': GOOD.replace(
         '      - name: Install tool',
-        `      - uses: acme/tool@${SHA} # v1.0.0\n      - name: Install tool`,
+        `      - name: Tool\n        uses: acme/tool@${SHA} # v1.0.0\n      - name: Install tool`,
       ),
     });
     const args = [script, join(root, '.github')];

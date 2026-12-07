@@ -12,6 +12,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -102,8 +103,15 @@ function catalogVersions() {
  * @returns {Set<string>} Entries such as `eslint@10.16.0`.
  */
 function lockedPackages(text) {
-  const section = text.slice(text.lastIndexOf('\npackages:\n'), text.lastIndexOf('\nsnapshots:\n'));
-  return new Set([...section.matchAll(/^ {2}'?([^ '].*?)'?:$/gm)].map(([, entry = '']) => entry));
+  const start = text.lastIndexOf('\npackages:\n');
+  const end = text.lastIndexOf('\nsnapshots:\n');
+  assert.ok(start !== -1 && end > start, 'the lockfile has no packages: section before snapshots:');
+  const section = text.slice(start, end);
+  const entries = new Set(
+    [...section.matchAll(/^ {2}'?([^ '].*?)'?:$/gm)].map(([, entry = '']) => entry),
+  );
+  assert.ok(entries.size > 0, 'the lockfile lists no packages');
+  return entries;
 }
 
 /**
@@ -258,6 +266,33 @@ test('install resolves no version that atelier does not already lock', () => {
     (entry) => !entry.startsWith('@corado-mx/') && !ours.has(entry),
   );
   assert.deepEqual(fresh, []);
+});
+
+test('the installed workflow checker fails a bad workflow, through pnpm and through a symlink', () => {
+  // npm links a package's bin as a symlink to the script, so Node sees the link's path in argv[1].
+  const link = join(temp, 'corado-check-workflows');
+  symlinkSync(join(repo, 'node_modules/@corado-mx/ci-template/src/check-workflows.mjs'), link);
+  write(
+    '.github/workflows/bad.yml',
+    'name: Bad\non: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n',
+  );
+  try {
+    /** @type {[how: string, result: ReturnType<typeof run>][]} */
+    const runs = [
+      ['pnpm', run('pnpm', ['exec', 'corado-check-workflows', '.github'])],
+      ['symlink', run(process.execPath, [link, '.github'])],
+    ];
+    for (const [how, result] of runs) {
+      assert.equal(result.status, 1, `${how}: ${result.output}`);
+      assert.match(result.output, /permissions-missing/, how);
+      assert.match(result.output, /uses-unpinned/, how);
+    }
+  } finally {
+    rmSync(join(repo, '.github/workflows/bad.yml'));
+  }
+  const clean = run(process.execPath, [link, '.github']);
+  assert.equal(clean.status, 0, clean.output);
+  assert.match(clean.output, /^ok: \d+ files pass/m);
 });
 
 for (const script of [...Object.keys(scripts), 'test']) {

@@ -3,7 +3,7 @@
 // Usage: node roles.mjs <role> [--file <path>] [--available <id,id>] [--json]
 // Exit codes: 0 dispatch to the printed model, 1 do not dispatch (see code), 2 usage error.
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -242,6 +242,22 @@ export function main(argv) {
   return verdict.ok ? 0 : 1;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+/**
+ * Tells whether this module is the script Node was asked to run, also when it was started through a
+ * symlink such as a package manager's bin link (Node resolves symlinks in `import.meta.url` but not
+ * in `process.argv[1]`).
+ * @returns {boolean} True when run as a command, false when imported.
+ */
+function isEntryPoint() {
+  const entry = process.argv[1];
+  if (entry === undefined) return false;
+  try {
+    return import.meta.url === pathToFileURL(realpathSync(entry)).href;
+  } catch {
+    return false;
+  }
+}
+
+if (isEntryPoint()) {
   process.exitCode = main(process.argv.slice(2));
 }

@@ -15,6 +15,9 @@ const jsFiles = ['**/*.{js,mjs,cjs,jsx}'];
 /** Production code, which must document every declaration. */
 const srcFiles = ['**/src/**/*.{ts,mts,cts,tsx,js,mjs,cjs,jsx}'];
 
+/** Production JavaScript, which declares types in JSDoc. */
+const jsSrcFiles = ['**/src/**/*.{js,mjs,cjs,jsx}'];
+
 /** Production TypeScript, where type assertions other than `as const` are banned. */
 const tsSrcFiles = ['**/src/**/*.{ts,mts,cts,tsx}'];
 
@@ -182,7 +185,16 @@ export const base = [
           ],
         },
       ],
-      // A bare `@type`, `@typedef` or `@callback` block declares a type; its properties carry the text.
+      'jsdoc/require-description': ['error', { contexts: ['any'], exemptedBy: ['inheritdoc'] }],
+    },
+  },
+  {
+    name: 'corado-mx/jsdoc-javascript',
+    files: jsSrcFiles,
+    ignores: testFiles,
+    rules: {
+      // JavaScript has no type syntax, so a bare `@type`, `@typedef` or `@callback` block is how it
+      // declares a type; the properties carry the text. TypeScript declares types in code instead.
       'jsdoc/require-description': [
         'error',
         { contexts: ['any'], exemptedBy: ['inheritdoc', 'type', 'typedef', 'callback'] },

@@ -7,6 +7,7 @@
 // Exit codes: 0 found (and, with --check, the version is the one to use), 1 the checked version
 // is not the one to use or nothing qualifies, 2 usage error or the registry could not be read.
 
+import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -225,6 +226,22 @@ export async function main(argv, io = {}) {
   return verdict.ok ? 0 : 1;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+/**
+ * Tells whether this module is the script Node was asked to run, also when it was started through a
+ * symlink such as a package manager's bin link (Node resolves symlinks in `import.meta.url` but not
+ * in `process.argv[1]`).
+ * @returns {boolean} True when run as a command, false when imported.
+ */
+function isEntryPoint() {
+  const entry = process.argv[1];
+  if (entry === undefined) return false;
+  try {
+    return import.meta.url === pathToFileURL(realpathSync(entry)).href;
+  } catch {
+    return false;
+  }
+}
+
+if (isEntryPoint()) {
   process.exitCode = await main(process.argv.slice(2));
 }

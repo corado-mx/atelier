@@ -3,13 +3,14 @@
 // actionlint and zizmor do not enforce: who owns each `uses:`, a full commit SHA with a version
 // comment, a top-level `permissions: {}`, `persist-credentials: false` on every checkout, a
 // checksum check on every downloaded binary, no download piped to a shell, the aggregate gate job,
-// secrets only in jobs with an environment, image digests with tags, and gitleaks scoped to HEAD.
+// secrets only in jobs with an environment, image digests with tags, gitleaks scoped to HEAD, and a
+// `name:` on every step.
 // Usage: node check-workflows.mjs [<file-or-folder>...] [--allow-owner <owner>]... [--gate <job>] [--json]
 //   With no path it reads `.github`. A folder yields its `workflows/*.yml` files and every
 //   `action.yml`; a file is always read.
 // Exit codes: 0 every check passes, 1 at least one failure or nothing to check, 2 usage error.
 
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -28,6 +29,7 @@ export const RULES = {
   'permissions-not-empty': 'The top-level `permissions:` is `{}`; jobs grant what they need',
   'permissions-broad': 'No job asks for `write-all` or `read-all`',
   'checkout-credentials': 'Every checkout sets `persist-credentials: false`',
+  'step-unnamed': 'Every step has a `name:`, so logs and reviews can tell the steps apart',
   'download-unverified':
     'A downloaded file is checked with `sha256sum -c` against a committed SHA-256 before it is unpacked or run',
   'pipe-to-shell': 'Nothing downloaded is run by a shell through a pipe or a substitution',
@@ -715,6 +717,9 @@ export function checkDocument(file, root, options) {
   }
 
   for (const { step, job } of stepsOf(root)) {
+    if (step.kind === 'map' && text(entry(step, 'name')?.value) === null) {
+      fail('step-unnamed', step.line, 'step without a `name:`');
+    }
     const uses = entry(step, 'uses')?.value;
     if (uses?.kind === 'scalar') {
       for (const p of checkUses(uses, options.owners)) fail(p.code, uses.line, p.message);
@@ -968,6 +973,22 @@ export function main(argv) {
   return ok ? 0 : 1;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+/**
+ * Tells whether this module is the script Node was asked to run, also when it was started through a
+ * symlink such as a package manager's bin link (Node resolves symlinks in `import.meta.url` but not
+ * in `process.argv[1]`).
+ * @returns {boolean} True when run as a command, false when imported.
+ */
+function isEntryPoint() {
+  const entry = process.argv[1];
+  if (entry === undefined) return false;
+  try {
+    return import.meta.url === pathToFileURL(realpathSync(entry)).href;
+  } catch {
+    return false;
+  }
+}
+
+if (isEntryPoint()) {
   process.exitCode = main(process.argv.slice(2));
 }

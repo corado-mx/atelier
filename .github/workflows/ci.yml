@@ -264,7 +264,9 @@ jobs:
           TEMPLATE: packages/ci-template/src/template/.github
         run: |
           set -euo pipefail
-          "${RUNNER_TEMP}/bin/actionlint" "$TEMPLATE"/workflows/*.yml
+          shopt -s nullglob
+          workflows=("$TEMPLATE"/workflows/*.yml "$TEMPLATE"/workflows/*.yaml)
+          "${RUNNER_TEMP}/bin/actionlint" "${workflows[@]}"
           "${RUNNER_TEMP}/bin/zizmor" --strict-collection --pedantic "$TEMPLATE/"
           node packages/ci-template/src/check-workflows.mjs "$TEMPLATE"
 

@@ -17,6 +17,7 @@
     "src/jsdoc-interface.bad.ts": [[1, "jsdoc/require-jsdoc", ""]],
     "src/jsdoc-private-method.bad.ts": [[11, "jsdoc/require-jsdoc", ""]],
     "src/jsdoc-type-member.bad.ts": [[3, "jsdoc/require-jsdoc", ""]],
+    "src/jsdoc-type-only.bad.ts": [[1, "jsdoc/require-description", ""]],
     "src/nested/test/helper.ts": [[1, "jsdoc/require-jsdoc", ""]],
     "src/no-cast.bad.ts": [[14, "@typescript-eslint/consistent-type-assertions", ""]],
     "src/no-default-export-alias.bad.ts": [
