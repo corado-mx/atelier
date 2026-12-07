@@ -105,8 +105,8 @@ control). The registry shape, the palette, the binding component, the six rules 
 test are in [keyboard.md](references/keyboard.md).
 
 ```tsx
-<Button onClick={() => runCommand('project.archive', { projectId })} aria-keyshortcuts="Shift+A">
-  Archive <Kbd>{keyHint('project.archive')}</Kbd>
+<Button onClick={() => runCommand('issue.assignToMe', { issueId })} aria-keyshortcuts="I">
+  Assign to me <Kbd>{keyHint('issue.assignToMe')}</Kbd>
 </Button>
 ```
 
@@ -120,21 +120,31 @@ node <this-skill-folder>/scripts/check-fast-ui.mjs src --json
 pnpm test                                              # the registry test and the palette test
 ```
 
-`check-fast-ui.mjs` exits 1 and names the rule for: `refetchInterval` set to anything but `false`; a
-`setInterval` that refetches, invalidates or fetches;
-a call to `ensureQueryData`, `prefetchQuery` or `fetchQuery`; an object with `onMutate` and no
-`onError` written beside it; `fetch` or `axios` inside a `useEffect`; a route `pendingComponent`
-whose name or markup is not a skeleton (it must contain `Skeleton`); `useHotkeys` called with a
-literal key; an `onClick` or `onSelect` that does not call `runCommand` with a registered id; and in
-the registry, a command with no `keys`, a duplicate id, a key bound twice in one scope, or a
-reserved key from rules 2 and 6 of the keyboard rules. `--registry <file>` names the registry when
-it is not a `commands.ts` under the checked folder. Files under `components/ui/` (shadcn's own) and
-test and story files are skipped. A handler that is not an action (closing a popover, typing in a
-field) is allowed with a `// fast-ui: not-an-action <reason>` comment on its line or the line above;
-a component that passes its own `on…` prop through (`onClick={onArchive}`) is allowed too.
+`check-fast-ui.mjs` exits 1 and names the rule for:
+
+- polling: a `refetchInterval` value that is not `false` (a condition fails when a branch is a
+  number), or a `setInterval` that refetches, invalidates or fetches;
+- loading: a call to `ensureQueryData`, `prefetchQuery` or `fetchQuery`, or `fetch` or `axios`
+  inside a `useEffect`;
+- rollback: an object with `onMutate` and no `onError` written beside it;
+- pending: a route `pendingComponent` (written out or as a shorthand) whose name or markup is not a
+  skeleton; it must contain `Skeleton`;
+- keys: `useHotkeys` called with a literal key, or an `onClick` or `onSelect` that does not call
+  `runCommand` with a registered id;
+- the registry: no registry, or several `commands.ts` files with no `--registry`; a command with
+  no `keys`; a duplicate id; a key two commands bind where both scopes are active; a reserved key
+  from rules 2 and 6 of the keyboard rules. `keys` may be a string or an array of strings.
+
+Types, strings, comments, destructuring and shadcn's own `components/ui/` files are skipped, and so
+are test and story files. A handler that is not an action (closing a popover, typing in a field) is
+allowed with a `// fast-ui: not-an-action <reason>` comment on its line or the line above; a
+component that passes its own `on…` prop through (`onClick={onArchive}`) is allowed too, and so is a
+command id built from a template.
 
 It does not catch: an `onError` that restores the wrong key or no key, an event handler that skips
-the version check, polling built from a helper it cannot see into, a fetch hidden behind a custom
-hook, a spinner drawn inside a component named `*Skeleton`, or a shortcut that breaks the six rules
-in a way text cannot show (focus not returned, single-letter keys with no off switch). Review covers
-those, and the push and rollback tests from the UI testing rules prove them at runtime.
+the version check, polling built from a helper it cannot see into or a `refetchInterval` read from a
+variable condition with no number in it, a fetch hidden behind a custom hook, a spinner drawn inside
+a component named `*Skeleton`, a pending component imported from another file (it fails it, since
+it cannot read it), or a shortcut that breaks the six rules in a way text cannot show (focus not
+returned, single-letter keys with no off switch). Review covers those, and the push and rollback
+tests from the UI testing rules prove them at runtime.

@@ -14,15 +14,19 @@ so a short event log on the server closes the gap.
 
 ```ts
 /** One change, as the server sends it in the `data:` line of an event named `change`. */
-type ChangeEvent = {
-  id: string; // also the SSE `id:` field, ordered
-  entity: 'issue' | 'project';
-  key: string; // the record's id
-  op: 'upsert' | 'delete';
-  row?: Issue | Project; // the full row after the change, when there is one
-  version: number; // the row's version after the change
-};
+export const changeEvent = z.object({
+  entity: z.enum(['issue', 'project']),
+  key: z.string(), // the record's id
+  op: z.enum(['upsert', 'delete']),
+  row: z.looseObject({ id: z.string(), version: z.number() }).optional(), // the full row, if any
+  version: z.number(), // the row's version after the change
+});
+export type ChangeEvent = z.infer<typeof changeEvent>;
 ```
+
+The SSE `id:` field carries the event's place in the server's order; the client reads it as
+`message.lastEventId`. Parse every event with the schema instead of asserting its type: a malformed
+event then fails loudly in one place, and no type assertion is needed.
 
 A full row makes the sender's own echo harmless: applying it again changes nothing.
 
@@ -43,18 +47,21 @@ Wrong: overwrite whatever is cached, and patch the list by hand.
 source.onmessage = (message) => {
   const event = JSON.parse(message.data);
   client.setQueryData(issueKeys.detail(event.key), event.row); // an older event wins
-  client.setQueryData(issueKeys.list(), (rows) => [...rows, event.row]); // wrong sort, duplicates
+  client.setQueryData<Issue[]>(issueKeys.list(), (rows = []) => [...rows, event.row]); // wrong sort, duplicates
 };
 ```
 
 Right: keep the newer version, invalidate the rest.
 
 ```ts
-function applyChange(client: QueryClient, event: ChangeEvent): void {
+type Versioned = { id: string; version: number };
+
+export function applyChange(client: QueryClient, event: ChangeEvent): void {
   const detail = keysFor(event.entity).detail(event.key);
-  if (event.row !== undefined) {
-    client.setQueryData<Issue | Project>(detail, (old) =>
-      old !== undefined && event.version > old.version ? event.row : old,
+  const row = event.row;
+  if (row !== undefined) {
+    client.setQueryData<Versioned>(detail, (old) =>
+      old !== undefined && row.version > old.version ? row : old,
     );
   }
   if (event.op === 'delete') client.removeQueries({ queryKey: detail });
@@ -79,7 +86,9 @@ with no sign.
 
 ```ts
 const source = new EventSource('/api/events');
-source.addEventListener('change', (m) => applyChange(client, JSON.parse(m.data)));
+source.addEventListener('change', (m) =>
+  applyChange(client, changeEvent.parse(JSON.parse(m.data))),
+);
 ```
 
 Right: reconnect after a refused connection, with backoff, from the last id.
@@ -96,7 +105,7 @@ export function connectChanges(client: QueryClient, url = '/api/events'): () => 
     source.onopen = () => (attempt = 0);
     source.addEventListener('change', (message) => {
       lastId = message.lastEventId;
-      applyChange(client, JSON.parse(message.data) as ChangeEvent);
+      applyChange(client, changeEvent.parse(JSON.parse(message.data)));
     });
     source.addEventListener('reset', () => void client.invalidateQueries());
     source.onerror = () => {

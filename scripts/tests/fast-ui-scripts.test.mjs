@@ -308,3 +308,114 @@ describe('check-fast-ui command line', () => {
     assert.equal(run('--nope').status, 2);
   });
 });
+
+describe('check-fast-ui review round 1', () => {
+  const registryOf = (body) => readRegistry('commands.ts', body) ?? [];
+
+  it('lets one command list the same key once per platform', () => {
+    const commands = registryOf(
+      "export const commands = [{ id: 'palette.open', keys: 'mod+k, ctrl+k', scope: 'global' }];",
+    );
+    assert.deepEqual(
+      checkRegistry(commands).map((f) => f.code),
+      [],
+    );
+  });
+
+  it('reads only top-level properties, and keys written as an array', () => {
+    const [command] = registryOf(
+      "export const commands = [\n  { run: () => assign({ id: 'x', scope: 'list', keys: '' }), id: 'issue.assign', keys: ['i', 'a'], scope: 'issue' },\n];",
+    );
+    assert.deepEqual(command && { id: command.id, keys: command.keys, scope: command.scope }, {
+      id: 'issue.assign',
+      keys: 'i, a',
+      scope: 'issue',
+    });
+  });
+
+  it('finds a registry whose type annotation holds an arrow', () => {
+    const commands = registryOf(
+      "export const commands: { id: string; keys: string; run: () => void }[] = [\n  { id: 'a', keys: 'x', run: go },\n];",
+    );
+    assert.deepEqual(
+      commands.map((c) => c.id),
+      ['a'],
+    );
+  });
+
+  it('reads a URL in JSX text as text, not as the start of a comment', () => {
+    assert.deepEqual(
+      codes('const a = <p>https://example.test</p>; const q = client.ensureQueryData(o);'),
+      ['deprecated-loader'],
+    );
+  });
+
+  it('skips refetchInterval in types, strings, patterns and conditions that never poll', () => {
+    assert.deepEqual(codes('type Options = { refetchInterval: number | false };'), []);
+    assert.deepEqual(codes('interface Options { refetchInterval: number }'), []);
+    assert.deepEqual(codes('type Options = { refetchInterval: PollSetting };'), []);
+    assert.deepEqual(codes('const help = "set refetchInterval: 5000 to poll";'), []);
+    assert.deepEqual(codes('const { refetchInterval } = options;'), []);
+    assert.deepEqual(
+      codes('useQuery({ queryKey: k, queryFn, refetchInterval: live ? false : undefined });'),
+      [],
+    );
+  });
+
+  it('still fails a condition with a number branch', () => {
+    assert.deepEqual(
+      codes('useQuery({ queryKey: k, queryFn, refetchInterval: live ? false : 5_000 });'),
+      ['refetch-interval'],
+    );
+  });
+
+  it('ignores comments beside a pending component and reads the shorthand', () => {
+    assert.deepEqual(
+      codes(
+        "createFileRoute('/a')({ pendingComponent: () => <ListSkeleton /> /* was a Spinner */ });",
+      ),
+      [],
+    );
+    assert.deepEqual(
+      codes(
+        "const pendingComponent = () => <Spinner />;\ncreateFileRoute('/a')({ pendingComponent });",
+      ),
+      ['spinner-pending'],
+    );
+    assert.deepEqual(
+      codes("const pendingComponent = ListSkeleton;\ncreateFileRoute('/a')({ pendingComponent });"),
+      [],
+    );
+    assert.deepEqual(
+      codes(
+        "import { pendingComponent } from './pending';\ncreateFileRoute('/a')({ pendingComponent });",
+      ),
+      ['spinner-pending'],
+    );
+  });
+
+  for (const keys of ['control+option+v', 'control+alt+m']) {
+    it(`fails the VoiceOver key ${keys}`, () => {
+      assert.notEqual(reservedReason(keys.split('+')), null);
+    });
+  }
+
+  it('skips a command id built from a template', () => {
+    assert.deepEqual(
+      codes('const b = <Button onClick={() => runCommand(`issue.${kind}`)} />;'),
+      [],
+    );
+  });
+
+  it('fails when several registries are found and none is named', () => {
+    const root = join(dir, 'tworeg');
+    mkdirSync(join(root, 'a'), { recursive: true });
+    mkdirSync(join(root, 'b'), { recursive: true });
+    writeFileSync(join(root, 'a/commands.ts'), "export const commands = [{ id: 'x', keys: 'x' }];");
+    writeFileSync(join(root, 'b/commands.ts'), "export const commands = [{ id: 'y', keys: 'y' }];");
+    writeFileSync(join(root, 'a/b.tsx'), "const b = <Button onClick={() => runCommand('x')} />;");
+    const run = spawnSync(process.execPath, [script, root], { encoding: 'utf8' });
+    assert.equal(run.status, 1);
+    assert.match(run.stdout, /registry-missing: found 2 commands\.ts files/);
+  });
+});

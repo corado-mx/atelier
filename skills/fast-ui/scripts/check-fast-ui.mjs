@@ -5,7 +5,8 @@
 // registry that binds safe keys. It reads text, not types: it catches honest mistakes, not code
 // written to hide from it.
 // Usage: node check-fast-ui.mjs [<folder-or-file>...] [--registry <file>] [--json]
-//   With no path it reads `src`. The registry is the first `commands.ts(x)` found, unless given.
+//   With no path it reads `src`. The registry is the one `commands.ts(x)` under the paths, or the
+//   file `--registry` names; several `commands.ts` files without `--registry` is an error.
 // Exit codes: 0 every check passes, 1 at least one failure or nothing to check, 2 usage error.
 
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
@@ -26,7 +27,8 @@ export const RULES = {
   'hotkey-literal': '`useHotkeys` binds keys from the command registry, never a literal key',
   'action-unregistered':
     'An `onClick` or `onSelect` calls `runCommand` with a registered id, or forwards an `on…` prop',
-  'registry-missing': 'Actions and shortcuts exist, so a command registry (`commands.ts`) exists',
+  'registry-missing':
+    'Actions and shortcuts exist, so exactly one command registry (`commands.ts` or `--registry`) exists',
   'command-no-keys': 'Every registry command has a shortcut in `keys`',
   'command-duplicate-id': 'Registry ids are unique',
   'command-key-conflict': 'No two commands bind the same key where both scopes are active',
@@ -144,7 +146,7 @@ export function mask(source) {
   while (i < n) {
     const ch = source[i];
     const next = source[i + 1];
-    if (ch === '/' && next === '/') {
+    if (ch === '/' && next === '/' && !/\w:$/.test(source.slice(Math.max(0, i - 2), i))) {
       const end = source.indexOf('\n', i);
       const stop = end === -1 ? n : end;
       blank(code, i, stop);
@@ -342,33 +344,80 @@ function valueEnd(code, from) {
  */
 export function readRegistry(file, source) {
   const { code, bare } = mask(source);
-  const start = /\bcommands\b\s*(?::[^=;]+)?=\s*\[/.exec(code);
-  if (start === null) return null;
-  const open = start.index + start[0].length - 1;
+  const open = registryArray(code);
+  if (open === -1) return null;
   const close = matchClose(code, open);
   /** @type {Command[]} */
   const found = [];
   for (let k = open + 1; k < close; k += 1) {
     if (code[k] !== '{' || !atTopLevel(code, open, k)) continue;
     const end = matchClose(code, k);
-    const entry = bare.slice(k, end + 1);
-    /**
-     * Reads one string property of the entry.
-     * @param {string} name Property name.
-     * @returns {string | null} Its value, or null.
-     */
-    const prop = (name) =>
-      new RegExp(`\\b${name}\\s*:\\s*(['"\`])([^'"\`]*)\\1`).exec(entry)?.[2] ?? null;
+    const props = topLevelStrings(code, bare, k, end);
     found.push({
-      id: prop('id') ?? '',
-      keys: prop('keys') ?? '',
-      scope: prop('scope') ?? 'global',
+      id: props.get('id') ?? '',
+      keys: props.get('keys') ?? '',
+      scope: props.get('scope') ?? 'global',
       file,
       line: lineOf(source, k),
     });
     k = end;
   }
   return found;
+}
+
+/**
+ * Finds the `[` that opens the `commands` array, past any type annotation, `=>` included.
+ * @param {string} code Masked code.
+ * @returns {number} Offset of the `[`, or -1.
+ */
+function registryArray(code) {
+  for (const m of code.matchAll(/\b(?:const|let|var)\s+commands\b\s*/g)) {
+    let k = m.index + m[0].length;
+    if (code[k] === ':') {
+      let angle = 0;
+      for (k += 1; k < code.length; k += 1) {
+        const c = code[k] ?? '';
+        if (c in PAIRS) k = matchClose(code, k);
+        else if (c === '<') angle += 1;
+        else if (c === '>' && code[k - 1] !== '=') angle -= 1;
+        else if (c === '=' && angle <= 0 && code[k + 1] !== '>' && code[k + 1] !== '=') break;
+        else if (c === ';') break;
+      }
+    }
+    const rest = /^=\s*\[/.exec(code.slice(k));
+    if (rest !== null) return k + rest[0].length - 1;
+  }
+  return -1;
+}
+
+/**
+ * Reads the string, or string-array, properties written directly in an object literal.
+ * @param {string} code Masked code.
+ * @param {string} bare Code without comments.
+ * @param {number} open Offset of the object's `{`.
+ * @param {number} close Offset of its `}`.
+ * @returns {Map<string, string>} Each property's text; an array's strings joined with commas.
+ */
+function topLevelStrings(code, bare, open, close) {
+  /** @type {Map<string, string>} */
+  const props = new Map();
+  for (const m of code.slice(open + 1, close).matchAll(/(?<![\w$.])(\w+)\s*:\s*/g)) {
+    const at = open + 1 + m.index;
+    if (!atTopLevel(code, open, at) || props.has(m[1] ?? '')) continue;
+    const from = at + m[0].length;
+    const single = /^(['"`])([^'"`]*)\1/.exec(bare.slice(from, close));
+    if (single !== null) {
+      props.set(m[1] ?? '', single[2] ?? '');
+      continue;
+    }
+    if (code[from] === '[') {
+      const items = bare.slice(from + 1, matchClose(code, from));
+      const strings = [...items.matchAll(/(['"`])([^'"`]*)\1/g)].map((x) => x[2] ?? '');
+      if (/^[\s,]*$/.test(items.replace(/(['"`])[^'"`]*\1/g, '')))
+        props.set(m[1] ?? '', strings.join(', '));
+    }
+  }
+  return props;
 }
 
 /**
@@ -395,7 +444,8 @@ export function reservedReason(parts) {
   const hasMod = modifiers.some((m) => MOD.has(m));
   if (parts.some((p) => SCREEN_READER_KEYS.has(p)))
     return 'screen readers own Caps Lock, Insert and Scroll Lock';
-  if (modifiers.includes('ctrl') && (modifiers.includes('alt') || modifiers.includes('option'))) {
+  const control = modifiers.includes('ctrl') || modifiers.includes('control');
+  if (control && (modifiers.includes('alt') || modifiers.includes('option'))) {
     return 'Control+Option belongs to VoiceOver';
   }
   if (modifiers.length > 0 && FOCUS_KEYS.has(key))
@@ -471,6 +521,7 @@ export function checkRegistry(commands) {
       const key = conflictKey(parts);
       const clash = bound.find(
         (b) =>
+          b.id !== command.id &&
           b.key === key &&
           (b.scope === command.scope || b.scope === 'global' || command.scope === 'global'),
       );
@@ -485,6 +536,101 @@ export function checkRegistry(commands) {
     }
   }
   return failures;
+}
+
+/**
+ * Finds each `name:` property key in code, written plain or quoted, outside strings and comments.
+ * @param {string} code Masked code.
+ * @param {string} bare Code without comments.
+ * @param {string} name Property name.
+ * @returns {{ key: number, value: number }[]} Offsets of each key and of its value.
+ */
+function propertyKeys(code, bare, name) {
+  /** @type {{ key: number, value: number }[]} */
+  const found = [];
+  for (const m of code.matchAll(new RegExp(`(?<![\\w$.])${name}\\s*:\\s*`, 'g'))) {
+    found.push({ key: m.index, value: m.index + m[0].length });
+  }
+  for (const m of bare.matchAll(new RegExp(`(['"])${name}\\1\\s*:\\s*`, 'g'))) {
+    const end = m.index + name.length + 1;
+    if (code[m.index] === m[1] && code[end] === m[1]) {
+      found.push({ key: m.index, value: m.index + m[0].length });
+    }
+  }
+  return found;
+}
+
+/**
+ * Tells whether an offset sits in a type alias or an interface, not in an object value.
+ * @param {string} code Masked code.
+ * @param {number} at Offset of a property key.
+ * @returns {boolean} True in a type.
+ */
+function inTypeLiteral(code, at) {
+  for (let open = enclosingOpen(code, at); open !== -1; open = enclosingOpen(code, open)) {
+    const before = code.slice(Math.max(0, open - 200), open);
+    if (/\b(?:type\s+\w+(?:<[^>]*>)?\s*=|interface\s+\w+[^{;]*)\s*$/.test(before)) return true;
+    if (/[=(,]\s*$|\breturn\s*$|=>\s*$/.test(before)) return false;
+  }
+  return false;
+}
+
+/**
+ * Tells whether a `refetchInterval` value can poll: anything but `false`, a type, or a condition
+ * whose branches are never a number.
+ * @param {string} value The value's text.
+ * @returns {boolean} True when it can poll.
+ */
+function pollsWith(value) {
+  if (/^false$/.test(value)) return false;
+  if (/^(?:number|boolean|false|true|undefined|null|[\s|])+$/.test(value)) return false;
+  const ternary = /^[^?]+\?([^:]+):(.+)$/s.exec(value);
+  if (ternary !== null)
+    return [ternary[1], ternary[2]].some((branch) => /^\s*\d[\d_.]*\s*$/.test(branch ?? ''));
+  return true;
+}
+
+/**
+ * Tells whether braces open a destructuring pattern, not an object.
+ * @param {string} code Masked code.
+ * @param {number} open Offset of the `{`.
+ * @returns {boolean} True for a pattern.
+ */
+function isPattern(code, open) {
+  const after = code.slice(matchClose(code, open) + 1, matchClose(code, open) + 40);
+  return (
+    /^\s*(?:=(?![=>])|:\s*[\w{[(]|from\b)/.test(after) ||
+    /\b(?:const|let|var|import|export|type)\s*$/.test(code.slice(Math.max(0, open - 10), open))
+  );
+}
+
+/**
+ * Reads what a name is declared as in the file: a variable's value or a function's body.
+ * @param {string} code Masked code.
+ * @param {string} bare Code without comments.
+ * @param {string} name The name.
+ * @returns {string | null} The text, or null when the file does not declare it.
+ */
+function declaredValue(code, bare, name) {
+  const variable = new RegExp(`\\b(?:const|let|var)\\s+${name}\\s*(?::[^=]+)?=\\s*`).exec(code);
+  if (variable !== null) {
+    const from = variable.index + variable[0].length;
+    let end = from;
+    for (; end < code.length && code[end] !== ';'; end += 1) {
+      const c = code[end] ?? '';
+      if (c in PAIRS) end = matchClose(code, end);
+      else if (
+        c === '\n' &&
+        /^\s*(?:export|const|let|var|function|type|interface)\b/.test(code.slice(end + 1))
+      )
+        break;
+    }
+    return bare.slice(from, end).trim();
+  }
+  const fn = new RegExp(`\\bfunction\\s+${name}\\s*\\(`).exec(code);
+  if (fn === null) return null;
+  const body = code.indexOf('{', matchClose(code, fn.index + fn[0].length - 1));
+  return body === -1 ? null : bare.slice(body, matchClose(code, body) + 1);
 }
 
 /**
@@ -508,21 +654,15 @@ export function checkSource(file, source, registered) {
     failures.push({ code: ruleCode, file, line: lineOf(source, at), message });
   let actions = 0;
 
-  for (const m of bare.matchAll(/(?:\brefetchInterval\b|(['"])refetchInterval\1)\s*:\s*/g)) {
-    const rest = code.slice(m.index + m[0].length, m.index + m[0].length + 6);
-    if (!/^false\b/.test(rest))
-      add(
-        'refetch-interval',
-        m.index,
-        'refetchInterval polls; apply server-sent events to the cache instead',
-      );
+  const poll = 'refetchInterval polls; apply server-sent events to the cache instead';
+  for (const at of propertyKeys(code, bare, 'refetchInterval')) {
+    if (inTypeLiteral(code, at.key)) continue;
+    const value = bare.slice(at.value, valueEnd(code, at.value)).trim();
+    if (pollsWith(value)) add('refetch-interval', at.key, poll);
   }
   for (const m of code.matchAll(/[{,]\s*refetchInterval\s*(?=[,}])/g)) {
-    add(
-      'refetch-interval',
-      m.index,
-      'refetchInterval polls; apply server-sent events to the cache instead',
-    );
+    const open = enclosingOpen(code, m.index + 1);
+    if (open !== -1 && !isPattern(code, open)) add('refetch-interval', m.index, poll);
   }
   for (const m of code.matchAll(/\bsetInterval\s*\(/g)) {
     const open = m.index + m[0].length - 1;
@@ -572,16 +712,30 @@ export function checkSource(file, source, registered) {
       );
     }
   }
-  for (const m of code.matchAll(/\b(?:defaultPendingComponent|pendingComponent)\s*:\s*/g)) {
-    const from = m.index + m[0].length;
-    const value = source.slice(from, valueEnd(code, from)).trim();
+  /**
+   * Fails a pending component that is not a skeleton.
+   * @param {string} value Its text, comments removed.
+   * @param {number} at Offset for the message.
+   */
+  const pending = (value, at) => {
     const named = /^[\w.]+$/.test(value);
     if (named ? !/Skeleton/.test(value) : !/Skeleton/.test(value) || SPINNER.test(value)) {
       add(
         'spinner-pending',
-        m.index,
+        at,
         `the pending component ${named ? value : 'shown'} is not a skeleton of the page`,
       );
+    }
+  };
+  for (const name of ['pendingComponent', 'defaultPendingComponent']) {
+    for (const at of propertyKeys(code, bare, name)) {
+      if (inTypeLiteral(code, at.key)) continue;
+      pending(bare.slice(at.value, valueEnd(code, at.value)).trim(), at.key);
+    }
+    for (const m of code.matchAll(new RegExp(`[{,]\\s*${name}\\s*(?=[,}])`, 'g'))) {
+      const open = enclosingOpen(code, m.index + 1);
+      if (open === -1 || isPattern(code, open)) continue;
+      pending(declaredValue(code, bare, name) ?? name, m.index);
     }
   }
   for (const m of code.matchAll(/\buseHotkeys\s*\(\s*(['"`])?/g)) {
@@ -614,7 +768,7 @@ export function checkSource(file, source, registered) {
       }
       for (const call of calls) {
         const id = call[2];
-        if (id !== undefined && registered !== null && !registered.has(id)) {
+        if (id !== undefined && !id.includes('${') && registered !== null && !registered.has(id)) {
           add('action-unregistered', m.index, `runCommand("${id}") names no registry command`);
         }
       }
@@ -717,7 +871,15 @@ export function main(argv) {
     registryArg !== undefined
       ? [registryArg]
       : files.filter((f) => /^commands\.[cm]?[jt]sx?$/.test(basename(f)));
-  const { commands, failures } = checkFiles(files, registryFiles);
+  const { commands, failures } = checkFiles(files, registryFiles.length > 1 ? [] : registryFiles);
+  if (registryFiles.length > 1) {
+    failures.push({
+      code: 'registry-missing',
+      file: registryFiles.join(', '),
+      line: 0,
+      message: `found ${registryFiles.length} commands.ts files; keep one registry, or name it with --registry`,
+    });
+  }
   if (files.length === 0) {
     failures.push({
       code: 'no-files',

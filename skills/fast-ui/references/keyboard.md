@@ -14,6 +14,7 @@ impossible, and a test can prove every action has a key.
 ```ts
 // src/commands.ts
 export type CommandScope = 'global' | 'issue' | 'list';
+export type CommandContext = { issueId?: string };
 
 export type Command = {
   id: string;
@@ -35,10 +36,12 @@ export const commands = [
   { id: 'issue.assignToMe', title: 'Assign to me', keys: 'i', scope: 'issue', run: assignToMe },
 ] as const satisfies readonly Command[];
 
-export type CommandId = (typeof commands)[number]['id'];
+export type RegisteredCommand = (typeof commands)[number];
+export type CommandId = RegisteredCommand['id'];
 
 export function runCommand(id: CommandId, context: CommandContext = {}): void {
-  commandById(id).run(context);
+  const command: Command | undefined = commands.find((entry) => entry.id === id);
+  command?.run(context);
 }
 ```
 
@@ -50,11 +53,13 @@ that runs.
 - **Palette:** shadcn's `command` component (`CommandDialog`, `CommandInput`, `CommandItem`), one
   item per registry entry in scope, with its `<Kbd>` hint. The palette can also search records
   already in the Query cache (`client.getQueriesData`).
-- **Shortcuts:** one small component per entry, so hooks are never called in a loop.
+- **Shortcuts:** one small component per entry, so hooks are never called in a loop. Type the
+  entry as `RegisteredCommand`, not `Command`: its `id` is then a `CommandId` that `runCommand`
+  accepts.
 
 ```tsx
-function CommandHotkey({ command }: { command: Command }) {
-  const singleKeys = useSettings((s) => s.singleKeyShortcuts);
+function CommandHotkey({ command }: { command: RegisteredCommand }) {
+  const singleKeys = useSettings((settings) => settings.singleKeyShortcuts);
   useHotkeys(command.keys, () => runCommand(command.id), {
     scopes: [command.scope],
     description: command.title,
@@ -69,6 +74,29 @@ export function CommandHotkeys() {
 }
 ```
 
+- **Scopes:** a hotkey with `scopes` fires only while that scope is active, and only a
+  `HotkeysProvider` makes a scope active. Without one, every scoped hotkey stays off. Wrap the app
+  once, and let each screen turn its own scope on while it is shown:
+
+```tsx
+export function AppShell({ children }: { children: ReactNode }) {
+  return (
+    <HotkeysProvider initiallyActiveScopes={['global']}>
+      <CommandHotkeys />
+      {children}
+    </HotkeysProvider>
+  );
+}
+
+export function useCommandScope(scope: CommandScope): void {
+  const { enableScope, disableScope } = useHotkeysContext();
+  useEffect(() => {
+    enableScope(scope);
+    return () => disableScope(scope);
+  }, [scope, enableScope, disableScope]);
+}
+```
+
 - **Hints:** `keyHint(id)` renders the keys for the user's platform (⌘ on macOS, Ctrl elsewhere).
   Put it in `<Kbd>` beside the action in menus and tooltips, and set `aria-keyshortcuts` on the
   control.
@@ -76,15 +104,15 @@ export function CommandHotkeys() {
 Wrong: a shortcut bound where it is used, and a button that calls its handler directly.
 
 ```tsx
-useHotkeys('a', archiveProject);
-<Button onClick={archiveProject}>Archive</Button>;
+useHotkeys('i', assignToMe);
+<Button onClick={assignToMe}>Assign to me</Button>;
 ```
 
 Right: the button and the key both go through the registry.
 
 ```tsx
-<Button onClick={() => runCommand('project.archive', { projectId })} aria-keyshortcuts="Shift+A">
-  Archive <Kbd>{keyHint('project.archive')}</Kbd>
+<Button onClick={() => runCommand('issue.assignToMe', { issueId })} aria-keyshortcuts="I">
+  Assign to me <Kbd>{keyHint('issue.assignToMe')}</Kbd>
 </Button>
 ```
 
