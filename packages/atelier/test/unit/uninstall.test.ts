@@ -16,7 +16,11 @@ import { context, machine, REPO } from '../src/kit.ts';
  * @returns The envelope and exit code.
  */
 async function run(command: Runnable, files: ReturnType<typeof machine>, ...argv: string[]) {
-  const line = readCommandLine([command.name, ...argv], () => command.flags);
+  // Install names every provider unless a test names its own.
+  const providers = ['--claude', '--antigravity', '--codex'];
+  const named = argv.some((a) => providers.includes(a));
+  const flags = command.name === 'install' && !named ? [...providers, ...argv] : argv;
+  const line = readCommandLine([command.name, ...flags], () => command.flags);
   return command.execute(line, context(files));
 }
 
@@ -51,7 +55,7 @@ describe('uninstall', () => {
     expect(exit).toBe(0);
     expect(snapshot(files)).toEqual(before);
     expect(envelope.data).toMatchObject({
-      cleaned: ['.claude/settings.json', '.mcp.json', '.gitignore'],
+      cleaned: ['.claude/settings.json', '.gitignore'],
     });
   });
 
@@ -91,11 +95,12 @@ describe('uninstall', () => {
   it('refuses, and changes nothing, when a kit entry was changed by hand', async () => {
     const files = machine(USER);
     await run(installCmd, files);
-    const mcp = JSON.parse(files.text(`${REPO}/.mcp.json`) ?? '{}') as {
-      mcpServers: Record<string, unknown>;
-    };
-    mcp.mcpServers['atelier-linear'] = { type: 'http', url: 'https://mine.test' };
-    files.write(`${REPO}/.mcp.json`, JSON.stringify(mcp), REPO);
+    const hooks = JSON.parse(files.text(`${REPO}/.agents/hooks.json`) ?? '{}') as Record<
+      string,
+      unknown
+    >;
+    hooks['atelier-guard'] = { Stop: [{ type: 'command', command: 'node mine.mjs' }] };
+    files.write(`${REPO}/.agents/hooks.json`, JSON.stringify(hooks), REPO);
     files.changed.length = 0;
     const { envelope, exit } = await run(uninstallCmd, files);
     expect(exit).toBe(1);
@@ -135,7 +140,7 @@ describe('uninstall', () => {
     const failing = {
       ...files,
       write(path: string, data: Uint8Array | string, root: string) {
-        if (path.endsWith('.mcp.json')) throw new Error('EACCES: permission denied');
+        if (path.endsWith('.gitignore')) throw new Error('EACCES: permission denied');
         files.write(path, data, root);
       },
     };
@@ -146,7 +151,7 @@ describe('uninstall', () => {
     });
     expect(exit).toBe(1);
     expect(envelope.refusals.map((r) => r.code)).toEqual(['partial']);
-    expect(envelope.refusals[0]?.message).toContain('stopped at .mcp.json');
+    expect(envelope.refusals[0]?.message).toContain('stopped at .gitignore');
     expect(files.exists(`${REPO}/atelier.lock.json`)).toBe(true);
     const again = await run(uninstallCmd, files);
     expect(again.exit).toBe(0);
@@ -241,6 +246,7 @@ describe('uninstall', () => {
       hooks: { Stop: [lookalike] },
     });
     expect(files.exists(`${REPO}/.agents/hooks.json`)).toBe(false);
+    expect(files.exists(`${REPO}/.codex/hooks.json`)).toBe(false);
   });
 
   it('skips a package folder whose name the lock could not hold, so uninstall still works', async () => {

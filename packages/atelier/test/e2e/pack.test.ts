@@ -160,12 +160,12 @@ describe('the packed CLI', () => {
       },
     ],
   ])(
-    'installs into %s for both hosts, doctor is green, and uninstall restores it',
+    'installs into %s for every provider, doctor is green, and uninstall restores it',
     (name, files) => {
       const repo = scratch(name.replaceAll(' ', '-'), files);
       const before = snapshot(repo);
 
-      const installed = atelier(repo, 'install', '--json');
+      const installed = atelier(repo, 'install', '--claude', '--antigravity', '--codex', '--json');
       expect(installed.status, installed.output).toBe(0);
       const after = snapshot(repo);
       for (const path of [
@@ -175,6 +175,8 @@ describe('the packed CLI', () => {
         '.agents/plugins/atelier/agents/reviewer.md',
         '.claude/settings.json',
         '.agents/hooks.json',
+        '.codex/skills/atelier/using-atelier/SKILL.md',
+        '.codex/hooks.json',
         '.atelier/guard.mjs',
         'atelier.lock.json',
       ]) {

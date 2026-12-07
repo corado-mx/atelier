@@ -106,6 +106,7 @@ function plan(ctx: Context): { changes: Change[]; refusals: Notice[] } {
   for (const file of [
     SHARED_FILES.claudeSettings,
     SHARED_FILES.antigravityHooks,
+    SHARED_FILES.codexHooks,
     ...packages.map((dir) => `${dir}/${SHARED_FILES.claudeSettings}`),
   ]) {
     if (!byFile.has(file)) byFile.set(file, []);

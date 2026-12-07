@@ -451,7 +451,7 @@ export function foreignClaims(text: string | undefined, entries: readonly Locked
 
 /**
  * Takes out every hook registration in the kit's exact shape, whatever the lock says: a Claude Code
- * hook group that runs the guard, or the kit's Antigravity group. Uninstall runs it after removing
+ * or Codex hook group that runs the guard, or the kit's Antigravity group. Uninstall runs it after removing
  * the lock's entries, so a lock that lost its entries cannot leave a hook running a guard that is
  * gone (Claude Code and Codex would then block every tool call). Containers the sweep empties go too.
  * @param file The file, relative to the repository root.

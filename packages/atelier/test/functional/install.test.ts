@@ -145,7 +145,7 @@ describe('atelier uninstall', () => {
     };
     for (const [path, text] of Object.entries(user)) repo.write(path, text);
     const before = repo.snapshot();
-    expect((await repo.cli('install')).exit).toBe(0);
+    expect((await repo.cli('install', '--claude', '--antigravity', '--codex')).exit).toBe(0);
     expect(repo.snapshot()).not.toEqual(before);
     const result = await repo.cli('uninstall', '--json');
     expect(result.exit, result.stdout).toBe(0);
