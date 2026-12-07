@@ -50,7 +50,8 @@ still owed on the server. Podman 6 reads vendor defaults from `/usr/share/contai
 - Run each app as its own non-login service user, with linger on (`loginctl enable-linger <user>`)
   so its services start at boot.
 - Admin-managed units give change control, not containment: the service user can still shadow a
-  unit from `$XDG_CONFIG_HOME/containers/systemd/`. See [references/quadlet-systemd.md](references/quadlet-systemd.md).
+  unit from `$XDG_CONFIG_HOME/containers/systemd/`. See
+  [references/admin-managed-units.md](references/admin-managed-units.md).
 - Never switch to rootful just to bind ports 80 or 443; the proxy owns those.
 
 ## Steps
@@ -107,9 +108,9 @@ still owed on the server. Podman 6 reads vendor defaults from `/usr/share/contai
    `bws run -- sh -c 'printf %s "$API_DB_PASSWORD" | podman secret create api-db-password -'`.
    The unit names only the secret (`bws-secrets` covers this in depth where installed). Podman's
    file driver protects access but is not encryption at rest. See
-   [references/security-storage-secrets.md](references/security-storage-secrets.md).
+   [references/secrets-as-mounts.md](references/secrets-as-mounts.md).
 6. **Validate before live.** Run the generator dry-run on the staged folder and fix every error,
-   then the checker (last section). See [references/validation.md](references/validation.md):
+   then the checker (last section). See [references/validate-before-live.md](references/validate-before-live.md):
 
    ```sh
    QUADLET_UNIT_DIRS=<staged-folder> \
@@ -150,12 +151,17 @@ infrastructure guard is installed it asks as well; until then, this question is 
 
 ## References
 
-- [references/quadlet-systemd.md](references/quadlet-systemd.md): search paths, ownership, names,
-  dependencies, auto-update and rollback.
-- [references/validation.md](references/validation.md): the dry-run, systemd checks, runtime checks
-  and the report.
-- [references/security-storage-secrets.md](references/security-storage-secrets.md): hardening,
-  SELinux, mounts, secrets and limits.
+One rule each, with why, a wrong and a right example:
+
+- [admin-managed-units.md](references/admin-managed-units.md): search paths, ownership, linger
+- [install-not-enable.md](references/install-not-enable.md): `[Install]`, never `systemctl enable`
+- [digest-no-auto-update.md](references/digest-no-auto-update.md): pinning, auto-update, rollback
+- [health-gated-readiness.md](references/health-gated-readiness.md): `HealthCmd=` and `Notify=healthy`
+- [names-and-dependencies.md](references/names-and-dependencies.md): container names, references
+- [validate-before-live.md](references/validate-before-live.md): the dry-run and the report
+- [least-privilege.md](references/least-privilege.md): capabilities, SELinux, the API socket
+- [secrets-as-mounts.md](references/secrets-as-mounts.md): Podman secrets from `bws run`
+- [storage-and-backups.md](references/storage-and-backups.md): volumes, dumps, drills
 
 ## Check
 

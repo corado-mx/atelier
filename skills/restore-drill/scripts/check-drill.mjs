@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Checks a restore drill record: every field present, a known result, PASSED only with a snapshot
-// ID and timings, restores only into a scratch folder with --verify, a scratch database with no
-// named volume or published port, a next drill after the drill date, and nothing like a secret.
+// ID and timings, restores only into a scratch folder with --verify, and a scratch database that
+// is named, has --network none, publishes nothing, mounts only folders under Target, and is the
+// only container the drill execs into or stops. Also: a next drill after the drill date, and
+// nothing like a secret.
 // Usage: node check-drill.mjs <record.md> [--json]
 // Exit codes: 0 pass, 1 the record fails a rule, 2 usage error or unreadable file.
 
@@ -62,6 +64,62 @@ export function readFields(text) {
 }
 
 /**
+ * Returns each command on a line that starts where a pattern matches, up to the next `&&`, `||`,
+ * `;` or `|`.
+ * @param {string} line A logical line.
+ * @param {RegExp} pattern Where a command starts; must not be global.
+ * @returns {string[]} The commands.
+ */
+function commandsAfter(line, pattern) {
+  const global = new RegExp(pattern.source, 'g');
+  return [...line.matchAll(global)].map((m) => line.slice(m.index).split(/&&|\|\||;|\|/)[0]);
+}
+
+/**
+ * Replaces a leading `$VAR` or `${VAR}` with the value assigned earlier in the record.
+ * @param {string} path A path as written.
+ * @param {Map<string, string>} vars Assignments found in the record.
+ * @returns {string} The path with the variable replaced; an unknown variable becomes empty.
+ */
+function resolve(path, vars) {
+  const ref = /^["']?\$\{?(\w+)\}?(.*?)["']?$/.exec(path);
+  return ref === null ? path.replace(/["']/g, '') : `${vars.get(ref[1]) ?? ''}${ref[2]}`;
+}
+
+/** podman exec, stop, kill, rm and restart options that take a value. */
+const VALUE_OPTIONS = new Set([
+  '-e',
+  '--env',
+  '-u',
+  '--user',
+  '-w',
+  '--workdir',
+  '--env-file',
+  '--detach-keys',
+  '-t',
+  '--time',
+  '--preserve-fds',
+]);
+
+/**
+ * Finds the container a podman exec, stop, kill, rm or restart command names.
+ * @param {string} cmd The command, starting at `podman`.
+ * @returns {string | undefined} The first container name, or undefined when none is given.
+ */
+function containerArgument(cmd) {
+  const words = cmd.trim().split(/\s+/).slice(2);
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i];
+    if (word.startsWith('-')) {
+      if (VALUE_OPTIONS.has(word)) i += 1;
+      continue;
+    }
+    return word.replace(/["']/g, '');
+  }
+  return undefined;
+}
+
+/**
  * Checks a drill record.
  * @param {string} text The record's Markdown.
  * @returns {Finding[]} Findings; empty when the record passes.
@@ -118,25 +176,66 @@ export function checkDrill(text) {
       add('restore-no-target', `restore without --target: ${line.trim()}`);
       continue;
     }
-    const ref = /^["']?\$\{?(\w+)\}?(.*?)["']?$/.exec(t[1]);
-    const value = ref === null ? t[1] : `${vars.get(ref[1]) ?? ''}${ref[2]}`;
-    if (!isScratch(value))
+    if (!isScratch(resolve(t[1], vars)))
       add('restore-target-unsafe', `restore target ${t[1]} is not under /var/tmp or /tmp`);
     if (!/--verify\b/.test(line))
       add('restore-not-verified', `restore without --verify: ${line.trim()}`);
   }
+  const targetPath = target.split(/\s/)[0].replace(/["'`]/g, '');
+  /** @type {Set<string>} */
+  const drillContainers = new Set();
   for (const line of lines) {
-    if (!/\bpodman\s+run\b/.test(line)) continue;
-    if (/\s(?:-[a-zA-Z]*[pP](?=[\s=\d["'$[]|$)|--publish(?:-all)?\b)/.test(line))
-      add('scratch-db-published', 'the scratch database publishes a port');
-    if (
-      /\s(?:-v|--volume)[ =]+["']?[A-Za-z][\w.-]*:/.test(line) ||
-      /\s--mount[ =]+["']?\S*\btype=volume\b/.test(line)
-    ) {
-      add(
-        'named-volume-mounted',
-        'the scratch database mounts a named volume; mount the restored folder read-only',
-      );
+    for (const run of commandsAfter(line, /\bpodman\s+run\b/)) {
+      const name = /\s--name[ =]+["']?([\w.-]+)/.exec(run)?.[1];
+      if (name === undefined)
+        add('scratch-db-unnamed', 'give the scratch database a --name to clean up by');
+      else drillContainers.add(name);
+      if (!/\s--(?:network|net)[ =]+["']?none\b/.test(run)) {
+        add('scratch-db-networked', 'the scratch database needs --network none');
+      }
+      if (/\s(?:-[a-zA-Z]*[pP](?=[\s=\d["'$[]|$)|--publish(?:-all)?\b)/.test(run))
+        add('scratch-db-published', 'the scratch database publishes a port');
+      if (/\s--volumes-from\b/.test(run))
+        add('scratch-db-shares-volumes', "--volumes-from reaches another container's data");
+      const sources = [
+        ...[...run.matchAll(/\s(?:-v|--volume)[ =]+(\S+)/g)].map((m) => m[1].split(':')[0]),
+        ...[...run.matchAll(/\s--mount[ =]+(\S+)/g)].map((m) =>
+          /\btype=volume\b/.test(m[1])
+            ? 'named-volume'
+            : (/(?:^|,)["']?(?:src|source)=([^,]+)/.exec(m[1])?.[1] ?? ''),
+        ),
+      ];
+      for (const source of sources) {
+        const clean = source.replace(/["']/g, '');
+        if (/^[A-Za-z][\w.-]*$/.test(clean)) {
+          add(
+            'named-volume-mounted',
+            'the scratch database mounts a named volume; mount the restored folder read-only',
+          );
+          continue;
+        }
+        const resolved = resolve(clean, vars);
+        const base = resolved.split('$')[0];
+        const underTarget =
+          targetPath === '' ||
+          resolved === targetPath ||
+          resolved.startsWith(`${targetPath}/`) ||
+          (resolved.includes('$') && targetPath.startsWith(base));
+        if (!isScratch(resolved) || !underTarget) {
+          add('mount-outside-target', `the scratch database mounts ${source}, outside Target`);
+        }
+      }
+    }
+  }
+  for (const line of lines) {
+    for (const cmd of commandsAfter(line, /\bpodman\s+(?:exec|stop|kill|rm|restart)\b/)) {
+      const name = containerArgument(cmd);
+      if (name !== undefined && !drillContainers.has(name)) {
+        add(
+          'container-outside-drill',
+          `${cmd.trim().split(/\s+/).slice(0, 2).join(' ')} targets ${name}, not a container this drill started`,
+        );
+      }
     }
   }
 

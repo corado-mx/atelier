@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Checks restic backup files (job scripts, systemd units, runbooks) as one set: restic from the
-// checksummed upstream release, no secret on a command line or printed, scoped and previewed
-// retention, prune and check present, no remove-all, no live database folder, and a timer that
-// catches up after downtime.
+// checksummed upstream release; no secret on a command line, in a password file, in
+// EnvironmentFile= or printed; scoped and previewed retention, prune and check present; no
+// remove-all; no live database folder; and a timer that catches up after downtime. In Markdown
+// files only code (fenced blocks and inline code) is read.
 // Usage: node check-restic.mjs <file>... [--json]
 // Exit codes: 0 pass, 1 a rule fails, 2 usage error or unreadable file.
 
@@ -31,6 +32,59 @@ const SUBCOMMANDS = [
   'cat',
   'version',
 ];
+
+/** Options, global or per command, whose next word is a value rather than the subcommand. */
+const VALUE_OPTIONS = new Set([
+  '-r',
+  '--repo',
+  '--repository-file',
+  '-p',
+  '--password-file',
+  '--password-command',
+  '-o',
+  '--option',
+  '--cache-dir',
+  '--cacert',
+  '--tls-client-cert',
+  '--limit-upload',
+  '--limit-download',
+  '--pack-size',
+  '--compression',
+  '--key-hint',
+  '--host',
+  '-H',
+  '--tag',
+  '--path',
+]);
+
+/**
+ * Returns the code in a Markdown file: fenced blocks and inline code spans, one per line.
+ * @param {string} text Markdown.
+ * @returns {string} The code, joined by newlines.
+ */
+export function codeOnly(text) {
+  const fenced = [...text.matchAll(/^(```|~~~)[^\n]*\n([\s\S]*?)^\1[^\n]*$/gm)].map((m) => m[2]);
+  const prose = text.replace(/^(```|~~~)[\s\S]*?^\1[^\n]*$/gm, '');
+  const inline = [...prose.matchAll(/`([^`\n]+)`/g)].map((m) => m[1]);
+  return [...fenced, ...inline].join('\n');
+}
+
+/**
+ * Finds the subcommand among the words after `restic`, skipping options and their values.
+ * @param {string[]} words Words after `restic`.
+ * @returns {string | undefined} The subcommand, or undefined when the first plain word is not one.
+ */
+function subcommand(words) {
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i];
+    if (word.startsWith('-')) {
+      if (VALUE_OPTIONS.has(word)) i += 1;
+      continue;
+    }
+    return SUBCOMMANDS.includes(word) ? word : undefined;
+  }
+  return undefined;
+}
 
 /**
  * @typedef {object} Finding
@@ -70,7 +124,7 @@ export function resticCommands(lines) {
     starts.forEach((start, i) => {
       const segment = line.slice(start, starts[i + 1] ?? line.length).split(/&&|\|\||;/)[0];
       const words = segment.trim().split(/\s+/).slice(1);
-      const sub = words.find((w) => SUBCOMMANDS.includes(w));
+      const sub = subcommand(words);
       if (sub !== undefined) commands.push({ sub, line: segment });
     });
   }
@@ -100,14 +154,23 @@ export function checkRestic(text) {
   }
   if (
     /releases\/download\/[^\s]*restic/.test(text) &&
-    !/sha256sum[^\n]*(?:-c|--check)/.test(text)
+    !/sha256sum[^\n]*(?:-c|--check)|\bchecksum:\s*["']?sha256:/.test(text)
   ) {
     add('download-unchecked', 'the restic download is never checked against SHA256SUMS');
   }
   if (/--password[ =]/.test(text))
     add('password-on-command-line', 'a password is passed with --password');
+  if (
+    /--password-file\b|\bRESTIC_PASSWORD_FILE=/.test(text) ||
+    commands.some((c) => /\s-p\s/.test(c.line))
+  ) {
+    add('password-file', 'the password sits in a file; inject it with bws run instead');
+  }
+  if (/^\s*EnvironmentFile\s*=/m.test(text)) {
+    add('environment-file', 'EnvironmentFile= keeps secrets on disk; inject them with bws run');
+  }
   const literal =
-    /\b(RESTIC_PASSWORD|AWS_SECRET_ACCESS_KEY|B2_ACCOUNT_KEY)=(?!\$|["']\$)["']?[^\s"'$]/.exec(
+    /\b(RESTIC_PASSWORD|AWS_SECRET_ACCESS_KEY|B2_ACCOUNT_KEY|BWS_ACCESS_TOKEN)=(?!\$|["']\$)["']?[^\s"'$]/.exec(
       text,
     );
   if (literal !== null)
@@ -186,7 +249,8 @@ export function main(argv) {
   let text = '';
   for (const file of files) {
     try {
-      text += `${readFileSync(file, 'utf8')}\n`;
+      const content = readFileSync(file, 'utf8');
+      text += `${/\.(?:md|markdown)$/i.test(file) ? codeOnly(content) : content}\n`;
     } catch (error) {
       process.stderr.write(
         `cannot read ${file}: ${error instanceof Error ? error.message : String(error)}\n`,

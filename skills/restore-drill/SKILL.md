@@ -37,8 +37,9 @@ the shell, files and the reply. Start a clock before each step and record the se
    ID, time and paths. Rotate which snapshot and which data you test between drills.
 2. **Check space.** `restic stats <id> --mode restore-size` against `df -h /var/tmp`. Stop if the
    restore would leave less than 10% free.
-3. **Make the scratch folder.** `T=/var/tmp/restore-drill-$(date +%F)` then `mkdir "$T"`. Never
-   `mkdir -p`: an existing folder means an earlier drill was not cleaned up.
+3. **Make the scratch folder.** `T=/var/tmp/restore-drill-$(date +%F)` then `mkdir -m 0700 "$T"`:
+   restored files hold production data, so only the drill's user may read them. Never `mkdir -p`:
+   an existing folder means an earlier drill was not cleaned up.
 4. **Restore and verify.**
 
    ```sh
@@ -56,15 +57,17 @@ the shell, files and the reply. Start a clock before each step and record the se
    podman run -d --rm --name restore-drill-pg --network none \
      -e POSTGRES_HOST_AUTH_METHOD=trust -v "$T/<dump-folder>":/drill:ro,Z <postgres-image>@sha256:<digest>
    until podman exec restore-drill-pg pg_isready -U postgres; do sleep 2; done
-   time podman exec restore-drill-pg pg_restore -U postgres --create -d postgres --exit-on-error /drill/<file>.dump
+   time podman exec restore-drill-pg pg_restore -U postgres --create --no-owner --no-privileges -d postgres --exit-on-error /drill/<file>.dump
    ```
 
-   `--network none` and trust auth keep it unreachable and free of secrets. Never mount a named
-   volume or publish a port.
+   `--network none` and trust auth keep it unreachable and free of secrets. `--no-owner` and
+   `--no-privileges` restore without production's roles, which the scratch server does not have.
+   Mount only folders under the scratch folder; never mount a named volume or publish a port.
 
 7. **Compare row counts.** `podman exec restore-drill-pg psql -U postgres -d <db> -Atc 'select count(*) from <schema>.<table>'`
-   for every table that matters. Compare with the counts the backup job recorded; if it records
-   none, count live rows created before the snapshot time, and say which method you used.
+   for every table that matters. Compare with the counts the backup job recorded at dump time. If
+   it records none, ask the person for production's counts at the snapshot time; the drill never
+   runs a command in a live container. Say which source you used.
 8. **Clean up by handle.** `podman stop restore-drill-pg` (`--rm` removes it), then
    `rm -rf -- "$T"`, only after the record is written.
 9. **Write the record** from [references/drill-record.md](references/drill-record.md): `Result:`
@@ -92,6 +95,8 @@ node <this-skill-folder>/scripts/check-drill.mjs <record.md> --json
 
 It exits 1 and names the rule for a missing field, an unknown result, PASSED without a snapshot ID
 and a timing, a restore target that is not a fresh folder under `/var/tmp` or `/tmp`, a restore
-without `--target` or `--verify`, a named volume or published port on the scratch database, a
+without `--target` or `--verify`; a scratch database without a name or `--network none`, or with a
+published port, `--volumes-from` or a mount outside the scratch folder; an exec or stop on any
+container the drill did not start; a
 `Next drill:` date that is not after `Date:`, or a value that looks like a secret. The drill is done
 when the checker passes and the person has the record.

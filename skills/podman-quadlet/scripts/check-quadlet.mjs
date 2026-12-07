@@ -1,20 +1,29 @@
 #!/usr/bin/env node
-// Checks Podman Quadlet units (.container, .volume, .network) against the production rules:
-// image pinned by digest, no AutoUpdate=, no port on all interfaces, a health check gated with
-// Notify=healthy, an [Install] section, no secret in Environment=, no User= in [Service], and no
-// unit made by `podman generate systemd`.
+// Checks Podman Quadlet units (.container, .pod, .volume, .network), each with its drop-ins
+// (<unit>.d/*.conf), against the production rules: image pinned by digest, no auto-update, no
+// port on all interfaces, no host network, a health check gated with Notify=healthy, an [Install]
+// section, no secret in Environment= or in a URL, no User= in [Service], and no unit made by
+// `podman generate systemd`.
 // Usage: node check-quadlet.mjs <file-or-folder>... [--json]
 // Exit codes: 0 pass, 1 a unit fails a rule, 2 usage error, unreadable path or no unit found.
 
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 /** File extensions this checker reads. A `.service` file is read only to catch generated units. */
-export const UNIT_EXTENSIONS = ['.container', '.volume', '.network', '.service'];
+export const UNIT_EXTENSIONS = ['.container', '.pod', '.volume', '.network', '.service'];
 
 /** Section each Quadlet kind must have. */
-const KIND_SECTION = { '.container': 'Container', '.volume': 'Volume', '.network': 'Network' };
+const KIND_SECTION = {
+  '.container': 'Container',
+  '.pod': 'Pod',
+  '.volume': 'Volume',
+  '.network': 'Network',
+};
+
+/** A URL that carries a password: scheme://user:password@host. */
+const URL_PASSWORD = /\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/@]+@/i;
 
 /** Names in an Environment= key that mean the value is a secret. */
 const SECRET_NAME = /(?:PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY)/i;
@@ -76,6 +85,59 @@ function values(unit, section, key) {
 }
 
 /**
+ * Splits a systemd Environment= value into KEY=VALUE assignments, honouring double and single
+ * quotes. Words without `=` are not assignments and are left out.
+ * @param {string} value The value after `Environment=`.
+ * @returns {Array<{ name: string, value: string }>} The assignments.
+ */
+export function parseEnvironment(value) {
+  /** @type {string[]} */
+  const words = [];
+  let word = '';
+  /** @type {string | null} */
+  let quote = null;
+  let started = false;
+  for (const ch of value) {
+    if (quote !== null) {
+      if (ch === quote) quote = null;
+      else word += ch;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+      started = true;
+    } else if (/\s/.test(ch)) {
+      if (started) words.push(word);
+      word = '';
+      started = false;
+    } else {
+      word += ch;
+      started = true;
+    }
+  }
+  if (started) words.push(word);
+  return words
+    .filter((w) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(w))
+    .map((w) => ({ name: w.slice(0, w.indexOf('=')), value: w.slice(w.indexOf('=') + 1) }));
+}
+
+/**
+ * Reads a unit and appends its drop-ins (`<unit>.d/*.conf`, in name order), as systemd does.
+ * @param {string} file The unit file.
+ * @returns {string} The unit text followed by each drop-in's text.
+ */
+export function readWithDropIns(file) {
+  let text = readFileSync(file, 'utf8');
+  const dir = `${file}.d`;
+  if (existsSync(dir) && statSync(dir).isDirectory()) {
+    for (const name of readdirSync(dir)
+      .filter((n) => n.endsWith('.conf'))
+      .sort()) {
+      text += `\n${readFileSync(join(dir, name), 'utf8')}`;
+    }
+  }
+  return text;
+}
+
+/**
  * Tells whether a PublishPort= value binds every interface.
  * @param {string} value The value, such as `127.0.0.1:8080:8080` or `8080:8080`.
  * @returns {boolean} True when no specific host address is given.
@@ -126,6 +188,28 @@ export function checkUnit(file, text) {
       );
     }
   }
+  const kind = section;
+  for (const [name, entries] of unit.sections) {
+    for (const entry of entries) {
+      if (URL_PASSWORD.test(entry.value)) {
+        add(
+          'password-in-url',
+          `${entry.key}= in [${name}] holds a URL with a password; use a secret`,
+        );
+      }
+    }
+  }
+  if (values(unit, kind, 'Network').some((v) => v === 'host' || v.startsWith('host:'))) {
+    add('host-network', 'Network=host shares the host network; use a Quadlet network');
+  }
+  for (const port of values(unit, kind, 'PublishPort')) {
+    if (publishesOnAllInterfaces(port)) {
+      add(
+        'port-all-interfaces',
+        `PublishPort=${port} listens on every interface; bind 127.0.0.1 or a named address`,
+      );
+    }
+  }
   if (ext !== '.container') return findings;
 
   const images = values(unit, 'Container', 'Image');
@@ -144,14 +228,6 @@ export function checkUnit(file, text) {
       'auto-update-on',
       'AutoUpdate= or the io.containers.autoupdate label is set; production pins a digest and leaves auto-update off',
     );
-  }
-  for (const port of values(unit, 'Container', 'PublishPort')) {
-    if (publishesOnAllInterfaces(port)) {
-      add(
-        'port-all-interfaces',
-        `PublishPort=${port} listens on every interface; bind 127.0.0.1 or a named address`,
-      );
-    }
   }
   const oneshot = values(unit, 'Service', 'Type').includes('oneshot');
   const health = values(unit, 'Container', 'HealthCmd').filter((v) => v !== '' && v !== 'none');
@@ -174,10 +250,8 @@ export function checkUnit(file, text) {
     );
   }
   for (const env of values(unit, 'Container', 'Environment')) {
-    for (const pair of env.split(/\s+/)) {
-      const [name, ...rest] = pair.replace(/^["']|["']$/g, '').split('=');
-      const value = rest.join('=');
-      if (SECRET_NAME.test(name) && !/_FILE$/i.test(name) && !value.startsWith('/')) {
+    for (const { name } of parseEnvironment(env)) {
+      if (SECRET_NAME.test(name) && !/_(?:FILE|PATH)$/i.test(name)) {
         add('secret-in-environment', `Environment= sets ${name}; use Secret=<name>,type=mount`);
       }
     }
@@ -229,12 +303,12 @@ export function main(argv) {
     return 2;
   }
   if (files.length === 0) {
-    process.stderr.write('no .container, .volume, .network or .service file found\n');
+    process.stderr.write('no .container, .pod, .volume, .network or .service file found\n');
     return 2;
   }
   /** @type {Finding[]} */
   const findings = [];
-  for (const file of files) findings.push(...checkUnit(file, readFileSync(file, 'utf8')));
+  for (const file of files) findings.push(...checkUnit(file, readWithDropIns(file)));
   const ok = findings.length === 0;
   if (json) {
     process.stdout.write(`${JSON.stringify({ ok, files, findings })}\n`);

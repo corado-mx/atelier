@@ -9,9 +9,11 @@ import { fileURLToPath } from 'node:url';
 import {
   checkUnit,
   listUnits,
+  parseEnvironment,
   publishesOnAllInterfaces,
+  readWithDropIns,
 } from '../../skills/podman-quadlet/scripts/check-quadlet.mjs';
-import { checkRestic } from '../../skills/restic-backup/scripts/check-restic.mjs';
+import { checkRestic, codeOnly } from '../../skills/restic-backup/scripts/check-restic.mjs';
 import { preflight } from '../../skills/restic-backup/scripts/restic-preflight.mjs';
 import {
   checkDrill,
@@ -59,9 +61,9 @@ describe('check-quadlet', () => {
       .replace('127.0.0.1:8080:8080', '8080:8080')
       .replace('Notify=healthy', 'AutoUpdate=registry');
     assert.deepEqual(unitCodes('api.container', text), [
+      'port-all-interfaces',
       'image-not-pinned',
       'auto-update-on',
-      'port-all-interfaces',
       'not-health-gated',
     ]);
   });
@@ -174,10 +176,10 @@ describe('check-restic', () => {
     assert.deepEqual(resticCodes(`set -x\n${GOOD_RUNBOOK}`), ['secret-printed']);
   });
 
-  it('allows --password-file and --password-command', () => {
+  it('flags a password file but allows --password-command', () => {
     assert.deepEqual(
       resticCodes(`${GOOD_RUNBOOK}restic --password-file /run/pw --password-command x snapshots\n`),
-      [],
+      ['password-file'],
     );
   });
 
@@ -315,6 +317,7 @@ describe('check-drill', () => {
   it('flags unsafe targets and unverified restores, literal or through a variable', () => {
     assert.deepEqual(drillCodes(GOOD_RECORD.replace('T=/var/tmp/', 'T=/srv/')), [
       'restore-target-unsafe',
+      'mount-outside-target',
     ]);
     assert.deepEqual(drillCodes(`${GOOD_RECORD}restic restore latest --target / --verify\n`), [
       'restore-target-unsafe',
@@ -323,11 +326,12 @@ describe('check-drill', () => {
     assert.deepEqual(drillCodes(GOOD_RECORD.replace(' --verify', '')), ['restore-not-verified']);
     assert.deepEqual(drillCodes(GOOD_RECORD.replace('Target: /var/tmp', 'Target: /srv')), [
       'target-unsafe',
+      'mount-outside-target',
     ]);
   });
 
   it('flags a scratch database with a published port or a named volume, and secrets', () => {
-    assert.deepEqual(drillCodes(GOOD_RECORD.replace('--network none', '-p 5432:5432')), [
+    assert.deepEqual(drillCodes(GOOD_RECORD.replace('--rm', '--rm -p 5432:5432')), [
       'scratch-db-published',
     ]);
     assert.deepEqual(drillCodes(GOOD_RECORD.replace('"$T/x"', 'app-db-data')), [
@@ -358,10 +362,11 @@ describe('review fixes (PR #20)', () => {
     assert.equal(isScratch('"/var/tmp/restore-drill-$(date'), true);
     assert.deepEqual(drillCodes(GOOD_RECORD.replace('T=/var/tmp/', 'T=/tmp/../var/lib/')), [
       'restore-target-unsafe',
+      'mount-outside-target',
     ]);
     assert.deepEqual(
       drillCodes(GOOD_RECORD.replace('Target: /var/tmp/', 'Target: /tmp/../var/lib/')),
-      ['target-unsafe'],
+      ['target-unsafe', 'mount-outside-target'],
     );
   });
 
@@ -389,19 +394,22 @@ describe('review fixes (PR #20)', () => {
       '-dp 5432:5432',
     ]) {
       assert.deepEqual(
-        drillCodes(GOOD_RECORD.replace('--network none', flag)),
+        drillCodes(GOOD_RECORD.replace('--rm', `--rm ${flag}`)),
         ['scratch-db-published'],
         flag,
       );
     }
     assert.deepEqual(
-      drillCodes(
-        GOOD_RECORD.replace('--network none', '--mount type=volume,src=app-db-data,dst=/x'),
-      ),
+      drillCodes(GOOD_RECORD.replace('--rm', '--rm --mount type=volume,src=app-db-data,dst=/x')),
       ['named-volume-mounted'],
     );
     assert.deepEqual(
-      drillCodes(GOOD_RECORD.replace('--network none', '--mount type=bind,src=/var/tmp/d,dst=/x')),
+      drillCodes(
+        GOOD_RECORD.replace(
+          '--rm',
+          '--rm --mount type=bind,src=/var/tmp/restore-drill-2027-01-12/d,dst=/x',
+        ),
+      ),
       [],
     );
   });
@@ -455,5 +463,111 @@ describe('review fixes (PR #20)', () => {
       drillCodes(GOOD_RECORD.replace(/- Duration:.*/, '- Duration: 12 months ago')),
       ['passed-without-timing'],
     );
+  });
+});
+
+describe('security and second review fixes (PR #20)', () => {
+  it('B1: the scratch database needs --network none, a name, and mounts under Target only', () => {
+    assert.deepEqual(drillCodes(GOOD_RECORD.replace('--network none', '--network host')), [
+      'scratch-db-networked',
+    ]);
+    assert.deepEqual(drillCodes(GOOD_RECORD.replace('--rm', '--rm --volumes-from app-db')), [
+      'scratch-db-shares-volumes',
+    ]);
+    assert.deepEqual(
+      drillCodes(
+        GOOD_RECORD.replace('"$T/x"', '/var/lib/containers/storage/volumes/app-db-data/_data'),
+      ),
+      ['mount-outside-target'],
+    );
+    assert.deepEqual(drillCodes(GOOD_RECORD.replace('--name restore-drill-pg ', '')), [
+      'scratch-db-unnamed',
+    ]);
+  });
+
+  it('B1: exec and stop only the container the drill started', () => {
+    const exec =
+      'podman exec -u postgres restore-drill-pg psql -c "select 1"\npodman stop restore-drill-pg\n';
+    assert.deepEqual(drillCodes(`${GOOD_RECORD}${exec}`), []);
+    assert.deepEqual(drillCodes(`${GOOD_RECORD}podman exec app-db psql -c "select 1"\n`), [
+      'container-outside-drill',
+    ]);
+    assert.deepEqual(drillCodes(`${GOOD_RECORD}podman stop app-db\n`), ['container-outside-drill']);
+  });
+
+  it('S5: flags a password file, EnvironmentFile= and a literal bws token', () => {
+    assert.deepEqual(resticCodes(`${GOOD_RUNBOOK}restic -p /root/pw snapshots\n`), [
+      'password-file',
+    ]);
+    assert.deepEqual(resticCodes(`${GOOD_RUNBOOK}RESTIC_PASSWORD_FILE=/root/pw\n`), [
+      'password-file',
+    ]);
+    assert.deepEqual(resticCodes(`${GOOD_RUNBOOK}EnvironmentFile=/etc/restic/env\n`), [
+      'environment-file',
+    ]);
+    assert.deepEqual(resticCodes(`${GOOD_RUNBOOK}BWS_ACCESS_TOKEN=0.abc.def\n`), [
+      'secret-literal',
+    ]);
+  });
+
+  it('R4: reads only code in Markdown, skips option values, accepts an Ansible checksum', () => {
+    const md = 'Never run `restic forget --keep-daily 7` alone.\n\nWe run restic forget weekly.\n';
+    assert.equal(codeOnly(md), 'restic forget --keep-daily 7');
+    assert.equal(codeOnly('```sh\nrestic check\n```\nrestic prune in prose\n'), 'restic check\n');
+    assert.deepEqual(resticCodes(`${GOOD_RUNBOOK}restic snapshots --tag backup\n`), []);
+    assert.deepEqual(resticCodes(`${GOOD_RUNBOOK}restic -r /srv/forget snapshots\n`), []);
+    const ansible = GOOD_RUNBOOK.replace(/sha256sum.*\n/, '    checksum: "sha256:abc"\n');
+    assert.deepEqual(resticCodes(ansible), []);
+  });
+
+  it('S7: reads drop-ins and pods, and flags the host network and passwords in URLs', () => {
+    const units = join(dir, 'dropins');
+    mkdirSync(join(units, 'api.container.d'), { recursive: true });
+    writeFileSync(join(units, 'api.container'), GOOD_CONTAINER);
+    writeFileSync(
+      join(units, 'api.container.d', '10-port.conf'),
+      '[Container]\nPublishPort=8081:8081\n',
+    );
+    const merged = readWithDropIns(join(units, 'api.container'));
+    assert.deepEqual(unitCodes('api.container', merged), ['port-all-interfaces']);
+    assert.deepEqual(unitCodes('app.pod', '[Pod]\nPublishPort=8080:8080\n'), [
+      'port-all-interfaces',
+    ]);
+    assert.deepEqual(unitCodes('app.pod', '[Pod]\nPublishPort=127.0.0.1:8080:8080\n'), []);
+    assert.deepEqual(unitCodes('app.pod', '[Pod]\nNetwork=host\n'), ['host-network']);
+    assert.deepEqual(
+      unitCodes(
+        'api.container',
+        GOOD_CONTAINER.replace('Notify=healthy', 'Notify=healthy\nNetwork=host'),
+      ),
+      ['host-network'],
+    );
+    assert.deepEqual(
+      unitCodes(
+        'api.container',
+        GOOD_CONTAINER.replace(
+          'Notify=healthy',
+          'Notify=healthy\nEnvironment=DB_URL=postgres://app:hunter22@db/app',
+        ),
+      ),
+      ['password-in-url'],
+    );
+  });
+
+  it('R5: parses quoted assignments, needs =, and exempts only *_FILE and *_PATH', () => {
+    assert.deepEqual(parseEnvironment('"A=b c" D=e lone \'F=g h\''), [
+      { name: 'A', value: 'b c' },
+      { name: 'D', value: 'e' },
+      { name: 'F', value: 'g h' },
+    ]);
+    const env = (/** @type {string} */ line) =>
+      unitCodes(
+        'api.container',
+        GOOD_CONTAINER.replace('Notify=healthy', `Notify=healthy\nEnvironment=${line}`),
+      );
+    assert.deepEqual(env('"DB_PASSWORD=two words"'), ['secret-in-environment']);
+    assert.deepEqual(env('API_TOKEN=/run/secrets/token'), ['secret-in-environment']);
+    assert.deepEqual(env('API_TOKEN_PATH=/run/secrets/token SECRET_FILE=/run/s'), []);
+    assert.deepEqual(env('PASSWORD_POLICY'), []);
   });
 });
