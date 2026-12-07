@@ -24,12 +24,14 @@ const temp = mkdtempSync(join(tmpdir(), 'atelier-e2e-'));
 const home = join(temp, 'home');
 const unpacked = join(temp, 'unpacked');
 const bin = join(temp, 'bin');
+const scratchTmp = join(temp, 'tmp');
 let tarball = '';
 
-/** pnpm's home, cache, store and config live in the temp folder, never the user's. */
+/** pnpm's home, cache, store, config and temporary files live in the temp folder, never the user's. */
 const pnpmEnv = {
   PATH: process.env['PATH'] ?? '',
   HOME: home,
+  TMPDIR: scratchTmp,
   XDG_CACHE_HOME: join(temp, 'cache'),
   XDG_CONFIG_HOME: join(temp, 'config'),
   XDG_DATA_HOME: join(temp, 'data'),
@@ -53,6 +55,9 @@ function run(program: string, args: readonly string[], cwd: string, env: Record<
   };
 }
 
+/** The packed CLI's environment: only Node on PATH, and home and temporary files in the temp folder. */
+const cliEnv = { PATH: bin, HOME: home, TMPDIR: scratchTmp };
+
 /**
  * Runs the packed CLI in a repository, with only a link to Node on PATH.
  * @param repo The repository.
@@ -60,10 +65,12 @@ function run(program: string, args: readonly string[], cwd: string, env: Record<
  * @returns Exit code and output.
  */
 function atelier(repo: string, ...args: string[]) {
-  return run(process.execPath, [join(unpacked, 'package', 'dist', 'atelier.mjs'), ...args], repo, {
-    PATH: bin,
-    HOME: home,
-  });
+  return run(
+    process.execPath,
+    [join(unpacked, 'package', 'dist', 'atelier.mjs'), ...args],
+    repo,
+    cliEnv,
+  );
 }
 
 /**
@@ -101,6 +108,7 @@ beforeAll(() => {
   mkdirSync(home, { recursive: true });
   mkdirSync(unpacked, { recursive: true });
   mkdirSync(bin, { recursive: true });
+  mkdirSync(scratchTmp, { recursive: true });
   symlinkSync(process.execPath, join(bin, 'node'));
   const packed = run('pnpm', ['pack', '--pack-destination', temp], PACKAGE, pnpmEnv);
   expect(packed.status, packed.output).toBe(0);
@@ -114,6 +122,14 @@ afterAll(() => {
 });
 
 describe('the packed CLI', () => {
+  it('keeps the temporary files of every program it runs inside the temp folder', () => {
+    for (const env of [pnpmEnv, cliEnv]) {
+      expect(relative(temp, env.TMPDIR).startsWith('..')).toBe(false);
+      const probe = run(process.execPath, ['-p', 'require("node:os").tmpdir()'], temp, env);
+      expect(probe.stdout.trim()).toBe(scratchTmp);
+    }
+  });
+
   it('ships the bundle, the kit and the licences, and nothing secret', () => {
     const listing = run('tar', ['-tzf', join(temp, tarball)], temp, pnpmEnv)
       .stdout.trim()
