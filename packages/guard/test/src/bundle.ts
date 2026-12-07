@@ -30,6 +30,10 @@ const FAKE_GITLEAKS = '#!/bin/sh\nexit "${FAKE_GITLEAKS_EXIT:-0}"\n';
 
 /** The fake gh: answers `gh auth status` with FAKE_GH_LOGIN as the active account. */
 const FAKE_GH = `#!/bin/sh
+if [ "$*" = "api user --jq .login" ]; then
+  printf '%s\n' "$FAKE_GH_LOGIN"
+  exit 0
+fi
 if [ "$1 $2" = "auth status" ]; then
   printf '{"hosts":{"github.com":[{"login":"%s","active":true,"state":"success"}]}}' "$FAKE_GH_LOGIN"
   exit 0

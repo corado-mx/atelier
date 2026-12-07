@@ -11,6 +11,8 @@ export interface FakeMachine {
   readonly ports: Ports;
   /** Calls no handler answered. */
   readonly unexpected: string[];
+  /** The fake clock; tests move `now` forward. */
+  readonly clock: { now: number };
 }
 
 /** One scripted program answer. */
@@ -43,6 +45,7 @@ export function fakeMachine(
   files: Readonly<Record<string, string>> = {},
 ): FakeMachine {
   const unexpected: string[] = [];
+  const clock = { now: 0 };
   const handlers: Readonly<Record<string, Handler>> = {
     git(args) {
       const line = args.join(' ');
@@ -56,6 +59,7 @@ export function fakeMachine(
     },
     gitleaks: () => ran(context.gitleaks === 'leak' ? 1 : 0),
     gh(args) {
+      if (args.join(' ') === 'api user --jq .login') return ran(0, `${context.ghLogin}\n`);
       if (args.slice(0, 2).join(' ') !== 'auth status') return undefined;
       const hosts = { 'github.com': [{ login: context.ghLogin, active: true, state: 'success' }] };
       return ran(0, JSON.stringify({ hosts }));
@@ -80,6 +84,7 @@ export function fakeMachine(
     },
     readText: (path) => allFiles[path],
     exists: (path) => path in allFiles,
+    now: () => clock.now,
   };
-  return { ports, unexpected };
+  return { ports, unexpected, clock };
 }

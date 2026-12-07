@@ -19,7 +19,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell",
+        "matcher": "Bash|PowerShell|Read|Grep|Edit|MultiEdit|NotebookEdit|Write",
         "hooks": [
           {
             "type": "command",
@@ -31,6 +31,39 @@
             ],
             "timeout": 30,
             "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|MultiEdit|NotebookEdit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/.atelier/guard.mjs",
+              "--host",
+              "claude"
+            ],
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/.atelier/guard.mjs",
+              "--host",
+              "claude"
+            ],
+            "timeout": 600
           }
         ]
       }

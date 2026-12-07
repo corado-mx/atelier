@@ -9,7 +9,8 @@ const ROOT = '/work/repo';
 const HOME = '/home/dev';
 
 /** Harmless commands to chain around a deny. */
-const HARMLESS = ['ls -la', 'git status', 'pnpm test', 'echo done', 'cd sub', 'true'];
+// Not `cd`: it changes what a relative path means, such as `cd sub && rm -rf .`.
+const HARMLESS = ['ls -la', 'git status', 'pnpm test', 'echo done', 'true'];
 
 /** Shell operators that chain two commands. */
 const CHAINS = [' && ', ' || ', '; ', ' | ', '\n', ' & '];

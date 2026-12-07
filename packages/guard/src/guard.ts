@@ -4,10 +4,20 @@
 import { decide } from './engine.ts';
 import { HOST_IDS, isRecord, readEvent, render, renderFailure } from './host.ts';
 import type { EventName, HostId, Rendered } from './host.ts';
-import type { Ports } from './ports.ts';
+import { withDeadline, type Ports } from './ports.ts';
 import { createRepo } from './repo.ts';
 import { RULES } from './rules/table.ts';
 import type { Rule } from './rules/types.ts';
+
+/**
+ * Time every program one hook call runs may take together, in milliseconds, below each event's
+ * registered timeout. The stop gate keeps its own budget.
+ */
+const BUDGETS_MS: Readonly<Partial<Record<EventName, number>>> = {
+  SessionStart: 8_000,
+  PreToolUse: 25_000,
+  PostToolUse: 50_000,
+};
 
 /**
  * Reads the host from the arguments.
@@ -56,7 +66,9 @@ export function runGuard(
     const data: unknown = JSON.parse(stdin);
     event = eventName(host, data);
     const parsed = readEvent(host, data);
-    const ctx = { host, cwd: parsed.cwd, ports, repo: createRepo(parsed.cwd, ports) };
+    const budget = BUDGETS_MS[parsed.event];
+    const limited = budget === undefined ? ports : withDeadline(ports, budget);
+    const ctx = { host, cwd: parsed.cwd, ports: limited, repo: createRepo(parsed.cwd, limited) };
     return render(host, parsed.event, decide(parsed, ctx, rules));
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
