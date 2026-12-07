@@ -37,7 +37,7 @@ Shared coding, review, testing, and workflow rules live in the atelier kit.
 
 ## Toolchain updates
 
-To move pnpm to a new version, change `packageManager` in `package.json` and, in `.github/actions/setup/action.yml`, `PNPM_VERSION` and `PNPM_SHA256` (the sha256 digest of the release asset `pnpm-linux-x64.tar.gz`). CI fails when the two versions differ.
+To move pnpm to a new version, change `packageManager` in `package.json` and, in `.github/actions/setup/action.yml`, `PNPM_VERSION` (the release tag, such as `v12.26.0`) and `PNPM_SHA256` (the sha256 digest of the release asset `pnpm-linux-x64.tar.gz`). CI fails when the two versions differ. Renovate raises the release binaries pinned in `.github/` (pnpm, actionlint, zizmor, gitleaks), version and SHA-256 together, through the `# renovate:` comment above each pin, and never auto-merges them.
 
 `tools/eval-cli` pins the Claude Code CLI for the eval workflow with its own lockfile. It takes pnpm and Node from the same setup action, so it holds no copy of either pin. Keep its `pnpm-workspace.yaml` settings the same as the root's. Do not name any folder `evals` outside the eval cases: `claude plugin eval` treats it as an eval directory and refuses the symlinks in its `node_modules`.
 
