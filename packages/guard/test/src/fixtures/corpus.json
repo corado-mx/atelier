@@ -240,7 +240,7 @@
     {
       "rule": "no-printing-secrets",
       "deny": "bws run -- bash -c 'printenv'",
-      "allow": "bws run -- bash -c 'node deploy.js'"
+      "allow": "bws run -- bash -c ./deploy.sh"
     },
     {
       "rule": "no-printing-secrets",
@@ -994,6 +994,61 @@
       "rule": "guard-self-protection",
       "deny": "awk -i inplace '{print}' .claude/settings.json",
       "allow": "awk '{print}' .claude/settings.json"
+    },
+    {
+      "rule": "guard-self-protection",
+      "deny": "apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: .codex/hooks.json\n@@\n-a\n+b\n*** End Patch\nEOF",
+      "allow": "apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: src/app.ts\n@@\n-a\n+b\n*** End Patch\nEOF"
+    },
+    {
+      "rule": "guard-self-protection",
+      "deny": "cd .atelier && applypatch <<'EOF'\n*** Begin Patch\n*** Add File: x.mjs\n+x\n*** End Patch\nEOF",
+      "allow": "cd src && applypatch <<'EOF'\n*** Begin Patch\n*** Add File: x.ts\n+x\n*** End Patch\nEOF"
+    },
+    {
+      "rule": "guard-self-protection",
+      "deny": "apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: README.md\n@@\n-a\n+b\n    *** Delete File: .claude/settings.json\n*** End Patch\nEOF",
+      "allow": "apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: README.md\n@@\n-a\n+b\n*** Delete File: docs/old.md\n*** End Patch\nEOF"
+    },
+    {
+      "rule": "no-interactive-shells",
+      "deny": "bash",
+      "allow": "bash -c 'ls'"
+    },
+    {
+      "rule": "no-interactive-shells",
+      "deny": "python3",
+      "allow": "python3 scripts/check.py"
+    },
+    {
+      "rule": "no-interactive-shells",
+      "deny": "node -i",
+      "allow": "node scripts/build.mjs"
+    },
+    {
+      "rule": "no-interactive-shells",
+      "deny": "sh -i",
+      "allow": "echo ls | sh"
+    },
+    {
+      "rule": "no-interactive-shells",
+      "deny": "deno repl",
+      "allow": "deno run main.ts"
+    },
+    {
+      "rule": "no-bypassing-local-gates",
+      "deny": "git config core.worktree /tmp/other",
+      "allow": "git config core.editor vim"
+    },
+    {
+      "rule": "no-bypassing-local-gates",
+      "deny": "git -c core.worktree=/tmp/other status",
+      "allow": "git -c core.editor=vim status"
+    },
+    {
+      "rule": "no-bypassing-local-gates",
+      "deny": "GIT_CONFIG_PARAMETERS=\"'core.worktree=/tmp/o'\" git status",
+      "allow": "GIT_CONFIG_PARAMETERS=\"'core.editor=vim'\" git status"
     }
   ],
   "rows": [
@@ -1208,6 +1263,222 @@
     },
     {
       "input": "cat ~/.ssh/config",
+      "denies": []
+    },
+    {
+      "input": "cat fix.patch | apply_patch",
+      "denies": ["guard-self-protection"]
+    },
+    {
+      "input": "apply_patch '*** Begin Patch\n*** Update File: .codex/config.toml\n@@\n-a\n+b\n*** End Patch'",
+      "denies": ["guard-self-protection"]
+    },
+    {
+      "input": "python -i scripts/check.py",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "bash scripts/check.sh",
+      "denies": []
+    },
+    {
+      "input": "bash < scripts/check.sh",
+      "denies": []
+    },
+    {
+      "input": "python3 --version",
+      "denies": []
+    },
+    {
+      "input": "php -a",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "python x.py -i f",
+      "denies": []
+    },
+    {
+      "input": "bash install.sh -i",
+      "denies": []
+    },
+    {
+      "input": "node server.js --interactive",
+      "denies": []
+    },
+    {
+      "input": "python -i x.py",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "node --test",
+      "denies": []
+    },
+    {
+      "input": "node --eval=\"1\"",
+      "denies": []
+    },
+    {
+      "input": "node --eval=1",
+      "denies": []
+    },
+    {
+      "input": "node -e1",
+      "denies": []
+    },
+    {
+      "input": "node --print 1",
+      "denies": []
+    },
+    {
+      "input": "node -p 1",
+      "denies": []
+    },
+    {
+      "input": "node --version",
+      "denies": []
+    },
+    {
+      "input": "node -v",
+      "denies": []
+    },
+    {
+      "input": "python -h",
+      "denies": []
+    },
+    {
+      "input": "python --version",
+      "denies": []
+    },
+    {
+      "input": "python -V",
+      "denies": []
+    },
+    {
+      "input": "python3 -W ignore",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "bash -o vi",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "pwsh -NoProfile -NonInteractive -Command Get-Date",
+      "denies": []
+    },
+    {
+      "input": "pwsh -NoProfile",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "bun",
+      "denies": []
+    },
+    {
+      "input": "bun repl",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "ruby -i.bak -pe 1 f.txt",
+      "denies": []
+    },
+    {
+      "input": "bash -",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "sh -",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "python -",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "echo ls | bash -",
+      "denies": []
+    },
+    {
+      "input": "ssh host",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "ssh -p 2222 -i key host",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "ssh -T host",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "ssh host uptime",
+      "denies": []
+    },
+    {
+      "input": "ssh -N -L 8080:localhost:80 host",
+      "denies": []
+    },
+    {
+      "input": "ssh -V",
+      "denies": []
+    },
+    {
+      "input": "ssh host < setup.sh",
+      "denies": []
+    },
+    {
+      "input": "sudo -i",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "sudo -s",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "sudo -u deploy -i",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "sudo -l",
+      "denies": []
+    },
+    {
+      "input": "sudo -i whoami",
+      "denies": []
+    },
+    {
+      "input": "su",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "su -",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "su - deploy",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "su - deploy -c 'id'",
+      "denies": []
+    },
+    {
+      "input": "doas -s",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "apply_patch \"$(cat p.patch)\"",
+      "denies": ["guard-self-protection"]
+    },
+    {
+      "input": "apply_patch \"$PATCH\"",
+      "denies": ["guard-self-protection"]
+    },
+    {
+      "input": "apply_patch <<EOF\n$(cat p.patch)\nEOF",
+      "denies": ["guard-self-protection"]
+    },
+    {
+      "input": "apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: run.sh\n@@\n-echo $A\n+echo $B\n*** End Patch\nEOF",
       "denies": []
     }
   ]

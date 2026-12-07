@@ -30,6 +30,8 @@ export interface SimpleCommand {
   readonly redirects: readonly Redirect[];
   /** Body of the last here-document fed to the command. */
   readonly heredoc: string | undefined;
+  /** True when that body expands variables or substitutions, so its text is not final. */
+  readonly heredocDynamic: boolean;
   /** True when the command reads a pipe. */
   readonly piped: boolean;
 }
@@ -63,6 +65,8 @@ interface Builder {
   redirects: Redirect[];
   /** Here-document body, filled in after the line ends. */
   heredoc: string | undefined;
+  /** True when the body expands variables or substitutions. */
+  heredocDynamic: boolean;
   /** True when the command reads a pipe. */
   piped: boolean;
 }
@@ -194,7 +198,10 @@ class Parser {
       this.index = read.end;
     }
     this.current.redirects.push({ op, target });
-    if (op === '<<<' && target !== undefined) this.current.heredoc = target.value;
+    if (op === '<<<' && target !== undefined) {
+      this.current.heredoc = target.value;
+      this.current.heredocDynamic = target.dynamic;
+    }
     if ((op === '<<' || op === '<<-') && target !== undefined) {
       this.pending.push({
         delimiter: target.value,
@@ -246,6 +253,7 @@ class Parser {
       }
       const body = lines.join('\n');
       doc.owner.heredoc = body;
+      doc.owner.heredocDynamic = !doc.literal && /[$`]/.test(body);
       if (!doc.literal) this.nested.push(...substitutionsIn(body, this.depth));
     }
   }
@@ -394,7 +402,7 @@ class Parser {
  * @returns The new command.
  */
 function newBuilder(piped: boolean): Builder {
-  return { words: [], redirects: [], heredoc: undefined, piped };
+  return { words: [], redirects: [], heredoc: undefined, heredocDynamic: false, piped };
 }
 
 /**
@@ -403,7 +411,13 @@ function newBuilder(piped: boolean): Builder {
  * @returns The same data, typed read-only.
  */
 function freeze(cmd: Builder): SimpleCommand {
-  return { words: cmd.words, redirects: cmd.redirects, heredoc: cmd.heredoc, piped: cmd.piped };
+  return {
+    words: cmd.words,
+    redirects: cmd.redirects,
+    heredoc: cmd.heredoc,
+    heredocDynamic: cmd.heredocDynamic,
+    piped: cmd.piped,
+  };
 }
 
 /**

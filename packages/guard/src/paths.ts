@@ -35,6 +35,10 @@ export function guardFileKind(path: string, root?: string): string | undefined {
   if (inRepo && name === 'atelier.config.json') return 'the kit config file';
   if (inRepo && name === '.mcp.json') return 'the MCP server list';
   if (parent === '.claude' && /^settings.*\.json$/.test(name)) return 'hook settings';
+  // Codex reads hooks from `.codex/hooks.json` or `[hooks]` in `.codex/config.toml`.
+  if (parent === '.codex' && (name === 'hooks.json' || name === 'config.toml')) {
+    return 'hook settings';
+  }
   for (let i = 0; i < parts.length - 1; i += 1) {
     const here = parts[i];
     const next = parts[i + 1];
@@ -42,7 +46,11 @@ export function guardFileKind(path: string, root?: string): string | undefined {
       return 'hook settings';
     }
     if (here === '.agents' && next === 'plugins') return 'the installed kit';
-    if (here === '.claude' && next === 'skills' && parts[i + 2] === 'atelier') {
+    if (
+      (here === '.claude' || here === '.codex') &&
+      next === 'skills' &&
+      parts[i + 2] === 'atelier'
+    ) {
       return 'the installed kit';
     }
   }
@@ -61,9 +69,12 @@ export function holdsGuardFiles(path: string, root: string | undefined): boolean
   const name = parts.at(-1);
   const parent = parts.at(-2);
   if (root !== undefined && segments(root).join('/') === parts.join('/')) return true;
-  if (name === '.claude' || name === '.agents' || name === '.atelier') return true;
+  if (name === '.claude' || name === '.agents' || name === '.atelier' || name === '.codex') {
+    return true;
+  }
   return (
-    (parent === '.claude' && name === 'skills') || (parent === '.agents' && name === 'plugins')
+    ((parent === '.claude' || parent === '.codex') && name === 'skills') ||
+    (parent === '.agents' && name === 'plugins')
   );
 }
 

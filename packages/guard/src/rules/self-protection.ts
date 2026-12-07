@@ -1,6 +1,7 @@
 // Guard self-protection: no edits to the files that register and run the guards.
 
 import { gitCall } from '../git.ts';
+import { patchPaths } from '../host.ts';
 import { guardFileKind, holdsGuardFiles, resolvePath } from '../paths.ts';
 import { basename, join } from 'node:path';
 import { hasOption, splitArgs } from '../shell/options.ts';
@@ -36,6 +37,13 @@ const COPIES = new Set(['cp', 'mv', 'install', 'ln', 'rsync', 'copy-item', 'move
 /** Value-taking options of the programs above that matter for finding operands. */
 const VALUE_OPTIONS = { short: 'tSgmo', long: ['--target-directory', '--suffix', '--mode'] };
 
+/**
+ * Programs Codex runs as its patch tool when the shell calls them: `apply_patch` and `applypatch`
+ * (codex-rs/apply-patch/src/invocation.rs at 2d42293), with the patch as a here-document or the
+ * first argument. Each file the patch names is written.
+ */
+const PATCHERS = new Set(['apply_patch', 'applypatch']);
+
 /** Programs that remove what they name. */
 const REMOVES = new Set(['rm', 'rmdir', 'unlink', 'shred', 'remove-item']);
 
@@ -47,6 +55,8 @@ interface Written {
   readonly removes: boolean;
   /** For a copy or move target that may be a folder: the sources that land inside it. */
   readonly sources: readonly Word[];
+  /** True when the target cannot be read, such as a patch built at run time. */
+  readonly unknown?: boolean;
 }
 
 /**
@@ -151,6 +161,25 @@ function writtenPaths(inv: Invocation): Written[] {
     if (target !== undefined) paths.push(written(target, false, sources));
   }
   paths.push(...inPlaceFiles(inv).map((word) => written(word)));
+  if (PATCHERS.has(inv.name)) {
+    const arg = inv.args[0];
+    const patch = inv.heredoc ?? arg?.value ?? '';
+    const dynamic = inv.heredoc === undefined ? (arg?.dynamic ?? false) : inv.heredocDynamic;
+    // A patch built at run time, or fed some other way, names files no one can read beforehand.
+    if (dynamic || patch === '') {
+      const value = 'the patch';
+      paths.push({
+        ...written({ value, raw: value, dynamic: true, variables: [] }),
+        unknown: true,
+      });
+    } else {
+      paths.push(
+        ...patchPaths(patch).map((value) =>
+          written({ value, raw: value, dynamic: false, variables: [] }, true),
+        ),
+      );
+    }
+  }
   if (inv.name === 'dd') {
     for (const arg of inv.args) {
       if (arg.value.startsWith('of=')) paths.push(written({ ...arg, value: arg.value.slice(3) }));
@@ -172,6 +201,9 @@ function writtenPaths(inv: Invocation): Written[] {
  * @returns The reason, or undefined when the path may be written.
  */
 function refusal(path: Written, folder: string, ctx: Context): string | undefined {
+  if (path.unknown === true) {
+    return 'the patch is built at run time or read from elsewhere, so the files it changes are unknown';
+  }
   const home = ctx.ports.env['HOME'];
   const absolute = resolvePath(path.word.value, folder, home);
   const root = rootOrNothing(ctx);

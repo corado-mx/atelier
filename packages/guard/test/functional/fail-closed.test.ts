@@ -43,7 +43,7 @@ afterAll(() => {
  */
 function eventInput(host: HostId, event: string, extra: Record<string, unknown> = {}): string {
   return JSON.stringify({
-    [host === 'claude' ? 'hook_event_name' : 'hookEventName']: event,
+    [host !== 'antigravity' ? 'hook_event_name' : 'hookEventName']: event,
     cwd: root,
     ...extra,
   });
@@ -89,7 +89,7 @@ describe.each(HOST_IDS)('the bundle on %s', (host) => {
     );
     const data = hookOutput(out.stdout);
     const text =
-      host === 'claude'
+      host !== 'antigravity'
         ? data.hookSpecificOutput?.additionalContext
         : data.injectSteps?.[0]?.systemMessage.systemMessage;
     expect(text).toBe(RULE_CARD);
@@ -111,16 +111,17 @@ describe.each(HOST_IDS)('the bundle on %s', (host) => {
         guardEnv(box, FEATURE),
       );
       const firstData = hookOutput(first.stdout);
-      expect(firstData.decision).toBe(host === 'claude' ? 'block' : 'continue');
+      expect(firstData.decision).toBe(host !== 'antigravity' ? 'block' : 'continue');
       expect(firstData.reason).toContain(`npm run test:unit in packages/web-${host} failed`);
-      const repeat = host === 'claude' ? { stop_hook_active: true } : { continuationActive: true };
+      const repeat =
+        host !== 'antigravity' ? { stop_hook_active: true } : { continuationActive: true };
       const second = await runBundle(
         ['--host', host],
         eventInput(host, 'Stop', repeat),
         root,
         guardEnv(box, FEATURE),
       );
-      expect(second.stdout).toBe(host === 'claude' ? '' : '{"decision":"stop"}\n');
+      expect(second.stdout).toBe(host !== 'antigravity' ? '' : '{"decision":"stop"}\n');
     } finally {
       spawnSync('rm', ['-rf', pkg]);
     }

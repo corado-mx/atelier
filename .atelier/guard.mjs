@@ -51,7 +51,11 @@ function realPorts(env) {
 
 // src/host.ts
 /** The hosts the guard serves. */
-const HOST_IDS = ["claude", "antigravity"];
+const HOST_IDS = [
+	"claude",
+	"antigravity",
+	"codex"
+];
 /** Kinds of tool a rule can watch. */
 const TOOL_KINDS = [
 	"shell",
@@ -83,8 +87,35 @@ const HOST_TOOLS = {
 		search: [],
 		edit: ["edit_file"],
 		write: ["write_file"]
+	},
+	codex: {
+		shell: ["Bash"],
+		read: [],
+		search: [],
+		edit: ["apply_patch"],
+		write: []
 	}
 };
+/**
+* Tells whether a host sends and reads Claude Code's hook format.
+* @param host The host.
+* @returns True for Claude Code and Codex.
+*/
+function claudeFormat(host) {
+	return host !== "antigravity";
+}
+/** A patch header that names a file, matched on a trimmed line. */
+const PATCH_HEADER = /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/;
+/**
+* Lists the files an `apply_patch` patch adds, changes, deletes or moves to. Codex trims each line
+* before it reads a header (codex-rs/apply-patch/src/streaming_parser.rs at 2d42293), so this does
+* too: an indented header names a file just as a plain one does.
+* @param patch The patch text.
+* @returns The paths as the patch writes them.
+*/
+function patchPaths(patch) {
+	return patch.split(/\r?\n/).map((line) => PATCH_HEADER.exec(line.trim())?.[1]?.trim() ?? "").filter((path) => path !== "");
+}
 /** Thrown when the host's input is not what the guard expects. */
 var InputError = class extends Error {
 	/** The error's name, for messages. */
@@ -134,7 +165,7 @@ function toolKind(host, name) {
 */
 function readEvent(host, data) {
 	if (!isRecord(data)) throw new InputError("the hook input is not a JSON object");
-	const event = text(data, host === "claude" ? "hook_event_name" : "hookEventName");
+	const event = text(data, claudeFormat(host) ? "hook_event_name" : "hookEventName");
 	const cwd = text(data, "cwd");
 	if (cwd === void 0 || cwd === "" || !isAbsolute(cwd)) throw new InputError("the hook input has no absolute cwd");
 	switch (event) {
@@ -149,7 +180,7 @@ function readEvent(host, data) {
 			tool: readTool(host, data, cwd)
 		};
 		case "Stop":
-			if (host === "claude") return {
+			if (claudeFormat(host)) return {
 				event,
 				cwd,
 				repeat: data["stop_hook_active"] === true,
@@ -173,11 +204,12 @@ function readEvent(host, data) {
 * @throws {InputError} When the tool name or a field the guard needs is missing.
 */
 function readTool(host, data, cwd) {
-	const call = host === "claude" ? data : data["toolCall"];
+	const claude = claudeFormat(host);
+	const call = claude ? data : data["toolCall"];
 	if (!isRecord(call)) throw new InputError("the hook input has no tool call");
-	const name = text(call, host === "claude" ? "tool_name" : "name");
+	const name = text(call, claude ? "tool_name" : "name");
 	if (name === void 0 || name === "") throw new InputError("the hook input names no tool");
-	const input = call[host === "claude" ? "tool_input" : "args"];
+	const input = call[claude ? "tool_input" : "args"];
 	if (!isRecord(input)) throw new InputError(`the ${name} call has no input object`);
 	const kind = toolKind(host, name);
 	if (kind === void 0) return void 0;
@@ -186,7 +218,7 @@ function readTool(host, data, cwd) {
 	/** Resolves a path against the session folder. */
 	const absolute = (path) => isAbsolute(path) ? path : resolve(cwd, path);
 	if (kind === "shell") {
-		const command = field(host === "claude" ? "command" : "CommandLine");
+		const command = field(claude ? "command" : "CommandLine");
 		if (command === void 0) throw new InputError(`the ${name} call has no command`);
 		return {
 			kind,
@@ -196,7 +228,20 @@ function readTool(host, data, cwd) {
 			glob: void 0
 		};
 	}
-	const path = (host === "claude" ? [
+	if (host === "codex") {
+		const patch = field("command");
+		if (patch === void 0) throw new InputError(`the ${name} call has no patch`);
+		const paths = patchPaths(patch);
+		if (paths.length === 0) throw new InputError(`the ${name} patch names no file`);
+		return {
+			kind,
+			name,
+			command: void 0,
+			paths: paths.map(absolute),
+			glob: void 0
+		};
+	}
+	const path = (claude ? [
 		"file_path",
 		"notebook_path",
 		"path"
@@ -271,15 +316,16 @@ function render(host, event, outcome) {
 	}
 }
 /**
-* The output for a guard that failed before it could decide. It denies: Claude Code blocks on
-* exit code 2, and Antigravity, which ignores a non-zero exit, gets a deny decision with exit 0.
+* The output for a guard that failed before it could decide. It denies: Claude Code and Codex
+* block on exit code 2, and Antigravity, which ignores a non-zero exit, gets a deny decision with
+* exit 0.
 * @param host The host, when known.
 * @param reason What went wrong.
 * @returns What to print and the exit code.
 */
 function renderFailure(host, reason) {
 	const message = `atelier guard failed closed: ${reason}`;
-	if (host === "claude") return {
+	if (host !== void 0 && claudeFormat(host)) return {
 		stdout: "",
 		stderr: `${message}\n`,
 		exitCode: 2
@@ -442,7 +488,10 @@ var Parser = class {
 			op,
 			target
 		});
-		if (op === "<<<" && target !== void 0) this.current.heredoc = target.value;
+		if (op === "<<<" && target !== void 0) {
+			this.current.heredoc = target.value;
+			this.current.heredocDynamic = target.dynamic;
+		}
 		if ((op === "<<" || op === "<<-") && target !== void 0) this.pending.push({
 			delimiter: target.value,
 			literal: target.raw !== target.value || /['"\\]/.test(target.raw),
@@ -489,6 +538,7 @@ var Parser = class {
 			}
 			const body = lines.join("\n");
 			doc.owner.heredoc = body;
+			doc.owner.heredocDynamic = !doc.literal && /[$`]/.test(body);
 			if (!doc.literal) this.nested.push(...substitutionsIn(body, this.depth));
 		}
 	}
@@ -659,6 +709,7 @@ function newBuilder(piped) {
 		words: [],
 		redirects: [],
 		heredoc: void 0,
+		heredocDynamic: false,
 		piped
 	};
 }
@@ -672,6 +723,7 @@ function freeze(cmd) {
 		words: cmd.words,
 		redirects: cmd.redirects,
 		heredoc: cmd.heredoc,
+		heredocDynamic: cmd.heredocDynamic,
 		piped: cmd.piped
 	};
 }
@@ -1082,7 +1134,9 @@ function invocations(source) {
 		env: /* @__PURE__ */ new Map(),
 		redirects: [],
 		heredoc: void 0,
-		openArgs: false
+		heredocDynamic: false,
+		openArgs: false,
+		piped: false
 	});
 }
 /**
@@ -1115,7 +1169,9 @@ function fromCommand(cmd, outer) {
 		...outer,
 		env,
 		redirects: [...outer.redirects, ...cmd.redirects],
-		heredoc: cmd.heredoc ?? outer.heredoc
+		heredoc: cmd.heredoc ?? outer.heredoc,
+		heredocDynamic: cmd.heredoc === void 0 ? outer.heredocDynamic : cmd.heredocDynamic,
+		piped: cmd.piped || outer.piped
 	};
 	return fromWords(words, frame);
 }
@@ -1133,7 +1189,10 @@ function fromWords(words, frame) {
 		env: frame.env,
 		redirects: frame.redirects,
 		via: frame.via,
-		openArgs: frame.openArgs
+		openArgs: frame.openArgs,
+		heredoc: frame.heredoc,
+		heredocDynamic: frame.heredocDynamic,
+		piped: frame.piped
 	};
 	if (first === void 0) return frame.redirects.length > 0 ? [plain] : [];
 	const name = plain.name;
@@ -1298,6 +1357,7 @@ function fromShell(args, frame, plain) {
 	if (operands.length === 0 && frame.heredoc !== void 0) return fromSource(frame.heredoc, {
 		...frame,
 		heredoc: void 0,
+		heredocDynamic: false,
 		depth: frame.depth + 1,
 		via: [...frame.via, `${plain.name} <<`]
 	});
@@ -1852,12 +1912,13 @@ function guardFileKind(path, root) {
 	if (inRepo && name === "atelier.config.json") return "the kit config file";
 	if (inRepo && name === ".mcp.json") return "the MCP server list";
 	if (parent === ".claude" && /^settings.*\.json$/.test(name)) return "hook settings";
+	if (parent === ".codex" && (name === "hooks.json" || name === "config.toml")) return "hook settings";
 	for (let i = 0; i < parts.length - 1; i += 1) {
 		const here = parts[i];
 		const next = parts[i + 1];
 		if (here === ".agents" && next === "hooks.json" && i === parts.length - 2) return "hook settings";
 		if (here === ".agents" && next === "plugins") return "the installed kit";
-		if (here === ".claude" && next === "skills" && parts[i + 2] === "atelier") return "the installed kit";
+		if ((here === ".claude" || here === ".codex") && next === "skills" && parts[i + 2] === "atelier") return "the installed kit";
 	}
 }
 /**
@@ -1872,8 +1933,8 @@ function holdsGuardFiles(path, root) {
 	const name = parts.at(-1);
 	const parent = parts.at(-2);
 	if (root !== void 0 && segments(root).join("/") === parts.join("/")) return true;
-	if (name === ".claude" || name === ".agents" || name === ".atelier") return true;
-	return parent === ".claude" && name === "skills" || parent === ".agents" && name === "plugins";
+	if (name === ".claude" || name === ".agents" || name === ".atelier" || name === ".codex") return true;
+	return (parent === ".claude" || parent === ".codex") && name === "skills" || parent === ".agents" && name === "plugins";
 }
 /**
 * Folders whose files hold secrets when they sit in the home folder. A project's own `.docker` or
@@ -2627,6 +2688,360 @@ const ticketBranch = {
 	}
 };
 
+// src/rules/interactive.ts
+/** Options most programs answer and then exit. */
+const HELP = ["--version", "--help"];
+/** A POSIX shell: `-c` gives the script, `-o` and `-O` take a value. */
+const SHELL = {
+	script: ["-c"],
+	values: [
+		"-o",
+		"-O",
+		"--rcfile",
+		"--init-file"
+	],
+	exits: HELP,
+	stay: ["-i"]
+};
+/** Shells and interpreters, by program name. */
+const INTERPRETERS = {
+	sh: SHELL,
+	bash: SHELL,
+	zsh: SHELL,
+	dash: SHELL,
+	ksh: SHELL,
+	mksh: SHELL,
+	ash: SHELL,
+	csh: SHELL,
+	tcsh: SHELL,
+	fish: {
+		script: ["-c", "--command"],
+		values: ["-C", "--init-command"],
+		exits: [
+			...HELP,
+			"-v",
+			"-h",
+			"-n",
+			"--no-execute"
+		],
+		stay: ["-i", "--interactive"]
+	},
+	pwsh: {
+		script: [
+			"-c",
+			"-command",
+			"-f",
+			"-file",
+			"-e",
+			"-ec",
+			"-encodedcommand",
+			"-cwa",
+			"-commandwithargs"
+		],
+		values: [
+			"-ex",
+			"-ep",
+			"-executionpolicy",
+			"-wd",
+			"-workingdirectory",
+			"-of",
+			"-outputformat",
+			"-if",
+			"-inputformat",
+			"-w",
+			"-windowstyle",
+			"-settingsfile",
+			"-configurationname"
+		],
+		exits: [
+			"-v",
+			"-version",
+			"-h",
+			"-help",
+			"-?"
+		],
+		stay: [
+			"-noexit",
+			"-i",
+			"-interactive"
+		],
+		words: true
+	},
+	python: {
+		script: ["-c", "-m"],
+		values: ["-W", "-X"],
+		exits: [
+			...HELP,
+			"-h",
+			"-V",
+			"-?"
+		],
+		stay: ["-i"]
+	},
+	python3: {
+		script: ["-c", "-m"],
+		values: ["-W", "-X"],
+		exits: [
+			...HELP,
+			"-h",
+			"-V",
+			"-?"
+		],
+		stay: ["-i"]
+	},
+	ipython: {
+		script: ["-c", "-m"],
+		exits: [...HELP, "-h"],
+		stay: ["-i"]
+	},
+	node: {
+		script: [
+			"-e",
+			"-p",
+			"--eval",
+			"--print"
+		],
+		values: [
+			"-r",
+			"--require",
+			"--import",
+			"--loader",
+			"--experimental-loader",
+			"--input-type",
+			"-C",
+			"--conditions"
+		],
+		exits: [
+			...HELP,
+			"-v",
+			"-h",
+			"-c",
+			"--check",
+			"--test",
+			"--run",
+			"--v8-options"
+		],
+		stay: ["-i", "--interactive"]
+	},
+	deno: {
+		script: [],
+		exits: [
+			...HELP,
+			"-V",
+			"-h"
+		],
+		repl: ["repl"]
+	},
+	bun: {
+		script: [
+			"-e",
+			"--eval",
+			"-p",
+			"--print"
+		],
+		exits: [
+			...HELP,
+			"-v",
+			"-h"
+		],
+		repl: ["repl"],
+		idle: false
+	},
+	ruby: {
+		script: ["-e"],
+		values: [
+			"-I",
+			"-r",
+			"-C",
+			"-E"
+		],
+		exits: [
+			...HELP,
+			"-v",
+			"-h",
+			"-c"
+		]
+	},
+	irb: {
+		script: [],
+		exits: [
+			...HELP,
+			"-v",
+			"-h"
+		]
+	},
+	perl: {
+		script: ["-e", "-E"],
+		values: [
+			"-I",
+			"-M",
+			"-m"
+		],
+		exits: [
+			...HELP,
+			"-v",
+			"-V",
+			"-h",
+			"-c"
+		]
+	},
+	php: {
+		script: ["-r", "-f"],
+		values: [
+			"-c",
+			"-d",
+			"-z"
+		],
+		exits: [
+			...HELP,
+			"-v",
+			"-h",
+			"-i",
+			"-m",
+			"-l"
+		],
+		stay: ["-a", "--interactive"]
+	},
+	lua: {
+		script: ["-e"],
+		values: ["-l"],
+		exits: ["-v"],
+		stay: ["-i"]
+	}
+};
+/**
+* Reads a program's options up to its first operand: options after it belong to the script.
+* @param args The arguments.
+* @param valued Options that take a value: the script options and the other valued ones.
+* @param words True when options are whole words in any case, as in PowerShell.
+* @returns The options and the first operand.
+*/
+function leading(args, valued, words = false) {
+	const options = [];
+	for (let i = 0; i < args.length; i += 1) {
+		const text = args[i]?.value ?? "";
+		if (text === "--") return {
+			options,
+			operand: args[i + 1]?.value
+		};
+		if (text === "-" || !/^[-+]./.test(text)) return {
+			options,
+			operand: text
+		};
+		if (words) {
+			const name = (text.split(":")[0] ?? text).toLowerCase();
+			options.push(name);
+			if (valued.includes(name)) i += 1;
+		} else if (text.startsWith("--")) {
+			const name = text.split("=")[0] ?? text;
+			options.push(name);
+			if (!text.includes("=") && valued.includes(name)) i += 1;
+		} else for (let j = 1; j < text.length; j += 1) {
+			const name = `-${text.charAt(j)}`;
+			options.push(name);
+			if (valued.includes(name)) {
+				if (j === text.length - 1) i += 1;
+				break;
+			}
+		}
+	}
+	return {
+		options,
+		operand: void 0
+	};
+}
+/**
+* Tells whether a program reads its standard input from somewhere other than the terminal.
+* @param inv The program.
+* @returns True for a pipe, a here-document or an input redirect.
+*/
+function fedInput(inv) {
+	return inv.piped || inv.heredoc !== void 0 || inv.redirects.some((redirect) => [
+		"<",
+		"<<",
+		"<<-",
+		"<<<",
+		"<>"
+	].includes(redirect.op));
+}
+/**
+* Tells whether a shell or interpreter waits for commands on a terminal.
+* @param inv The program.
+* @param interpreter What its options mean.
+* @returns True for an interactive shell or REPL.
+*/
+function interpreterWaits(inv, interpreter) {
+	const { options, operand } = leading(inv.args, [...interpreter.script, ...interpreter.values ?? []], interpreter.words);
+	/** Tells whether any leading option is one of the names. */
+	const has = (names) => options.some((name) => (names ?? []).includes(name));
+	if (has(interpreter.script) || has(interpreter.exits)) return false;
+	if (has(interpreter.stay)) return true;
+	if (operand !== void 0 && operand !== "-") return (interpreter.repl ?? []).includes(operand);
+	if (operand === void 0 && interpreter.idle === false) return false;
+	return !fedInput(inv);
+}
+/** `ssh` options that take a value. */
+const SSH_VALUED = "BbcDEeFIiJLlmOopQRSWw".split("").map((letter) => `-${letter}`);
+/** `ssh` options that run no remote shell: no command, print and exit, or forward only. */
+const SSH_NO_SHELL = [
+	"-N",
+	"-V",
+	"-G",
+	"-O",
+	"-Q",
+	"-W"
+];
+/** `sudo` options that take a value. */
+const SUDO_VALUED = "ugCDhprtTUR".split("").map((letter) => `-${letter}`);
+/**
+* Tells whether a remote or switched-user shell waits for commands on a terminal. The unwrapper
+* returns `ssh` and `sudo` as programs only when they name no command.
+* @param inv The program.
+* @returns True for `ssh <host>`, `sudo -i`, `sudo -s` or `su` with no command.
+*/
+function shellWaits(inv) {
+	if (fedInput(inv)) return false;
+	switch (inv.name) {
+		case "ssh": {
+			const { options, operand } = leading(inv.args, SSH_VALUED);
+			return operand !== void 0 && !options.some((o) => SSH_NO_SHELL.includes(o));
+		}
+		case "sudo":
+		case "doas": {
+			const { options, operand } = leading(inv.args, inv.name === "sudo" ? SUDO_VALUED : ["-u", "-C"]);
+			const shell = [
+				"-i",
+				"-s",
+				"--login",
+				"--shell"
+			];
+			return operand === void 0 && options.some((o) => shell.includes(o));
+		}
+		case "su": return !inv.args.map((arg) => arg.value).some((word) => /^-[a-zA-Z]*[chV]/.test(word) || /^--(?:command|session-command|help|version)(?:=|$)/.test(word));
+		default: return false;
+	}
+}
+/**
+* Tells whether a program waits for commands typed in later.
+* @param inv The program.
+* @returns True for an interactive shell, REPL or login.
+*/
+function interactive(inv) {
+	const interpreter = INTERPRETERS[inv.name];
+	return interpreter === void 0 ? shellWaits(inv) : interpreterWaits(inv, interpreter);
+}
+/** Denies a shell or REPL that would wait for commands no hook can see. */
+const noInteractive = {
+	id: "no-interactive-shells",
+	title: "Deny interactive shells, REPLs and logins, whose later input no hook sees",
+	profile: "core",
+	event: "PreToolUse",
+	tools: ["shell"],
+	check(call) {
+		return call.programs.filter(interactive).map((inv) => `${inv.name} with nothing to run waits for commands typed in later, which no hook checks. Run one command, or give it a script (\`bash -c '...'\`, \`python script.py\`, \`ssh host 'cmd'\`).`);
+	}
+};
+
 // src/rules/secrets.ts
 /** Time limit for one gitleaks scan, in milliseconds; the call's shared deadline may cut it. */
 const SCAN_TIMEOUT_MS = 25e3;
@@ -3177,14 +3592,20 @@ function skipsHooks(inv) {
 	const powershell = /^\$env:(\w+)\s*=\s*['"]?([^'"\s]*)/i.exec(written);
 	if (powershell?.[1] !== void 0) assigned.set(powershell[1].toUpperCase(), powershell[2] ?? "");
 	for (const [name, off] of Object.entries(HOOK_SWITCHES)) if (assigned.get(name) === off) reasons.push(`${name}=${off} turns the git hooks off.`);
-	for (const [name, value] of assigned) if ((name === "GIT_CONFIG_PARAMETERS" || /^GIT_CONFIG_KEY_\d+$/.test(name)) && /core\.hookspath/i.test(value)) reasons.push(`${name} sets core.hooksPath, which replaces the git hooks.`);
+	for (const [name, value] of assigned) {
+		const configVariable = name === "GIT_CONFIG_PARAMETERS" || /^GIT_CONFIG_KEY_\d+$/.test(name);
+		if (configVariable && /core\.hookspath/i.test(value)) reasons.push(`${name} sets core.hooksPath, which replaces the git hooks.`);
+		if (configVariable && /core\.worktree/i.test(value)) reasons.push(`${name} sets core.worktree, which moves the root the hooks find the guard in.`);
+	}
 	const git = gitCall(inv);
 	if (git === void 0) return reasons;
 	if (git.configs.some((config) => /^core\.hookspath=/i.test(config))) reasons.push("git -c core.hooksPath=... replaces the git hooks.");
+	if (git.configs.some((config) => /^core\.worktree=/i.test(config))) reasons.push("git -c core.worktree=... moves the root the hooks find the guard in.");
 	if (git.sub === "config") {
 		const words = splitArgs(git.args, CONFIG_OPTIONS).operands.map((arg) => arg.value);
 		const operands = ["set", "add"].includes(words[0] ?? "") ? words.slice(1) : words;
 		if (/^core\.hookspath$/i.test(operands[0] ?? "") && operands.length > 1) reasons.push("git config core.hooksPath replaces the git hooks.");
+		if (/^core\.worktree$/i.test(operands[0] ?? "") && operands.length > 1) reasons.push("git config core.worktree moves the root the hooks find the guard in.");
 	}
 	if (!HOOKED.has(git.sub)) return reasons;
 	const options = git.sub === "commit" ? COMMIT_OPTIONS : {
@@ -3280,7 +3701,8 @@ const RULE_CARD = `atelier kit rules (always on):
 /** Where each host's installed kit lives, relative to the repository root. */
 const INSTALLED_KIT = {
 	claude: ".claude/skills/atelier/.claude-plugin/plugin.json",
-	antigravity: ".agents/plugins/atelier"
+	antigravity: ".agents/plugins/atelier",
+	codex: ".codex/skills/atelier"
 };
 /**
 * Builds the install hint when the lock file exists but this clone has no installed kit.
@@ -3358,6 +3780,12 @@ const VALUE_OPTIONS = {
 		"--mode"
 	]
 };
+/**
+* Programs Codex runs as its patch tool when the shell calls them: `apply_patch` and `applypatch`
+* (codex-rs/apply-patch/src/invocation.rs at 2d42293), with the patch as a here-document or the
+* first argument. Each file the patch names is written.
+*/
+const PATCHERS = /* @__PURE__ */ new Set(["apply_patch", "applypatch"]);
 /** Programs that remove what they name. */
 const REMOVES = /* @__PURE__ */ new Set([
 	"rm",
@@ -3470,6 +3898,27 @@ function writtenPaths(inv) {
 		if (target !== void 0) paths.push(written(target, false, sources));
 	}
 	paths.push(...inPlaceFiles(inv).map((word) => written(word)));
+	if (PATCHERS.has(inv.name)) {
+		const arg = inv.args[0];
+		const patch = inv.heredoc ?? arg?.value ?? "";
+		if ((inv.heredoc === void 0 ? arg?.dynamic ?? false : inv.heredocDynamic) || patch === "") {
+			const value = "the patch";
+			paths.push({
+				...written({
+					value,
+					raw: value,
+					dynamic: true,
+					variables: []
+				}),
+				unknown: true
+			});
+		} else paths.push(...patchPaths(patch).map((value) => written({
+			value,
+			raw: value,
+			dynamic: false,
+			variables: []
+		}, true)));
+	}
 	if (inv.name === "dd") {
 		for (const arg of inv.args) if (arg.value.startsWith("of=")) paths.push(written({
 			...arg,
@@ -3498,6 +3947,7 @@ function writtenPaths(inv) {
 * @returns The reason, or undefined when the path may be written.
 */
 function refusal(path, folder, ctx) {
+	if (path.unknown === true) return "the patch is built at run time or read from elsewhere, so the files it changes are unknown";
 	const home = ctx.ports.env["HOME"];
 	const absolute = resolvePath(path.word.value, folder, home);
 	const root = rootOrNothing(ctx);
@@ -3662,6 +4112,7 @@ const RULES = [
 	accountNotice,
 	ticketBranch,
 	noBypass,
+	noInteractive,
 	lintAfterEdit,
 	workflowAfterEdit,
 	stopGate
@@ -3695,7 +4146,7 @@ function hostArgument(argv) {
 */
 function eventName(host, data) {
 	if (!isRecord(data)) return void 0;
-	const value = data[host === "claude" ? "hook_event_name" : "hookEventName"];
+	const value = data[claudeFormat(host) ? "hook_event_name" : "hookEventName"];
 	return [
 		"SessionStart",
 		"PreToolUse",

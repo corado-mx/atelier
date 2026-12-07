@@ -1,10 +1,11 @@
-// Everything that differs between Claude Code and Antigravity: tool names, the input each host
-// sends on stdin, and the output each host reads back. Rules never see a host's own format.
+// Everything that differs between hosts: tool names, the input each host sends on stdin, and the
+// output each host reads back. Codex speaks Claude Code's hook format, with its own tool names.
+// Rules never see a host's own format.
 
 import { isAbsolute, resolve } from 'node:path';
 
 /** The hosts the guard serves. */
-export const HOST_IDS = ['claude', 'antigravity'] as const;
+export const HOST_IDS = ['claude', 'antigravity', 'codex'] as const;
 
 /** One host. */
 export type HostId = (typeof HOST_IDS)[number];
@@ -35,7 +36,41 @@ export const HOST_TOOLS: Readonly<Record<HostId, Readonly<Record<ToolKind, reado
     edit: ['edit_file'],
     write: ['write_file'],
   },
+  // Codex reads files through the shell, and every edit or new file is one `apply_patch` call.
+  codex: {
+    shell: ['Bash'],
+    read: [],
+    search: [],
+    edit: ['apply_patch'],
+    write: [],
+  },
 };
+
+/**
+ * Tells whether a host sends and reads Claude Code's hook format.
+ * @param host The host.
+ * @returns True for Claude Code and Codex.
+ */
+export function claudeFormat(host: HostId): boolean {
+  return host !== 'antigravity';
+}
+
+/** A patch header that names a file, matched on a trimmed line. */
+const PATCH_HEADER = /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/;
+
+/**
+ * Lists the files an `apply_patch` patch adds, changes, deletes or moves to. Codex trims each line
+ * before it reads a header (codex-rs/apply-patch/src/streaming_parser.rs at 2d42293), so this does
+ * too: an indented header names a file just as a plain one does.
+ * @param patch The patch text.
+ * @returns The paths as the patch writes them.
+ */
+export function patchPaths(patch: string): string[] {
+  return patch
+    .split(/\r?\n/)
+    .map((line) => PATCH_HEADER.exec(line.trim())?.[1]?.trim() ?? '')
+    .filter((path) => path !== '');
+}
 
 /** One hook event the guard handles. */
 export type EventName = 'SessionStart' | 'PreToolUse' | 'PostToolUse' | 'Stop';
@@ -126,7 +161,7 @@ function toolKind(host: HostId, name: string): ToolKind | undefined {
  */
 export function readEvent(host: HostId, data: unknown): GuardEvent {
   if (!isRecord(data)) throw new InputError('the hook input is not a JSON object');
-  const event = text(data, host === 'claude' ? 'hook_event_name' : 'hookEventName');
+  const event = text(data, claudeFormat(host) ? 'hook_event_name' : 'hookEventName');
   const cwd = text(data, 'cwd');
   if (cwd === undefined || cwd === '' || !isAbsolute(cwd)) {
     throw new InputError('the hook input has no absolute cwd');
@@ -138,7 +173,7 @@ export function readEvent(host: HostId, data: unknown): GuardEvent {
     case 'PostToolUse':
       return { event, cwd, tool: readTool(host, data, cwd) };
     case 'Stop':
-      if (host === 'claude')
+      if (claudeFormat(host))
         return { event, cwd, repeat: data['stop_hook_active'] === true, skip: false };
       return {
         event,
@@ -164,11 +199,12 @@ function readTool(
   data: Readonly<Record<string, unknown>>,
   cwd: string,
 ): ToolCall | undefined {
-  const call = host === 'claude' ? data : data['toolCall'];
+  const claude = claudeFormat(host);
+  const call = claude ? data : data['toolCall'];
   if (!isRecord(call)) throw new InputError('the hook input has no tool call');
-  const name = text(call, host === 'claude' ? 'tool_name' : 'name');
+  const name = text(call, claude ? 'tool_name' : 'name');
   if (name === undefined || name === '') throw new InputError('the hook input names no tool');
-  const input = call[host === 'claude' ? 'tool_input' : 'args'];
+  const input = call[claude ? 'tool_input' : 'args'];
   if (!isRecord(input)) throw new InputError(`the ${name} call has no input object`);
   const kind = toolKind(host, name);
   if (kind === undefined) return undefined;
@@ -177,11 +213,19 @@ function readTool(
   /** Resolves a path against the session folder. */
   const absolute = (path: string): string => (isAbsolute(path) ? path : resolve(cwd, path));
   if (kind === 'shell') {
-    const command = field(host === 'claude' ? 'command' : 'CommandLine');
+    const command = field(claude ? 'command' : 'CommandLine');
     if (command === undefined) throw new InputError(`the ${name} call has no command`);
     return { kind, name, command, paths: [], glob: undefined };
   }
-  const pathKeys = host === 'claude' ? ['file_path', 'notebook_path', 'path'] : ['Path'];
+  if (host === 'codex') {
+    // `apply_patch` sends the whole patch as its command; the files are in its headers.
+    const patch = field('command');
+    if (patch === undefined) throw new InputError(`the ${name} call has no patch`);
+    const paths = patchPaths(patch);
+    if (paths.length === 0) throw new InputError(`the ${name} patch names no file`);
+    return { kind, name, command: undefined, paths: paths.map(absolute), glob: undefined };
+  }
+  const pathKeys = claude ? ['file_path', 'notebook_path', 'path'] : ['Path'];
   const path = pathKeys.map(field).find((value) => value !== undefined);
   if (path === undefined && kind !== 'search') {
     throw new InputError(`the ${name} call names no file`);
@@ -269,15 +313,18 @@ export function render(host: HostId, event: EventName, outcome: Outcome): Render
 }
 
 /**
- * The output for a guard that failed before it could decide. It denies: Claude Code blocks on
- * exit code 2, and Antigravity, which ignores a non-zero exit, gets a deny decision with exit 0.
+ * The output for a guard that failed before it could decide. It denies: Claude Code and Codex
+ * block on exit code 2, and Antigravity, which ignores a non-zero exit, gets a deny decision with
+ * exit 0.
  * @param host The host, when known.
  * @param reason What went wrong.
  * @returns What to print and the exit code.
  */
 export function renderFailure(host: HostId | undefined, reason: string): Rendered {
   const message = `atelier guard failed closed: ${reason}`;
-  if (host === 'claude') return { stdout: '', stderr: `${message}\n`, exitCode: 2 };
+  if (host !== undefined && claudeFormat(host)) {
+    return { stdout: '', stderr: `${message}\n`, exitCode: 2 };
+  }
   return {
     stdout: `${JSON.stringify({ decision: 'deny', reason: message })}\n`,
     stderr: `${message}\n`,

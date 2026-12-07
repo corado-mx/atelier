@@ -2,7 +2,7 @@
 // Any failure on a tool call denies it: see renderFailure in host.ts.
 
 import { decide } from './engine.ts';
-import { HOST_IDS, isRecord, readEvent, render, renderFailure } from './host.ts';
+import { claudeFormat, HOST_IDS, isRecord, readEvent, render, renderFailure } from './host.ts';
 import type { EventName, HostId, Rendered } from './host.ts';
 import { withDeadline, type Ports } from './ports.ts';
 import { createRepo } from './repo.ts';
@@ -38,7 +38,7 @@ export function hostArgument(argv: readonly string[]): HostId | undefined {
  */
 function eventName(host: HostId, data: unknown): EventName | undefined {
   if (!isRecord(data)) return undefined;
-  const value = data[host === 'claude' ? 'hook_event_name' : 'hookEventName'];
+  const value = data[claudeFormat(host) ? 'hook_event_name' : 'hookEventName'];
   const names: readonly EventName[] = ['SessionStart', 'PreToolUse', 'PostToolUse', 'Stop'];
   return names.find((name) => name === value);
 }
