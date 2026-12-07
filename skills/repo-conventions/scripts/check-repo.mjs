@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Checks a repository against the corado-mx repo conventions that a program can decide:
-// agent instruction files, design doc placement, the branch name and, when given, the PR title.
+// agent instruction files, design doc placement, personal paths in committed docs, the branch
+// name and, when given, the PR title.
 // Usage: node check-repo.mjs [--root <dir>] [--branch <name>] [--title <pr-title>] [--json]
 //   --branch defaults to the checked-out branch; --title is checked only when given.
 // Exit codes: 0 every check passes, 1 at least one failure, 2 usage error.
@@ -26,6 +27,9 @@ export const DRAFT_NAMES = new Set(['readme.md', 'design.md', 'research.md']);
 
 /** Folders never searched. */
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', 'coverage', '.turbo']);
+
+/** Text files under docs/ whose content the personal-path rule reads. */
+const DOC_TEXT = /\.(?:md|markdown|html?)$/i;
 
 /** Text that points at a personal or machine path. */
 const PERSONAL_PATH = /(^|[\s"'`(=])~[\\/]|(^|[^\w.-])\/(?:home|Users)\/|[A-Za-z]:\\Users\\/m;
@@ -208,6 +212,30 @@ export function checkDesignDocs(root, files) {
 }
 
 /**
+ * Checks every Markdown and HTML file under docs/ for a personal or machine path, such as a home
+ * folder. Docs are published as they are, so the rule reads code spans and blocks too.
+ * @param {string} root Repository root.
+ * @param {string[]} files Every file in the repository.
+ * @returns {Failure[]} Failures found.
+ */
+export function checkDocsPaths(root, files) {
+  /** @type {Failure[]} */
+  const failures = [];
+  for (const file of files) {
+    const parts = relative(root, file).split(sep);
+    if (parts[0] !== 'docs' || !DOC_TEXT.test(file)) continue;
+    if (PERSONAL_PATH.test(readFileSync(file, 'utf8'))) {
+      failures.push({
+        code: 'docs-personal-path',
+        file: parts.join('/'),
+        message: 'names a personal path; use a path relative to the repository, or none',
+      });
+    }
+  }
+  return failures;
+}
+
+/**
  * Checks a branch name against the ticket-id rule.
  * @param {string} branch Branch name.
  * @returns {Failure[]} Failures found.
@@ -257,7 +285,11 @@ function currentBranch(root) {
  */
 export function checkRepo({ root, branch, title }) {
   const files = gitFiles(root) ?? walk(root);
-  const failures = [...checkAgentFiles(root, files), ...checkDesignDocs(root, files)];
+  const failures = [
+    ...checkAgentFiles(root, files),
+    ...checkDesignDocs(root, files),
+    ...checkDocsPaths(root, files),
+  ];
   if (branch !== null) failures.push(...checkBranch(branch));
   if (title !== null) failures.push(...checkTitle(title));
   return { ok: failures.length === 0, branch, failures };

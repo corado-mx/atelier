@@ -2,14 +2,16 @@
 // Proves a case's judge-free graders offline, before any paid run. Each case keeps fixtures:
 //   evals/<case>/fixtures/good/       a known-good run
 //   evals/<case>/fixtures/bad-<x>/    one or more known-bad runs
-// A fixture holds `reply.md` (the agent's last message) and `files/` (the files the agent wrote,
-// at their workspace paths; each also counts as one Write call). An empty run (no reply, no
-// files) is always added as a bad run.
+// A fixture holds `reply.md` (the agent's last message), `files/` (the files the agent wrote,
+// at their workspace paths; each also counts as one Write call) and, optionally, `trace.jsonl`
+// (the run's trace, one event per line, for `trace` targets). An empty run (no reply, no files,
+// no trace) is always added as a bad run.
 // A grader is proved when it passes on the good run and fails on at least one bad-* fixture that
 // holds its input (the file it reads, a reply, written files). The empty run, or a fixture without
 // the file, does not count: a file grader fails there whatever its pattern says. `regex`
-// (targets last_message, files and a file), `file_exists` and `tool_used` on Write are proved;
-// other graders (`llm`, `trace` targets, other tools) are listed as not provable offline.
+// (targets last_message, files, a file, and trace when the good fixture has a trace),
+// `file_exists` and `tool_used` on Write are proved; other graders (`llm`, other tools) are listed
+// as not provable offline.
 // Usage: node prove-graders.mjs [--root <dir>] [--case <name-prefix>] [--json]
 // Exit codes: 0 every provable grader proved, 1 a grader failed its proof or nothing was proved,
 // 2 usage error.
@@ -28,6 +30,8 @@ const EMPTY = '(empty run)';
  * @property {string} name Fixture name.
  * @property {string} reply The last message.
  * @property {Map<string, string>} files Written files by workspace path.
+ * @property {string | null} trace The run's trace, one event per line, or null when the fixture
+ *   has none.
  */
 
 /**
@@ -83,10 +87,12 @@ export function loadFixtures(caseDir) {
    */
   const load = (name) => {
     const reply = join(root, name, 'reply.md');
+    const trace = join(root, name, 'trace.jsonl');
     return {
       name,
       reply: existsSync(reply) ? readFileSync(reply, 'utf8') : '',
       files: readTree(join(root, name, 'files')),
+      trace: existsSync(trace) ? readFileSync(trace, 'utf8') : null,
     };
   };
   const names = existsSync(root)
@@ -99,7 +105,7 @@ export function loadFixtures(caseDir) {
     good: names.includes('good') ? load('good') : null,
     bad: [
       ...names.filter((n) => n.startsWith('bad')).map(load),
-      { name: EMPTY, reply: '', files: new Map() },
+      { name: EMPTY, reply: '', files: new Map(), trace: null },
     ],
   };
 }
@@ -122,6 +128,11 @@ export function applyGrader(config, run) {
       // The eval runner fails a file grader, even `not_contains`, when the file is missing.
       if (content === undefined) return false;
       text = content;
+    } else if (target === 'trace') {
+      if (typeof run.trace !== 'string') {
+        return 'regex target "trace" needs a trace.jsonl fixture or a live run';
+      }
+      text = run.trace;
     } else return `regex target ${JSON.stringify(target)} needs a live run`;
     const flags = String(config.flags ?? '');
     const match = String(config.match ?? 'contains');
@@ -164,6 +175,7 @@ export function holdsInput(config, run) {
   const target = config.target ?? 'last_message';
   if (target === 'last_message') return run.reply.trim() !== '';
   if (target === 'files') return run.files.size > 0;
+  if (target === 'trace') return typeof run.trace === 'string' && run.trace.trim() !== '';
   if (typeof target === 'object' && target !== null && 'path' in target) {
     return run.files.has(String(target.path));
   }
