@@ -1,9 +1,18 @@
 // Packs @corado-mx/atelier with `pnpm pack`, unpacks the tarball, and runs its CLI as a user
 // would: install into a scratch repository, doctor, then uninstall. The CLI runs with a temporary
-// HOME and only Node on PATH, so it never reads the machine's real config or host CLIs.
+// HOME and a PATH holding only a link to Node, so it never reads the machine's real config or
+// runs host CLIs (Node's own folder can hold global npm bins such as `claude`).
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -14,6 +23,7 @@ const PACKAGE = join(import.meta.dirname, '..', '..');
 const temp = mkdtempSync(join(tmpdir(), 'atelier-e2e-'));
 const home = join(temp, 'home');
 const unpacked = join(temp, 'unpacked');
+const bin = join(temp, 'bin');
 let tarball = '';
 
 /** pnpm's home, cache, store and config live in the temp folder, never the user's. */
@@ -44,14 +54,14 @@ function run(program: string, args: readonly string[], cwd: string, env: Record<
 }
 
 /**
- * Runs the packed CLI in a repository, with only Node on PATH.
+ * Runs the packed CLI in a repository, with only a link to Node on PATH.
  * @param repo The repository.
  * @param args CLI arguments.
  * @returns Exit code and output.
  */
 function atelier(repo: string, ...args: string[]) {
   return run(process.execPath, [join(unpacked, 'package', 'dist', 'atelier.mjs'), ...args], repo, {
-    PATH: dirname(process.execPath),
+    PATH: bin,
     HOME: home,
   });
 }
@@ -90,6 +100,8 @@ function scratch(name: string, files: Record<string, string>): string {
 beforeAll(() => {
   mkdirSync(home, { recursive: true });
   mkdirSync(unpacked, { recursive: true });
+  mkdirSync(bin, { recursive: true });
+  symlinkSync(process.execPath, join(bin, 'node'));
   const packed = run('pnpm', ['pack', '--pack-destination', temp], PACKAGE, pnpmEnv);
   expect(packed.status, packed.output).toBe(0);
   tarball = readdirSync(temp).find((name) => name.endsWith('.tgz')) ?? '';
@@ -136,14 +148,14 @@ describe('the packed CLI', () => {
         'package.json': '{}\n',
         'pnpm-workspace.yaml': "packages:\n  - 'apps/*'\n",
         'apps/web/package.json': '{}\n',
-        '.gitignore': 'node_modules/\n',
-        '.claude/settings.json': '{\n  "model": "mine"\n}\n',
+        '.gitignore': 'node_modules/\r\n/.agents/plugins/atelier/\r\n',
+        '.claude/settings.json': '{\n\t"model": "mine"\n}\n',
       },
     ],
     [
       'an ops repository',
       {
-        'infra/main.tf': '',
+        'infra/envs/prod/main.tf': '',
         '.mcp.json': '{\n  "mcpServers": {\n    "mine": {\n      "command": "x"\n    }\n  }\n}\n',
       },
     ],

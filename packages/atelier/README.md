@@ -102,8 +102,11 @@ repository as untrusted:
 ## Uninstall
 
 `uninstall` removes the files `atelier.lock.json` lists, takes the kit's merged entries out of shared
-files, and removes the lock. Your own settings stay byte for byte. A kit file someone edited stops
-it until the change is moved out.
+files, and removes the lock last. Entries your repository had before install stay. Your own keys and
+values come back unchanged; a file comes back byte for byte when its JSON was already in
+`JSON.stringify` layout (the tests cover two-space, four-space and tab indents, CRLF and a missing
+final new line). A kit file or kit entry someone edited stops it until the change is moved out. If a
+write fails part way, it reports what it changed and keeps the lock, so it can run again.
 
 ## Output and exit codes
 
