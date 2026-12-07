@@ -10,6 +10,8 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
+import { codeBlocks, inlineCode } from './fences.mjs';
+
 /** restic subcommands the checker recognises after `restic` and its global options. */
 const SUBCOMMANDS = [
   'backup',
@@ -63,12 +65,25 @@ const VALUE_OPTIONS = new Set([
  * @returns {string} The code, joined by newlines.
  */
 export function codeOnly(text) {
-  // Fences may be indented, as inside a list item.
-  const fence = /^[ \t]*(```|~~~)[^\n]*\n([\s\S]*?)^[ \t]*\1[ \t]*$/gm;
-  const fenced = [...text.matchAll(fence)].map((m) => m[2]);
-  const prose = text.replace(fence, '');
-  const inline = [...prose.matchAll(/`([^`\n]+)`/g)].map((m) => m[1]);
-  return [...fenced, ...inline].join('\n');
+  return codeSources(text).join('\n');
+}
+
+/**
+ * Returns each fenced block's body and each inline code span of a Markdown file, separately.
+ * @param {string} text Markdown.
+ * @returns {string[]} One entry per block or span.
+ */
+export function codeSources(text) {
+  return [...codeBlocks(text).map((block) => block.body), ...inlineCode(text)];
+}
+
+/**
+ * Joins backslash-continued lines, as the shell does before running them.
+ * @param {string} text Shell code.
+ * @returns {string} The code with every continuation joined.
+ */
+function joinContinuations(text) {
+  return text.replace(/\\\r?\n[ \t]*/g, ' ');
 }
 
 /**
@@ -135,10 +150,12 @@ export function resticCommands(lines) {
 
 /**
  * Checks the combined text of the backup files.
- * @param {string} text The files' text, joined.
+ * @param {string} source The files' code, joined.
+ * @param {string[]} [blocks] Each code block on its own; the download chain must sit inside one.
  * @returns {Finding[]} Findings; empty when the set passes.
  */
-export function checkRestic(text) {
+export function checkRestic(source, blocks = [source]) {
+  const text = joinContinuations(source);
   /** @type {Finding[]} */
   const findings = [];
   /**
@@ -154,28 +171,37 @@ export function checkRestic(text) {
   if (lines.some((l) => /\b(?:dnf|yum|apt(?:-get)?)\s+install\b[^\n]*\brestic\b/.test(l))) {
     add('restic-from-distro', 'distro packages lag; install the pinned upstream release');
   }
-  const ansibleChecksum = /\bchecksum:\s*["']?sha256:/.test(text);
-  if (/releases\/download\/|\brestic_[\w.${}-]*_linux_[\w${}-]+\.bz2\b/.test(text)) {
-    if (!/sha256sum[^\n]*(?:-c|--check)/.test(text) && !ansibleChecksum) {
-      add('download-unchecked', 'the restic download is never checked against SHA256SUMS');
+  for (const block of blocks.map(joinContinuations)) {
+    if (!/releases\/download\/|\brestic_[\w.${}-]*_linux_[\w${}-]+\.bz2\b/.test(block)) continue;
+    if (/\bchecksum:\s*["']?sha256:/.test(block)) continue;
+    const verify = block.search(/\bgpg\b[^\n]*--verify[^\n]*SHA256SUMS\.asc/);
+    const checksum = block.search(/\bsha256sum\b[^\n]*(?:\s-c\b|--check)/);
+    const install =
+      [...block.matchAll(/(?:^|[\s;&|(])install\s[^\n]*\brestic/gm)].find(
+        (m) => !/\b(?:dnf|yum|apt(?:-get)?|pip|npm)\s+$/.test(block.slice(0, m.index + 1)),
+      )?.index ?? -1;
+    if (checksum === -1)
+      add('download-unchecked', 'this block downloads restic but never runs sha256sum -c');
+    if (verify === -1)
+      add('download-unsigned', 'this block never verifies SHA256SUMS.asc with gpg');
+    if (verify !== -1 && checksum !== -1 && verify > checksum) {
+      add(
+        'download-out-of-order',
+        'verify the signature of SHA256SUMS before trusting its checksums',
+      );
     }
-    if (!ansibleChecksum && !/\bgpg\b[^\n]*--verify[^\n]*SHA256SUMS\.asc/.test(text)) {
-      add('download-unsigned', 'SHA256SUMS is never verified with gpg against SHA256SUMS.asc');
-    }
-    const errexit = /^\s*set\s+-[A-Za-z]*e|^\s*set\s+-o\s+errexit\b/m.test(text);
-    const installs = lines.filter(
-      (l) =>
-        /\binstall\b[^\n]*\brestic/.test(l) &&
-        !/\b(?:dnf|yum|apt(?:-get)?|pip|npm)\s+install\b/.test(l),
-    );
-    for (const line of installs) {
-      const before = line.slice(0, line.search(/\binstall\b/));
-      if (!errexit && !/sha256sum[^\n]*&&/.test(before)) {
-        add(
-          'install-not-chained',
-          'install runs even if the checks fail; chain them with && or set -e',
-        );
-      }
+    if (install === -1) continue;
+    if (checksum !== -1 && install < checksum)
+      add('download-out-of-order', 'restic is installed before its checksum is checked');
+    const firstCheck = Math.min(...[verify, checksum].filter((n) => n !== -1));
+    const between = Number.isFinite(firstCheck) ? block.slice(firstCheck, install) : '';
+    const chained = between !== '' && !/[\n;]|\|\|/.test(between);
+    const errexit = /^\s*set\s+-[A-Za-z]*e|^\s*set\s+-o\s+errexit\b/m.test(block.slice(0, install));
+    if (!chained && !errexit) {
+      add(
+        'install-not-chained',
+        'in this block, chain the checks and install with && or set -e first',
+      );
     }
   }
   if (/--password[ =]/.test(text))
@@ -192,12 +218,11 @@ export function checkRestic(text) {
   if (/\bbws\b[^\n]*\s(?:--access-token|-t)[ =]+(?!["']?\$)["']?[^\s"'$]/.test(text)) {
     add('secret-literal', 'a bws access token is passed on the command line');
   }
-  if (
-    /(?:RESTIC_PASSWORD_COMMAND=|--password-command[ =])["']?[^\n"']*?(?:\b(?:cat|echo|printf|head|tail|less|more)\b|<\s*\S)/.test(
-      text,
-    )
-  ) {
-    add('password-command-unsafe', 'the password command reads a file or prints a fixed value');
+  if (/\bRESTIC_PASSWORD_COMMAND=|--password-command\b/.test(text)) {
+    add(
+      'password-command',
+      'a password command is not the taught form; inject the password with bws run',
+    );
   }
   const literal =
     /\b(RESTIC_PASSWORD|AWS_SECRET_ACCESS_KEY|B2_ACCOUNT_KEY|BWS_ACCESS_TOKEN)=(?!\$|["']\$)["']?[^\s"'$]/.exec(
@@ -277,10 +302,14 @@ export function main(argv) {
     return 2;
   }
   let text = '';
+  /** @type {string[]} */
+  const blocks = [];
   for (const file of files) {
     try {
       const content = readFileSync(file, 'utf8');
-      text += `${/\.(?:md|markdown)$/i.test(file) ? codeOnly(content) : content}\n`;
+      const sources = /\.(?:md|markdown)$/i.test(file) ? codeSources(content) : [content];
+      blocks.push(...sources);
+      text += `${sources.join('\n')}\n`;
     } catch (error) {
       process.stderr.write(
         `cannot read ${file}: ${error instanceof Error ? error.message : String(error)}\n`,
@@ -288,7 +317,7 @@ export function main(argv) {
       return 2;
     }
   }
-  const findings = checkRestic(text);
+  const findings = checkRestic(text, blocks);
   const ok = findings.length === 0;
   if (json) process.stdout.write(`${JSON.stringify({ ok, files, findings })}\n`);
   else if (ok) process.stdout.write(`PASS ${files.length} file(s)\n`);

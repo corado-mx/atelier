@@ -169,12 +169,13 @@ Run the checker on the job script, units and retention runbook together, from th
 node <this-skill-folder>/scripts/check-restic.mjs <file>... --json
 ```
 
-It exits 1 and names the rule for: restic from a distro package; a download without a checksum
-check, without a signature check of `SHA256SUMS`, or installed even when a check fails; a password
-or key on a command line, in `--password-file`, in `EnvironmentFile=`, from a password command that
-reads a file or prints a value, or set to a value in the text (including a `bws` token); a printed
-secret (`bws secret get`, `printenv`,
-shell tracing), a `forget` without keep rules, host and tag filters or a `--dry-run` preview,
-no `prune`, no `restic check`, `--unsafe-allow-remove-all`, a live database folder as a source, and
-a timer without `OnCalendar=` or `Persistent=true`. The work is done when it passes and the person
+It exits 1 and names the rule for: restic from a distro package; a download block without, in this
+order, the `SHA256SUMS.asc` signature check, the checksum check and an install that runs only if
+both pass (`&&` or `set -e` in the same block); a password or key on a command line, in
+`--password-file`, in `EnvironmentFile=`, from any password command, or set to a value in the text
+(including a `bws` token); a printed secret (`bws secret get`, `printenv`, shell tracing), a
+`forget` without keep rules, host and tag filters or a `--dry-run` preview, no `prune`, no
+`restic check`, `--unsafe-allow-remove-all`, a live database folder as a source, and a timer
+without `OnCalendar=` or `Persistent=true`. Lines joined by a backslash are read as one. The
+checker allows known-safe shapes only, and a pass is not a security proof. The work is done when it passes and the person
 has a restore drill on the calendar.

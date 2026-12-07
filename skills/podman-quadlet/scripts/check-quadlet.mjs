@@ -11,6 +11,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { codeBlocks } from './fences.mjs';
+
 /** File extensions this checker reads. A `.service` file is read only to catch generated units. */
 export const UNIT_EXTENSIONS = ['.container', '.pod', '.volume', '.network', '.service'];
 
@@ -84,13 +86,73 @@ function values(unit, section, key) {
   return (unit.sections.get(section) ?? []).filter((e) => e.key === key).map((e) => e.value);
 }
 
+/** Network modes that are not a network of their own; every one of them fails. */
+const NETWORK_MODES = new Set([
+  'host',
+  'ns',
+  'container',
+  'private',
+  'bridge',
+  'slirp4netns',
+  'pasta',
+]);
+
 /**
- * Splits a systemd Environment= value into KEY=VALUE assignments, honouring double and single
- * quotes. Words without `=` are not assignments and are left out.
- * @param {string} value The value after `Environment=`.
- * @returns {Array<{ name: string, value: string }>} The assignments.
+ * Tells whether a Network= value is on the allowlist: `none`, a `<name>.network` unit, or a named
+ * network. Options after the first `:` are kept with the network.
+ * @param {string} value The value after `Network=`.
+ * @returns {boolean} True when allowed.
  */
-export function parseEnvironment(value) {
+export function networkAllowed(value) {
+  const name = value.split(':')[0];
+  if (name === 'none') return true;
+  if (!/^[A-Za-z0-9][\w.-]*$/.test(name)) return false;
+  return name.endsWith('.network') || !NETWORK_MODES.has(name);
+}
+
+/** PodmanArgs= options that are allowed, all taking a value except --init. */
+const SAFE_PODMAN_ARGS = new Set([
+  '--init',
+  '--log-driver',
+  '--log-opt',
+  '--stop-signal',
+  '--stop-timeout',
+  '--tz',
+  '--umask',
+  '--shm-size',
+  '--ulimit',
+]);
+
+/**
+ * Checks a PodmanArgs= value against the allowlist. Ports, networks and every option not on the
+ * list fail, in any spelling.
+ * @param {string} value The value after `PodmanArgs=`.
+ * @returns {string[]} One problem per option that is not allowed.
+ */
+export function podmanArgsProblems(value) {
+  const words = splitWords(value);
+  /** @type {string[]} */
+  const problems = [];
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i];
+    const flag = word.startsWith('--') ? word.split('=')[0] : word;
+    if (!SAFE_PODMAN_ARGS.has(flag)) {
+      problems.push(`PodmanArgs=${value}: ${word} is not on the allowed list; use a Quadlet key`);
+      if (word.startsWith('-') && !word.includes('=') && !(words[i + 1] ?? '-').startsWith('-'))
+        i += 1;
+      continue;
+    }
+    if (flag !== '--init' && !word.includes('=')) i += 1;
+  }
+  return problems;
+}
+
+/**
+ * Splits a value into words as systemd does, honouring double and single quotes.
+ * @param {string} value A unit value.
+ * @returns {string[]} The words, quotes removed.
+ */
+export function splitWords(value) {
   /** @type {string[]} */
   const words = [];
   let word = '';
@@ -114,7 +176,17 @@ export function parseEnvironment(value) {
     }
   }
   if (started) words.push(word);
-  return words
+  return words;
+}
+
+/**
+ * Splits a systemd Environment= value into KEY=VALUE assignments, honouring double and single
+ * quotes. Words without `=` are not assignments and are left out.
+ * @param {string} value The value after `Environment=`.
+ * @returns {Array<{ name: string, value: string }>} The assignments.
+ */
+export function parseEnvironment(value) {
+  return splitWords(value)
     .filter((w) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(w))
     .map((w) => ({ name: w.slice(0, w.indexOf('=')), value: w.slice(w.indexOf('=') + 1) }));
 }
@@ -220,14 +292,16 @@ export function checkUnit(file, text) {
       }
     }
   }
-  const hostArgs = values(unit, kind, 'PodmanArgs').some((v) =>
-    /(?:^|\s)--(?:network|net)(?:=|\s+)["']?host\b/.test(v),
-  );
-  if (
-    hostArgs ||
-    values(unit, kind, 'Network').some((v) => v === 'host' || v.startsWith('host:'))
-  ) {
-    add('host-network', 'host networking shares the host network; use a Quadlet network');
+  for (const network of values(unit, kind, 'Network')) {
+    if (!networkAllowed(network)) {
+      add(
+        'network-not-allowed',
+        `Network=${network}: only none, a <name>.network unit or a named network are allowed`,
+      );
+    }
+  }
+  for (const args of values(unit, kind, 'PodmanArgs')) {
+    for (const problem of podmanArgsProblems(args)) add('podman-args-not-allowed', problem);
   }
   for (const port of values(unit, kind, 'PublishPort')) {
     if (publishesOnAllInterfaces(port)) {
@@ -287,6 +361,20 @@ export function checkUnit(file, text) {
 }
 
 /**
+ * Checks the units written out in a Markdown file: each fenced block whose first line is a comment
+ * naming the unit file, such as `# api.container`.
+ * @param {string} file The Markdown file, used in findings.
+ * @param {string} text Its text.
+ * @returns {Finding[]} Findings for every unit block.
+ */
+export function checkMarkdown(file, text) {
+  return codeBlocks(text).flatMap((block) => {
+    const name = /^#\s*(\S+\.(?:container|pod|volume|network))\b/.exec(block.body.trim())?.[1];
+    return name === undefined ? [] : checkUnit(`${file}#${name}`, block.body);
+  });
+}
+
+/**
  * Lists the unit files under the given paths.
  * @param {string[]} paths Files or folders.
  * @returns {string[]} Unit files, sorted.
@@ -335,7 +423,10 @@ export function main(argv) {
   }
   /** @type {Finding[]} */
   const findings = [];
-  for (const file of files) findings.push(...checkUnit(file, readWithDropIns(file)));
+  for (const file of files) {
+    if (extname(file) === '.md') findings.push(...checkMarkdown(file, readFileSync(file, 'utf8')));
+    else findings.push(...checkUnit(file, readWithDropIns(file)));
+  }
   const ok = findings.length === 0;
   if (json) {
     process.stdout.write(`${JSON.stringify({ ok, files, findings })}\n`);

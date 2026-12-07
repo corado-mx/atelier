@@ -14,12 +14,15 @@ import {
   readWithDropIns,
 } from '../../skills/podman-quadlet/scripts/check-quadlet.mjs';
 import { checkRestic, codeOnly } from '../../skills/restic-backup/scripts/check-restic.mjs';
+import { readFileSync } from 'node:fs';
 import { preflight } from '../../skills/restic-backup/scripts/restic-preflight.mjs';
 import {
   checkDrill,
   isScratch,
+  parseShell,
   readFields,
 } from '../../skills/restore-drill/scripts/check-drill.mjs';
+import { codeBlocks, inlineCode } from '../../skills/restore-drill/scripts/fences.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'infra-runtime-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -177,10 +180,10 @@ describe('check-restic', () => {
     assert.deepEqual(resticCodes(`set -x\n${GOOD_RUNBOOK}`), ['secret-printed']);
   });
 
-  it('flags a password file but allows --password-command', () => {
+  it('flags a password file and a password command', () => {
     assert.deepEqual(
       resticCodes(`${GOOD_RUNBOOK}restic --password-file /run/pw --password-command x snapshots\n`),
-      ['password-file'],
+      ['password-file', 'password-command'],
     );
   });
 
@@ -273,9 +276,16 @@ describe('restic-preflight', () => {
 });
 
 const GOOD_RECORD = `# Restore drill
+
+\`\`\`sh
 T=/var/tmp/restore-drill-2027-01-12
-bws run -- restic restore 4f2a9c1e --target "$T" --verify
+mkdir -m 0700 "$T"
+time bws run --project-id 0b7e5a52 -- restic restore 4f2a9c1e --target "$T" --verify
 podman run -d --rm --name restore-drill-pg --network none -v "$T/x":/drill:ro,Z postgres@${DIGEST}
+podman exec restore-drill-pg psql -U postgres -Atc 'select count(*) from app.invoice'
+podman stop restore-drill-pg
+rm -rf -- "$T"
+\`\`\`
 
 - Date: 2027-01-12
 - Snapshot: 4f2a9c1e (host web1)
@@ -295,53 +305,6 @@ function drillCodes(text) {
   return checkDrill(text).map((f) => f.code);
 }
 
-describe('check-drill', () => {
-  it('passes a complete record and reads bold and listed fields', () => {
-    assert.deepEqual(drillCodes(GOOD_RECORD), []);
-    assert.equal(readFields(GOOD_RECORD).get('Result'), 'PASSED');
-  });
-
-  it('accepts NOT RUN with blanks, but not PASSED with blanks', () => {
-    const plan = GOOD_RECORD.replace('4f2a9c1e (host web1)', '(filled on the run)');
-    assert.deepEqual(drillCodes(plan.replace('PASSED', 'NOT RUN')), []);
-    assert.deepEqual(drillCodes(plan), ['passed-without-snapshot', 'passed-with-blanks']);
-  });
-
-  it('flags a missing field, an unknown result and a next drill not later', () => {
-    assert.deepEqual(drillCodes(GOOD_RECORD.replace(/- Compare:.*\n/, '')), ['field-missing']);
-    assert.deepEqual(drillCodes(GOOD_RECORD.replace('PASSED', 'looks fine')), ['result-unknown']);
-    assert.deepEqual(drillCodes(GOOD_RECORD.replace('2027-04-12', '2027-01-01')), [
-      'next-drill-not-later',
-    ]);
-  });
-
-  it('flags unsafe targets and unverified restores, literal or through a variable', () => {
-    assert.deepEqual(drillCodes(GOOD_RECORD.replace('T=/var/tmp/', 'T=/srv/')), [
-      'restore-target-unsafe',
-      'mount-outside-target',
-    ]);
-    assert.deepEqual(drillCodes(`${GOOD_RECORD}restic restore latest --target / --verify\n`), [
-      'restore-target-unsafe',
-    ]);
-    assert.deepEqual(drillCodes(`${GOOD_RECORD}restic restore latest\n`), ['restore-no-target']);
-    assert.deepEqual(drillCodes(GOOD_RECORD.replace(' --verify', '')), ['restore-not-verified']);
-    assert.deepEqual(drillCodes(GOOD_RECORD.replace('Target: /var/tmp', 'Target: /srv')), [
-      'target-unsafe',
-      'mount-outside-target',
-    ]);
-  });
-
-  it('flags a scratch database with a published port or a named volume, and secrets', () => {
-    assert.deepEqual(drillCodes(GOOD_RECORD.replace('--rm', '--rm -p 5432:5432')), [
-      'scratch-db-published',
-    ]);
-    assert.deepEqual(drillCodes(GOOD_RECORD.replace('"$T/x"', 'app-db-data')), [
-      'named-volume-mounted',
-    ]);
-    assert.deepEqual(drillCodes(`${GOOD_RECORD}POSTGRES_PASSWORD=hunter2222\n`), ['secret']);
-  });
-});
-
 describe('review fixes (PR #20)', () => {
   it('1: finds restic after ExecStart= and ExecStartPost=', () => {
     const units = `ExecStart=restic backup --host a --tag b /srv\nExecStartPost=restic forget --keep-daily 7 --prune\nExecStartPost=restic check\n`;
@@ -355,64 +318,11 @@ describe('review fixes (PR #20)', () => {
     assert.deepEqual(resticCodes(scoped), ['forget-unscoped']);
   });
 
-  it('3: rejects .. and the bare scratch root, anchored at the start', () => {
-    assert.equal(isScratch('/tmp/../var/lib/postgresql'), false);
-    assert.equal(isScratch('/var/tmp/drill/../../lib'), false);
-    assert.equal(isScratch('/var/tmp'), false);
-    assert.equal(isScratch('/srv/tmp/x'), false);
-    assert.equal(isScratch('"/var/tmp/restore-drill-$(date'), true);
-    assert.deepEqual(drillCodes(GOOD_RECORD.replace('T=/var/tmp/', 'T=/tmp/../var/lib/')), [
-      'restore-target-unsafe',
-      'mount-outside-target',
-    ]);
-    assert.deepEqual(
-      drillCodes(GOOD_RECORD.replace('Target: /var/tmp/', 'Target: /tmp/../var/lib/')),
-      ['target-unsafe', 'mount-outside-target'],
-    );
-  });
-
   it('4: catches combined tracing flags and -o xtrace', () => {
     for (const trace of ['set -euxo pipefail', 'set -ex', 'set -o xtrace', '#!/bin/bash -x']) {
       assert.deepEqual(resticCodes(`${trace}\n${GOOD_RUNBOOK}`), ['secret-printed'], trace);
     }
     assert.deepEqual(resticCodes(`set -euo pipefail\n${GOOD_RUNBOOK}`), []);
-  });
-
-  it('5: keeps the rest of the path after a scratch variable', () => {
-    assert.deepEqual(drillCodes(GOOD_RECORD.replace('--target "$T"', '--target "$T/restore"')), []);
-    assert.deepEqual(
-      drillCodes(GOOD_RECORD.replace('--target "$T"', '--target "${T}/../../srv"')),
-      ['restore-target-unsafe'],
-    );
-  });
-
-  it('6: catches every way to publish a port or mount a named volume', () => {
-    for (const flag of [
-      '-p5432:5432',
-      '-P',
-      '--publish-all',
-      '--publish=5432:5432',
-      '-dp 5432:5432',
-    ]) {
-      assert.deepEqual(
-        drillCodes(GOOD_RECORD.replace('--rm', `--rm ${flag}`)),
-        ['scratch-db-published'],
-        flag,
-      );
-    }
-    assert.deepEqual(
-      drillCodes(GOOD_RECORD.replace('--rm', '--rm --mount type=volume,src=app-db-data,dst=/x')),
-      ['named-volume-mounted'],
-    );
-    assert.deepEqual(
-      drillCodes(
-        GOOD_RECORD.replace(
-          '--rm',
-          '--rm --mount type=bind,src=/var/tmp/restore-drill-2027-01-12/d,dst=/x',
-        ),
-      ),
-      [],
-    );
   });
 
   it('7: flags the auto-update label in Label= and PodmanArgs=', () => {
@@ -425,7 +335,9 @@ describe('review fixes (PR #20)', () => {
           'api.container',
           GOOD_CONTAINER.replace('Notify=healthy', `Notify=healthy\n${line}`),
         ),
-        ['auto-update-on'],
+        line.startsWith('PodmanArgs=')
+          ? ['podman-args-not-allowed', 'auto-update-on']
+          : ['auto-update-on'],
         line,
       );
     }
@@ -468,34 +380,6 @@ describe('review fixes (PR #20)', () => {
 });
 
 describe('security and second review fixes (PR #20)', () => {
-  it('B1: the scratch database needs --network none, a name, and mounts under Target only', () => {
-    assert.deepEqual(drillCodes(GOOD_RECORD.replace('--network none', '--network host')), [
-      'scratch-db-networked',
-    ]);
-    assert.deepEqual(drillCodes(GOOD_RECORD.replace('--rm', '--rm --volumes-from app-db')), [
-      'scratch-db-shares-volumes',
-    ]);
-    assert.deepEqual(
-      drillCodes(
-        GOOD_RECORD.replace('"$T/x"', '/var/lib/containers/storage/volumes/app-db-data/_data'),
-      ),
-      ['mount-outside-target'],
-    );
-    assert.deepEqual(drillCodes(GOOD_RECORD.replace('--name restore-drill-pg ', '')), [
-      'scratch-db-unnamed',
-    ]);
-  });
-
-  it('B1: exec and stop only the container the drill started', () => {
-    const exec =
-      'podman exec -u postgres restore-drill-pg psql -c "select 1"\npodman stop restore-drill-pg\n';
-    assert.deepEqual(drillCodes(`${GOOD_RECORD}${exec}`), []);
-    assert.deepEqual(drillCodes(`${GOOD_RECORD}podman exec app-db psql -c "select 1"\n`), [
-      'container-outside-drill',
-    ]);
-    assert.deepEqual(drillCodes(`${GOOD_RECORD}podman stop app-db\n`), ['container-outside-drill']);
-  });
-
   it('S5: flags a password file, EnvironmentFile= and a literal bws token', () => {
     assert.deepEqual(resticCodes(`${GOOD_RUNBOOK}restic -p /root/pw snapshots\n`), [
       'password-file',
@@ -514,7 +398,7 @@ describe('security and second review fixes (PR #20)', () => {
   it('R4: reads only code in Markdown, skips option values, accepts an Ansible checksum', () => {
     const md = 'Never run `restic forget --keep-daily 7` alone.\n\nWe run restic forget weekly.\n';
     assert.equal(codeOnly(md), 'restic forget --keep-daily 7');
-    assert.equal(codeOnly('```sh\nrestic check\n```\nrestic prune in prose\n'), 'restic check\n');
+    assert.equal(codeOnly('```sh\nrestic check\n```\nrestic prune in prose\n'), 'restic check');
     assert.deepEqual(resticCodes(`${GOOD_RUNBOOK}restic snapshots --tag backup\n`), []);
     assert.deepEqual(resticCodes(`${GOOD_RUNBOOK}restic -r /srv/forget snapshots\n`), []);
     const ansible = GOOD_RUNBOOK.replace(/sha256sum.*\n/, '    checksum: "sha256:abc"\n');
@@ -535,13 +419,13 @@ describe('security and second review fixes (PR #20)', () => {
       'port-all-interfaces',
     ]);
     assert.deepEqual(unitCodes('app.pod', '[Pod]\nPublishPort=127.0.0.1:8080:8080\n'), []);
-    assert.deepEqual(unitCodes('app.pod', '[Pod]\nNetwork=host\n'), ['host-network']);
+    assert.deepEqual(unitCodes('app.pod', '[Pod]\nNetwork=host\n'), ['network-not-allowed']);
     assert.deepEqual(
       unitCodes(
         'api.container',
         GOOD_CONTAINER.replace('Notify=healthy', 'Notify=healthy\nNetwork=host'),
       ),
-      ['host-network'],
+      ['network-not-allowed'],
     );
     assert.deepEqual(
       unitCodes(
@@ -574,26 +458,6 @@ describe('security and second review fixes (PR #20)', () => {
 });
 
 describe('Fable re-check of 2aad658', () => {
-  it('B1: podman stop --all, a live name among drill names, bundled -dv, and a later --network', () => {
-    assert.deepEqual(drillCodes(`${GOOD_RECORD}podman stop --all\n`), ['container-outside-drill']);
-    assert.deepEqual(drillCodes(`${GOOD_RECORD}podman stop -a\n`), ['container-outside-drill']);
-    assert.deepEqual(drillCodes(`${GOOD_RECORD}podman stop restore-drill-pg app-db\n`), [
-      'container-outside-drill',
-    ]);
-    assert.deepEqual(drillCodes(`${GOOD_RECORD}podman rm -f restore-drill-pg\n`), []);
-    assert.deepEqual(drillCodes(GOOD_RECORD.replace('run -d ', 'run -dv /srv/pgdata:/data ')), [
-      'mount-outside-target',
-    ]);
-    assert.deepEqual(
-      drillCodes(GOOD_RECORD.replace('--network none', '--network none --network host')),
-      ['scratch-db-networked'],
-    );
-    assert.deepEqual(
-      drillCodes(GOOD_RECORD.replace('--network none', '--network host --network=none')),
-      [],
-    );
-  });
-
   it('S3: checks the $base/... download form for signature, checksum and chain', () => {
     const bare = [
       'v=0.20.0',
@@ -616,21 +480,21 @@ describe('Fable re-check of 2aad658', () => {
     assert.deepEqual(resticCodes(`set -euo pipefail\n${chained}`), []);
   });
 
-  it('S5: flags a bws token on the command line and a password command that reads or echoes', () => {
+  it('S5: flags a bws token on the command line and any password command', () => {
     assert.deepEqual(
       resticCodes(`${GOOD_RUNBOOK}bws run --access-token 0.abc.def -- restic snapshots\n`),
       ['secret-literal'],
     );
     assert.deepEqual(resticCodes(`${GOOD_RUNBOOK}RESTIC_PASSWORD_COMMAND="cat /root/pw"\n`), [
-      'password-command-unsafe',
+      'password-command',
     ]);
     assert.deepEqual(
       resticCodes(`${GOOD_RUNBOOK}restic --password-command "echo hunter2" snapshots\n`),
-      ['password-command-unsafe'],
+      ['password-command'],
     );
     assert.deepEqual(
       resticCodes(`${GOOD_RUNBOOK}RESTIC_PASSWORD_COMMAND=/usr/local/bin/get-pw\n`),
-      [],
+      ['password-command'],
     );
     assert.deepEqual(
       resticCodes(`${GOOD_RUNBOOK}bws run --access-token "$TOKEN" -- restic snapshots\n`),
@@ -645,7 +509,7 @@ describe('Fable re-check of 2aad658', () => {
           'api.container',
           GOOD_CONTAINER.replace('Notify=healthy', `Notify=healthy\nPodmanArgs=${args}`),
         ),
-        ['host-network'],
+        ['podman-args-not-allowed'],
         args,
       );
     }
@@ -679,7 +543,7 @@ describe('Fable re-check of 2aad658', () => {
       JSON.parse(run.stdout)
         .findings.map((/** @type {{ code: string }} */ f) => f.code)
         .sort(),
-      ['auto-update-on', 'host-network', 'port-all-interfaces'],
+      ['auto-update-on', 'network-not-allowed', 'port-all-interfaces'],
     );
   });
 
@@ -688,11 +552,340 @@ describe('Fable re-check of 2aad658', () => {
     assert.match(codeOnly(md), /restic -p \/root\/pw snapshots/);
     assert.deepEqual(resticCodes(codeOnly(md)), ['password-file']);
   });
+});
 
-  it('N2: every value assigned to T must be a scratch folder', () => {
-    assert.deepEqual(drillCodes(`T=/srv/live\n${GOOD_RECORD}`), [
-      'restore-target-unsafe',
-      'mount-outside-target',
+/**
+ * Adds a command line at the end of the record's sh block.
+ * @param {string} command The command.
+ * @returns {string} The record.
+ */
+function withCommand(command) {
+  return GOOD_RECORD.replace('rm -rf -- "$T"\n', `rm -rf -- "$T"\n${command}\n`);
+}
+
+describe('check-drill: fields', () => {
+  it('passes a complete record and reads bold and listed fields', () => {
+    assert.deepEqual(drillCodes(GOOD_RECORD), []);
+    assert.equal(readFields(GOOD_RECORD).get('Result'), 'PASSED');
+  });
+
+  it('accepts NOT RUN with blanks, but not PASSED with blanks', () => {
+    const plan = GOOD_RECORD.replace('4f2a9c1e (host web1)', '(filled on the run)');
+    assert.deepEqual(drillCodes(plan.replace('PASSED', 'NOT RUN')), []);
+    assert.deepEqual(drillCodes(plan), ['passed-without-snapshot', 'passed-with-blanks']);
+  });
+
+  it('flags a missing field, an unknown result and a next drill not later', () => {
+    assert.deepEqual(drillCodes(GOOD_RECORD.replace(/- Compare:.*\n/, '')), ['field-missing']);
+    assert.deepEqual(drillCodes(GOOD_RECORD.replace('PASSED', 'looks fine')), ['result-unknown']);
+    assert.deepEqual(drillCodes(GOOD_RECORD.replace('2027-04-12', '2027-01-01')), [
+      'next-drill-not-later',
     ]);
+  });
+
+  it('flags a Target outside scratch, a Target that differs from T, and secrets', () => {
+    assert.equal(isScratch('/tmp/../var/lib/postgresql'), false);
+    assert.equal(isScratch('/var/tmp'), false);
+    assert.deepEqual(drillCodes(GOOD_RECORD.replace('Target: /var/tmp/', 'Target: /srv/')), [
+      'target-unsafe',
+      'target-mismatch',
+    ]);
+    assert.deepEqual(drillCodes(`${GOOD_RECORD}POSTGRES_PASSWORD=hunter2222\n`), ['secret']);
+  });
+});
+
+describe('check-drill: allowlist of command shapes (Fable re-check of c9fa1f8)', () => {
+  it("passes the skill's own Steps block once placeholders are filled", () => {
+    const skill = readFileSync(
+      fileURLToPath(new URL('../../skills/restore-drill/SKILL.md', import.meta.url)),
+      'utf8',
+    );
+    const steps = codeBlocks(skill).find((b) => b.body.startsWith('T=/var/tmp/restore-drill-'));
+    assert.ok(steps !== undefined);
+    const filled = steps.body
+      .replace('<yyyy-mm-dd>', '2027-01-12')
+      .replace(/<project>/g, '0b7e5a52')
+      .replace(/<host>/g, 'web1')
+      .replace(/<tag>/g, 'nightly')
+      .replace(/<snapshot>/g, '4f2a9c1e')
+      .replace('<path>', '/srv/data/a.txt')
+      .replace('"$T/<path>"', '"$T/srv/data/a.txt"')
+      .replace('<dump-folder>', 'var/backups/pg')
+      .replace('<postgres-image>@sha256:<digest>', `postgres@${DIGEST}`)
+      .replace('<file>', 'app')
+      .replace('<db>', 'app')
+      .replace('<schema>.<table>', 'app.invoice');
+    const record = GOOD_RECORD.replace(/```sh\n[\s\S]*?```/, `\`\`\`sh\n${filled}\n\`\`\``);
+    assert.deepEqual(drillCodes(record), []);
+  });
+
+  it('B1: refuses every podman stop, rm or exec that is not exactly one drill container', () => {
+    for (const cmd of [
+      'podman stop --all',
+      'podman stop -a',
+      'podman stop restore-drill-pg app-db',
+      'podman rm -f app-db',
+      'podman exec app-db psql -c "select 1"',
+      'podman logs restore-drill-other',
+      'podman exec restore-drill-pg sh -c "id"',
+    ]) {
+      assert.deepEqual(drillCodes(withCommand(cmd)), ['unknown-command'], cmd);
+    }
+    assert.deepEqual(drillCodes(withCommand('podman rm -f restore-drill-pg')), []);
+    assert.deepEqual(drillCodes(withCommand('podman logs restore-drill-pg')), []);
+  });
+
+  it('B2: podman run takes only the listed flags', () => {
+    const run = (/** @type {string} */ extra) =>
+      GOOD_RECORD.replace('--network none -v', `--network none ${extra} -v`);
+    for (const extra of [
+      '--privileged',
+      '--pid host',
+      '--replace',
+      '--remote',
+      '--network host',
+      '--volumes-from app-db',
+      '--mount type=bind,src=/srv,dst=/x',
+      '-dv /srv/pgdata:/data',
+      '-p 5432:5432',
+      '$EXTRA_FLAGS',
+      '-e POSTGRES_PASSWORD=hunter2',
+      '-e PGOPTS=$X',
+      '-v /srv/pgdata:/data:Z',
+      '-v "$T/../../srv":/data:Z',
+      '-v "$T/y":/data',
+    ]) {
+      assert.ok(drillCodes(run(extra)).includes('unknown-command'), extra);
+    }
+    // A refused podman run also leaves the later exec and stop without a drill container.
+    for (const image of ['postgres:16', `postgres@${DIGEST} bash`]) {
+      const findings = checkDrill(GOOD_RECORD.replace(`postgres@${DIGEST}`, image));
+      assert.match(findings[0]?.message ?? '', /^podman run .*: podman run: /, image);
+    }
+    assert.deepEqual(drillCodes(GOOD_RECORD.replace('--name restore-drill-pg ', '')), [
+      'unknown-command',
+      'unknown-command',
+      'unknown-command',
+    ]);
+    assert.deepEqual(drillCodes(run('-e POSTGRES_HOST_AUTH_METHOD=trust')), []);
+  });
+
+  it('B3: refuses other tools, wrappers, loops and shell syntax', () => {
+    for (const cmd of [
+      'podman container stop app-db',
+      'podman pod rm -f app',
+      'podman create --name restore-drill-x postgres',
+      'podman-compose down',
+      'xargs podman stop',
+      'systemctl --user stop app-db',
+      'sudo restic restore latest --target "$T" --verify',
+      'runuser -u app -- psql',
+      'pg_restore -d app /x.dump',
+      'psql -c "drop table x"',
+      'for c in a b; do podman stop $c; done',
+      'cd /srv',
+      'restic forget --keep-last 1 --prune',
+      'restic cat masterkey',
+      'restic restore latest --target /srv --verify',
+      'restic restore latest --target "$T" --target / --verify',
+      'echo "$(cat /etc/shadow)"',
+      'find "$T" -delete',
+      'du -sb /srv',
+      'rm -rf "$T"/..',
+    ]) {
+      assert.ok(drillCodes(withCommand(cmd)).length > 0, cmd);
+    }
+    assert.deepEqual(drillCodes(withCommand('find "$T" -type f | wc -l')), []);
+    assert.deepEqual(
+      drillCodes(withCommand('bws run -- restic dump 4f2a9c1e /srv/a | sha256sum')),
+      [],
+    );
+  });
+
+  it('splits on ; and && only outside quotes, and refuses redirection and substitution', () => {
+    const quoted = `podman exec restore-drill-pg psql -c 'select 1; select 2 && 3'`;
+    assert.deepEqual(drillCodes(withCommand(quoted)), []);
+    assert.deepEqual(drillCodes(withCommand('podman stop restore-drill-pg; podman stop app-db')), [
+      'unknown-command',
+    ]);
+    assert.deepEqual(drillCodes(withCommand('du -sb "$T" > /etc/x')), [
+      'unknown-command',
+      'unknown-command',
+    ]);
+    assert.equal(parseShell('a "b ; c" && d').pipelines.length, 2);
+    assert.deepEqual(parseShell('echo `id`').problems, ['command substitution']);
+  });
+
+  it('joins backslash continuations before checking', () => {
+    const split = GOOD_RECORD.replace('--network none -v', '--network none \\\n  --privileged -v');
+    assert.match(
+      checkDrill(split)[0]?.message ?? '',
+      /option --privileged is not in the drill's list/,
+    );
+  });
+
+  it('T is set once, to a literal path under /var/tmp/restore-drill-', () => {
+    for (const line of [
+      'T=/srv/live',
+      'T=/var/tmp/restore-drill-$(date +%F)',
+      'T+=/x',
+      'T=/var/tmp/other',
+      'T=/var/tmp/restore-drill-2027-01-12',
+    ]) {
+      assert.ok(drillCodes(GOOD_RECORD.replace('mkdir -m', `${line}\nmkdir -m`)).length > 0, line);
+    }
+    assert.deepEqual(drillCodes(withCommand('X=/tmp/y')), ['unknown-command']);
+  });
+});
+
+describe('fences: the shared code-block helper', () => {
+  it('reads long fences, tildes, quotes, list items and an unclosed fence', () => {
+    assert.deepEqual(
+      codeBlocks('````sh\na\n```\nb\n````\n').map((b) => b.body),
+      ['a\n```\nb'],
+    );
+    assert.deepEqual(
+      codeBlocks('~~~\nc\n~~~\n').map((b) => b.body),
+      ['c'],
+    );
+    assert.deepEqual(
+      codeBlocks('> ```sh\n> d\n> ```\n').map((b) => b.body),
+      ['d'],
+    );
+    assert.deepEqual(
+      codeBlocks('- step\n\n  ```sh\n  e\n  ```\n').map((b) => b.body),
+      ['e'],
+    );
+    assert.deepEqual(
+      codeBlocks('1. step\n   ```\n   f\n').map((b) => b.body),
+      ['f'],
+    );
+    assert.deepEqual(
+      codeBlocks('```sh\ng\n').map((b) => b.body),
+      ['g'],
+    );
+    assert.deepEqual(inlineCode('a `x` b ``y ` z`` c\n```\n`no`\n```\n'), ['x', 'y ` z']);
+  });
+
+  it('is identical in every skill that ships it', () => {
+    const read = (/** @type {string} */ skill) =>
+      readFileSync(
+        fileURLToPath(new URL(`../../skills/${skill}/scripts/fences.mjs`, import.meta.url)),
+        'utf8',
+      );
+    assert.equal(read('restic-backup'), read('restore-drill'));
+    assert.equal(read('podman-quadlet'), read('restore-drill'));
+  });
+});
+
+describe('check-restic and check-quadlet allowlists (Fable re-check of c9fa1f8)', () => {
+  it('S5: refuses every password command; bws run is the only taught form', () => {
+    for (const cmd of [
+      'RESTIC_PASSWORD_COMMAND="bws secret get 1 -o tsv"',
+      'restic --password-command "pass show restic" snapshots',
+      'RESTIC_PASSWORD_COMMAND=/usr/local/bin/get-pw',
+    ]) {
+      assert.ok(resticCodes(`${GOOD_RUNBOOK}${cmd}\n`).includes('password-command'), cmd);
+    }
+  });
+
+  it('N3: joins continuations before matching secrets', () => {
+    assert.deepEqual(
+      resticCodes(`${GOOD_RUNBOOK}restic \\\n  --password \\\n  hunter2 snapshots\n`),
+      ['password-on-command-line'],
+    );
+    assert.deepEqual(
+      resticCodes(`${GOOD_RUNBOOK}bws run \\\n  --access-token 0.abc.def -- restic snapshots\n`),
+      ['secret-literal'],
+    );
+  });
+
+  it('S3: the download chain must sit in one block, verified, then checked, then installed', () => {
+    const chain = [
+      'set -euo pipefail',
+      'base="https://github.com/restic/restic/releases/download/v0.20.0"',
+      'curl -fsSLO "$base/restic_0.20.0_linux_amd64.bz2"',
+      'gpg --batch --verify SHA256SUMS.asc SHA256SUMS',
+      'sha256sum --ignore-missing -c SHA256SUMS',
+      'install -m 0755 restic_0.20.0_linux_amd64 /usr/local/bin/restic',
+    ];
+    assert.deepEqual(
+      checkRestic(chain.join('\n')).map((f) => f.code),
+      [],
+    );
+    const split = [chain.slice(0, 3).join('\n'), chain.slice(3).join('\n')];
+    assert.deepEqual(
+      checkRestic(split.join('\n'), split).map((f) => f.code),
+      ['download-unchecked', 'download-unsigned'],
+    );
+    const swapped = [...chain];
+    [swapped[3], swapped[4]] = [swapped[4], swapped[3]];
+    assert.deepEqual(
+      checkRestic(swapped.join('\n')).map((f) => f.code),
+      ['download-out-of-order'],
+    );
+    const noErrexit = chain.slice(1).join('\n');
+    assert.deepEqual(
+      checkRestic(noErrexit).map((f) => f.code),
+      ['install-not-chained'],
+    );
+  });
+
+  it('S7: Network= allows none, a .network unit or a named network only', () => {
+    const net = (/** @type {string} */ v) =>
+      unitCodes(
+        'api.container',
+        GOOD_CONTAINER.replace('Notify=healthy', `Notify=healthy\nNetwork=${v}`),
+      );
+    for (const bad of [
+      'host',
+      'ns:/proc/1/ns/net',
+      'container:app-db',
+      'private',
+      'slirp4netns:port_handler=slirp4netns',
+    ]) {
+      assert.deepEqual(net(bad), ['network-not-allowed'], bad);
+    }
+    for (const good of ['none', 'app.network', 'app.network:ip=10.89.0.5', 'backend']) {
+      assert.deepEqual(net(good), [], good);
+    }
+  });
+
+  it('S7: PodmanArgs= allows only listed options', () => {
+    const args = (/** @type {string} */ v) =>
+      unitCodes(
+        'api.container',
+        GOOD_CONTAINER.replace('Notify=healthy', `Notify=healthy\nPodmanArgs=${v}`),
+      );
+    for (const bad of [
+      '-p 80:80',
+      '-p80:80',
+      '--publish=80:80',
+      '--network host',
+      '--net=host',
+      '-dp 80:80',
+      '--privileged',
+      '--label io.containers.autoupdate=registry',
+    ]) {
+      assert.ok(args(bad).includes('podman-args-not-allowed'), bad);
+    }
+    assert.deepEqual(args('--init --log-opt max-size=10m --stop-timeout=30'), []);
+  });
+
+  it('reads units written in a Markdown runbook', () => {
+    const md = join(dir, 'units.md');
+    writeFileSync(
+      md,
+      `# Units\n\n\`\`\`ini\n# api.container\n${GOOD_CONTAINER.replace('Notify=healthy', 'Notify=healthy\nNetwork=host')}\`\`\`\n`,
+    );
+    const script = fileURLToPath(
+      new URL('../../skills/podman-quadlet/scripts/check-quadlet.mjs', import.meta.url),
+    );
+    const run = spawnSync(process.execPath, [script, md, '--json'], { encoding: 'utf8' });
+    assert.equal(run.status, 1, run.stderr);
+    assert.deepEqual(
+      JSON.parse(run.stdout).findings.map((/** @type {{ code: string }} */ f) => f.code),
+      ['network-not-allowed'],
+    );
   });
 });

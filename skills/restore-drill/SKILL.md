@@ -30,46 +30,47 @@ Part of the infra skills (`infra-ops` is the hub where installed). Backups come 
 
 ## Steps
 
-Every restic command runs through `bws run --project-id <id> --` so the password and keys stay out of
-the shell, files and the reply. Start a clock before each step and record the seconds.
+Put every command in the record's `sh` block, in this order, and run them from there. Replace each
+`<...>` with its literal value first; the checker accepts only these shapes. Every restic command
+runs through `bws run` so the password and keys stay out of the shell, files and the reply.
 
-1. **Pick the snapshot.** `restic snapshots --host <host> --tag <tag> --latest 1 --json`. Record its
-   ID, time and paths. Rotate which snapshot and which data you test between drills.
-2. **Check space.** `restic stats <id> --mode restore-size` against `df -h /var/tmp`. Stop if the
-   restore would leave less than 10% free.
-3. **Make the scratch folder.** `T=/var/tmp/restore-drill-$(date +%F)` then `mkdir -m 0700 "$T"`:
-   restored files hold production data, so only the drill's user may read them. Never `mkdir -p`:
-   an existing folder means an earlier drill was not cleaned up.
-4. **Restore and verify.**
+```sh
+T=/var/tmp/restore-drill-<yyyy-mm-dd>
+mkdir -m 0700 "$T"
+bws run --project-id <project> -- restic snapshots --host <host> --tag <tag> --latest 1
+bws run --project-id <project> -- restic stats <snapshot> --mode restore-size
+df -h /var/tmp
+time bws run --project-id <project> -- restic restore <snapshot> --target "$T" --verify
+find "$T" -type f | wc -l
+du -sb "$T"
+bws run --project-id <project> -- restic dump <snapshot> <path> | sha256sum
+sha256sum "$T/<path>"
+podman run -d --rm --name restore-drill-pg --network none -e POSTGRES_HOST_AUTH_METHOD=trust -v "$T/<dump-folder>":/drill:ro,Z <postgres-image>@sha256:<digest>
+podman exec restore-drill-pg pg_isready -U postgres
+time podman exec restore-drill-pg pg_restore -U postgres --create --no-owner --no-privileges -d postgres --exit-on-error /drill/<file>.dump
+podman exec restore-drill-pg psql -U postgres -d <db> -Atc 'select count(*) from <schema>.<table>'
+podman stop restore-drill-pg
+rm -rf -- "$T"
+```
 
-   ```sh
-   start=$(date +%s)
-   bws run --project-id <id> -- restic restore <id> --target "$T" --verify
-   echo "restore seconds: $(( $(date +%s) - start ))"
-   ```
-
-5. **Check the files.** Compare the file count and size with `restic stats <id> --mode restore-size`
-   (`find "$T" -type f | wc -l`, `du -sb "$T"`). For a sample of files, compare
-   `restic dump <id> <path> | sha256sum` with `sha256sum "$T<path>"`. List any mismatch.
-6. **Load the database into a throwaway Postgres.** Use the same image digest production runs:
-
-   ```sh
-   podman run -d --rm --name restore-drill-pg --network none \
-     -e POSTGRES_HOST_AUTH_METHOD=trust -v "$T/<dump-folder>":/drill:ro,Z <postgres-image>@sha256:<digest>
-   until podman exec restore-drill-pg pg_isready -U postgres; do sleep 2; done
-   time podman exec restore-drill-pg pg_restore -U postgres --create --no-owner --no-privileges -d postgres --exit-on-error /drill/<file>.dump
-   ```
-
-   `--network none` and trust auth keep it unreachable and free of secrets. `--no-owner` and
-   `--no-privileges` restore without production's roles, which the scratch server does not have.
-   Mount only folders under the scratch folder; never mount a named volume or publish a port.
-
-7. **Compare row counts.** `podman exec restore-drill-pg psql -U postgres -d <db> -Atc 'select count(*) from <schema>.<table>'`
-   for every table that matters. Compare with the counts the backup job recorded at dump time. If
-   it records none, ask the person for production's counts at the snapshot time; the drill never
-   runs a command in a live container. Say which source you used.
-8. **Clean up by handle.** `podman stop restore-drill-pg` (`--rm` removes it), then
-   `rm -rf -- "$T"`, only after the record is written.
+1. **Pick the snapshot.** Record its ID, time and paths. Rotate which snapshot and which data you
+   test between drills.
+2. **Check space.** Stop if `restore-size` would leave less than 10% of `/var/tmp` free.
+3. **Make the scratch folder.** `T` is set once, to a literal path; `mkdir -m 0700` keeps the
+   restored production data to the drill's user and fails if an earlier drill was not cleaned up.
+4. **Restore and verify.** `time` gives the seconds for the record; `--verify` reads every restored
+   file back against the snapshot.
+5. **Check the files.** Compare the file count and size with `restore-size`, and the sampled
+   checksums with each other. List any mismatch.
+6. **Load the database into a throwaway Postgres** from the image digest production runs.
+   `--network none` and trust auth keep it unreachable and free of secrets; the dump is mounted
+   read-only from the scratch folder. Repeat `pg_isready` until it reports accepting connections.
+   `--no-owner` and `--no-privileges` restore without production's roles.
+7. **Compare row counts** for every table that matters with the counts the backup job recorded at
+   dump time. If it records none, ask the person for production's counts at the snapshot time; the
+   drill never runs a command in a live container. Say which source you used.
+8. **Clean up by handle,** only after the record is written: the container this drill named
+   (`--rm` removes it), then the scratch folder.
 9. **Write the record** from [references/drill-record.md](references/drill-record.md): `Result:`
    is PASSED only when every step ran and every comparison matched; FAILED when one did not match;
    PARTIAL when a step was skipped, with the reason; NOT RUN for a plan. Compare total seconds with
@@ -94,10 +95,7 @@ node <this-skill-folder>/scripts/check-drill.mjs <record.md> --json
 ```
 
 It exits 1 and names the rule for a missing field, an unknown result, PASSED without a snapshot ID
-and a timing, a restore target that is not a fresh folder under `/var/tmp` or `/tmp`, a restore
-without `--target` or `--verify`; a scratch database without a name or `--network none`, or with a
-published port, `--volumes-from` or a mount outside the scratch folder (flags are read as podman
-reads them, the last `--network` winning); an exec, stop or rm on any container the drill did not
-start, or with `--all`; a scratch folder variable set anywhere to a path outside `/var/tmp` or
-`/tmp`; a `Next drill:` date that is not after `Date:`, or a value that looks like a secret. The drill is done
-when the checker passes and the person has the record.
+and a timing, a `Next drill:` date that is not after `Date:`, or a value that looks like a secret.
+Every command in the record's shell code must match one of the shapes in the Steps block; anything
+else fails as `unknown-command`. The checker allows known-safe shapes only, and a pass is not a
+security proof. The drill is done when the checker passes and the person has the record.

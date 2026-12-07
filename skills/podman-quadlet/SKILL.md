@@ -172,9 +172,11 @@ node <this-skill-folder>/scripts/check-quadlet.mjs <unit-file-or-folder>... --js
 ```
 
 It reads each unit with its drop-in folders (`container.d/`, `<prefix>-.container.d/`,
-`<name>.container.d/`) and `.pod` files. It exits 1 and names the rule for an image not pinned by
-digest, auto-update set (key or label), a port published on all interfaces, host networking
-(`Network=` or `PodmanArgs=`), a container without a health check or without `Notify=healthy`, a
-missing `[Install]`, a secret in `Environment=` or in a URL, `User=` in `[Service]`, or a unit made
-by `podman generate systemd`. Fix every finding, run the generator dry-run where Podman exists, and
+`<name>.container.d/`), `.pod` files, and units written in Markdown under a `# <name>.container`
+first line. It exits 1 and names the rule for an image not pinned by digest, auto-update set, a port
+published on all interfaces, a `Network=` other than `none`, a `.network` unit or a named network, a
+`PodmanArgs=` option outside its short list, a container without a health check or without
+`Notify=healthy`, a missing `[Install]`, a secret in `Environment=` or in a URL, `User=` in
+`[Service]`, or a unit made by `podman generate systemd`. The checker allows known-safe shapes
+only, and a pass is not a security proof. Fix every finding, run the generator dry-run where Podman exists, and
 report which server checks did not run. The work is done when both pass.

@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 // Checks a restore drill record: every field present, a known result, PASSED only with a snapshot
-// ID and timings, restores only into a scratch folder with --verify, and a scratch database that
-// is named, has --network none, publishes nothing, mounts only folders under Target, and is the
-// only container the drill execs into or stops. Also: a next drill after the drill date, and
-// nothing like a secret.
+// ID and timings, a next drill after the drill date, and nothing like a secret. Every command in
+// the record's shell code must match one of a few known-safe shapes (an allowlist); anything else
+// fails as unknown-command. A pass means the commands look like the skill's; it is not a security
+// proof.
 // Usage: node check-drill.mjs <record.md> [--json]
 // Exit codes: 0 pass, 1 the record fails a rule, 2 usage error or unreadable file.
 
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+
+import { codeBlocks, inlineCode } from './fences.mjs';
 
 /** Fields every record has, in the order the template lists them. */
 export const FIELDS = ['Date', 'Snapshot', 'Target', 'Duration', 'Compare', 'Result', 'Next drill'];
@@ -63,206 +65,481 @@ export function readFields(text) {
   return fields;
 }
 
-/**
- * Returns each command on a line that starts where a pattern matches, up to the next `&&`, `||`,
- * `;` or `|`.
- * @param {string} line A logical line.
- * @param {RegExp} pattern Where a command starts; must not be global.
- * @returns {string[]} The commands.
- */
-function commandsAfter(line, pattern) {
-  const global = new RegExp(pattern.source, 'g');
-  return [...line.matchAll(global)].map((m) => line.slice(m.index).split(/&&|\|\||;|\|/)[0]);
-}
+/** The only scratch folder a drill may use: a literal path under this prefix. */
+const DRILL_ROOT = /^\/var\/tmp\/restore-drill-[A-Za-z0-9._-]+$/;
+
+/** The only container names a drill may start, exec into, stop or remove. */
+const DRILL_NAME = /^restore-drill-[A-Za-z0-9._-]+$/;
+
+/** Fence info strings that hold data, not commands. */
+const DATA_LANGUAGES = new Set([
+  'text',
+  'txt',
+  'ini',
+  'json',
+  'yaml',
+  'yml',
+  'markdown',
+  'md',
+  'sql',
+  'csv',
+]);
+
+/** First words that make an inline code span with arguments a command to check. */
+const COMMAND_WORDS =
+  /^(?:time|T=|T\+=|mkdir|rm|bws|restic|podman|podman-compose|df|du|find|sha256sum|wc|sort|xargs|sudo|runuser|su|systemctl|pg_restore|psql|pg_dump|pg_isready|docker|cp|mv|rsync|dd|chmod|chown|for|while|until|eval|sh|bash)\b/;
 
 /**
- * Splits a command into words as a shell does for plain quoting: quotes group and are removed.
- * @param {string} command The command text.
- * @returns {string[]} The words.
+ * @typedef {object} Word
+ * @property {string} text The word with quotes removed.
+ * @property {boolean} expands True when a `$` appears outside single quotes.
  */
-export function shellWords(command) {
+
+/**
+ * @typedef {object} ParsedShell
+ * @property {Word[][][]} pipelines Each pipeline is a list of simple commands, each a list of words.
+ * @property {string[]} problems Syntax the checker refuses: substitutions, redirections, subshells.
+ */
+
+/**
+ * Parses shell code into pipelines of words, as bash would split them: quotes group words, `;`,
+ * `&&`, `||` and new lines end a pipeline, `|` joins commands, and backslash-newline joins lines.
+ * Separators inside quotes stay in the word.
+ * @param {string} source Shell code.
+ * @returns {ParsedShell} The pipelines and any refused syntax.
+ */
+export function parseShell(source) {
+  const text = source.replace(/\\\r?\n/g, '');
+  /** @type {Word[][][]} */
+  const pipelines = [];
   /** @type {string[]} */
-  const words = [];
-  let word = '';
+  const problems = [];
+  /** @type {Word[][]} */
+  let pipeline = [];
+  /** @type {Word[]} */
+  let command = [];
+  /** @type {Word | null} */
+  let word = null;
   /** @type {string | null} */
   let quote = null;
-  let started = false;
-  for (const ch of command) {
-    if (quote !== null) {
-      if (ch === quote) quote = null;
-      else word += ch;
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-      started = true;
-    } else if (/\s/.test(ch)) {
-      if (started) words.push(word);
-      word = '';
-      started = false;
-    } else {
-      word += ch;
-      started = true;
+  const ensure = () => {
+    word ??= { text: '', expands: false };
+    return word;
+  };
+  const endWord = () => {
+    if (word !== null) command.push(word);
+    word = null;
+  };
+  const endCommand = () => {
+    endWord();
+    if (command.length > 0) pipeline.push(command);
+    command = [];
+  };
+  const endPipeline = () => {
+    endCommand();
+    if (pipeline.length > 0) pipelines.push(pipeline);
+    pipeline = [];
+  };
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i];
+    const next = text[i + 1] ?? '';
+    if (quote === "'") {
+      if (c === "'") quote = null;
+      else ensure().text += c;
+      continue;
     }
-  }
-  if (started) words.push(word);
-  return words;
-}
-
-/**
- * @typedef {object} FlagSpec
- * @property {Set<string>} shortValue Short flags that take a value.
- * @property {Set<string>} longBool Long flags that take no value; every other long flag takes one.
- * @property {Record<string, string>} shortName Long name for each short flag.
- * @property {boolean} firstOnly True when parsing stops at the first plain word (run, exec).
- */
-
-/**
- * Parses options the way podman's flag library does: bundled short flags (`-dv x`), a value glued
- * to a short flag (`-p5432:5432`), `--name=value` and `--name value`, and `--` to end options.
- * @param {string[]} words Words after the podman subcommand.
- * @param {FlagSpec} spec What the subcommand's flags look like.
- * @returns {{ options: Array<[string, string]>, args: string[] }} Options in order, and plain words.
- */
-export function parseFlags(words, spec) {
-  /** @type {Array<[string, string]>} */
-  const options = [];
-  /** @type {string[]} */
-  const args = [];
-  for (let i = 0; i < words.length; i += 1) {
-    const word = words[i];
-    if (word === '--') {
-      args.push(...words.slice(i + 1));
-      break;
-    }
-    if (word.startsWith('--')) {
-      const eq = word.indexOf('=');
-      const name = word.slice(2, eq === -1 ? undefined : eq);
-      if (eq !== -1) options.push([name, word.slice(eq + 1)]);
-      else if (spec.longBool.has(name)) options.push([name, 'true']);
-      else {
-        options.push([name, words[i + 1] ?? '']);
+    if (quote === '"') {
+      if (c === '"') quote = null;
+      else if (c === '\\' && '$`"\\'.includes(next)) {
+        ensure().text += next;
         i += 1;
+      } else if (c === '`' || (c === '$' && next === '(')) {
+        problems.push('command substitution');
+        ensure().text += c;
+      } else {
+        if (c === '$') ensure().expands = true;
+        ensure().text += c;
       }
       continue;
     }
-    if (word.startsWith('-') && word.length > 1) {
-      for (let j = 1; j < word.length; j += 1) {
-        const ch = word[j];
-        const name = spec.shortName[ch] ?? ch;
-        if (spec.shortValue.has(ch)) {
-          const glued = word.slice(j + 1).replace(/^=/, '');
-          if (glued !== '') options.push([name, glued]);
-          else {
-            options.push([name, words[i + 1] ?? '']);
-            i += 1;
-          }
-          break;
-        }
-        options.push([name, 'true']);
-      }
-      continue;
-    }
-    args.push(word);
-    if (spec.firstOnly) {
-      args.push(...words.slice(i + 1));
-      break;
+    if (c === '\\') {
+      ensure().text += next;
+      i += 1;
+    } else if (c === "'" || c === '"') {
+      ensure();
+      quote = c;
+    } else if (c === '#' && word === null) {
+      while (i + 1 < text.length && text[i + 1] !== '\n') i += 1;
+    } else if (c === ' ' || c === '\t' || c === '\r') {
+      endWord();
+    } else if (c === '\n' || c === ';') {
+      endPipeline();
+    } else if (c === '&') {
+      if (next === '&') i += 1;
+      else problems.push('background job (&)');
+      endPipeline();
+    } else if (c === '|') {
+      if (next === '|') {
+        i += 1;
+        endPipeline();
+      } else endCommand();
+    } else if (c === '`' || (c === '$' && next === '(')) {
+      problems.push('command substitution');
+      ensure().text += c;
+    } else if ('<>(){}'.includes(c)) {
+      problems.push(`unquoted ${c}`);
+      endWord();
+    } else if (c === '$' && next === '{') {
+      const close = text.indexOf('}', i);
+      const w = ensure();
+      w.expands = true;
+      w.text += close === -1 ? text.slice(i) : text.slice(i, close + 1);
+      i = close === -1 ? text.length : close;
+    } else {
+      if (c === '$') ensure().expands = true;
+      ensure().text += c;
     }
   }
-  return { options, args };
-}
-
-/** Flags of `podman run`. */
-const RUN_FLAGS = {
-  shortValue: new Set(['a', 'c', 'e', 'h', 'l', 'm', 'p', 'u', 'v', 'w']),
-  longBool: new Set([
-    'rm',
-    'detach',
-    'interactive',
-    'tty',
-    'privileged',
-    'read-only',
-    'read-only-tmpfs',
-    'init',
-    'replace',
-    'publish-all',
-    'quiet',
-    'no-healthcheck',
-    'no-hosts',
-    'rmi',
-    'sig-proxy',
-    'env-host',
-    'http-proxy',
-    'oom-kill-disable',
-    'tls-verify',
-    'help',
-  ]),
-  shortName: {
-    d: 'detach',
-    i: 'interactive',
-    t: 'tty',
-    P: 'publish-all',
-    p: 'publish',
-    v: 'volume',
-    e: 'env',
-    q: 'quiet',
-  },
-  firstOnly: true,
-};
-
-/** Flags of `podman exec`. */
-const EXEC_FLAGS = {
-  shortValue: new Set(['e', 'u', 'w']),
-  longBool: new Set(['detach', 'interactive', 'tty', 'privileged', 'latest', 'help']),
-  shortName: {
-    d: 'detach',
-    i: 'interactive',
-    t: 'tty',
-    l: 'latest',
-    e: 'env',
-    u: 'user',
-    w: 'workdir',
-  },
-  firstOnly: true,
-};
-
-/** Flags of `podman stop`, `kill`, `rm` and `restart`. */
-const STOP_FLAGS = {
-  shortValue: new Set(['t', 's']),
-  longBool: new Set(['all', 'force', 'ignore', 'latest', 'volumes', 'depend', 'running', 'help']),
-  shortName: {
-    a: 'all',
-    f: 'force',
-    i: 'ignore',
-    l: 'latest',
-    v: 'volumes',
-    t: 'time',
-    s: 'signal',
-  },
-  firstOnly: false,
-};
-
-/** Options that pick containers without naming them, so the drill cannot prove they are its own. */
-const PICK_BY_RULE = new Set(['all', 'latest', 'filter', 'cidfile']);
-
-/**
- * Returns the last value given for any of the names, as podman keeps the last repeated flag.
- * @param {Array<[string, string]>} options Parsed options.
- * @param {string[]} names Option names.
- * @returns {string | undefined} The last value, or undefined.
- */
-function last(options, names) {
-  return options.filter(([n]) => names.includes(n)).at(-1)?.[1];
+  if (quote !== null) problems.push('unclosed quote');
+  endPipeline();
+  return { pipelines, problems: [...new Set(problems)] };
 }
 
 /**
- * Replaces a leading `$VAR` or `${VAR}` with each value assigned to it in the record.
- * @param {string} path A path as written, quotes removed or not.
- * @param {Map<string, string[]>} vars Every value assigned to each name.
- * @returns {string[]} One path per value; an unknown variable gives one empty-prefixed path.
+ * Tells whether a word is `$T`, `${T}` or one of them followed by `/<path>`, and nothing else
+ * expands in it.
+ * @param {Word} word A word.
+ * @param {boolean} [subpath] True to allow `/<path>` after the variable.
+ * @returns {boolean} True for the scratch folder or a path inside it.
  */
-function resolveAll(path, vars) {
-  const ref = /^["']?\$\{?(\w+)\}?(.*?)["']?$/.exec(path);
-  if (ref === null) return [path.replace(/["']/g, '')];
-  return (vars.get(ref[1]) ?? ['']).map((value) => `${value}${ref[2]}`);
+function isT(word, subpath = true) {
+  const m = /^\$(?:T|\{T\})(\/[^$]*)?$/.exec(word.text);
+  if (m === null || !word.expands) return false;
+  if (m[1] === undefined) return true;
+  return subpath && !m[1].split('/').some((part) => part === '..' || part === '.');
+}
+
+/**
+ * @typedef {object} DrillState
+ * @property {string[]} assignments Values given to `T`.
+ * @property {Set<string>} containers Names of the scratch containers started so far.
+ */
+
+/** restic subcommands a drill may run, all read-only apart from restore into `$T`. */
+const RESTIC_SUBCOMMANDS = new Set(['snapshots', 'stats', 'ls', 'dump', 'find', 'restore']);
+
+/** restic options a drill may use that take a value. */
+const RESTIC_VALUE = new Set([
+  '--host',
+  '-H',
+  '--tag',
+  '--path',
+  '--latest',
+  '--mode',
+  '--target',
+  '--include',
+  '--exclude',
+]);
+
+/** restic options a drill may use that take no value. */
+const RESTIC_FLAGS = new Set(['--json', '--verify', '--long', '-q', '--quiet', '--no-lock']);
+
+/**
+ * Checks a restic command.
+ * @param {Word[]} words Words after `restic`.
+ * @returns {{ code: string, reason: string } | null} Why it fails, or null.
+ */
+function checkRestic(words) {
+  let sub = '';
+  let targets = 0;
+  let verify = false;
+  for (let i = 0; i < words.length; i += 1) {
+    const w = words[i];
+    const [flag, glued] =
+      w.text.startsWith('--') && w.text.includes('=')
+        ? [w.text.slice(0, w.text.indexOf('=')), w.text.slice(w.text.indexOf('=') + 1)]
+        : [w.text, null];
+    if (RESTIC_VALUE.has(flag)) {
+      const value = glued === null ? words[i + 1] : { text: glued, expands: w.expands };
+      if (glued === null) i += 1;
+      if (value === undefined) return { code: 'unknown-command', reason: `${flag} needs a value` };
+      if (flag === '--target') {
+        targets += 1;
+        if (!isT(value))
+          return {
+            code: 'restore-target-unsafe',
+            reason: `--target must be "$T" or a folder inside it, not ${value.text}`,
+          };
+      } else if (value.expands)
+        return { code: 'unknown-command', reason: `${flag} takes a literal value` };
+      continue;
+    }
+    if (RESTIC_FLAGS.has(w.text)) {
+      if (w.text === '--verify') verify = true;
+      continue;
+    }
+    if (w.text.startsWith('-'))
+      return {
+        code: 'unknown-command',
+        reason: `restic option ${w.text} is not in the drill's list`,
+      };
+    if (w.expands)
+      return { code: 'unknown-command', reason: `only $T may be expanded, not ${w.text}` };
+    if (sub === '') {
+      if (!RESTIC_SUBCOMMANDS.has(w.text))
+        return { code: 'unknown-command', reason: `restic ${w.text} is not a drill command` };
+      sub = w.text;
+    }
+  }
+  if (sub === '') return { code: 'unknown-command', reason: 'restic without a subcommand' };
+  if (sub !== 'restore' && targets > 0)
+    return { code: 'unknown-command', reason: `--target is only for restore` };
+  if (sub === 'restore' && targets !== 1)
+    return { code: 'restore-no-target', reason: 'restore needs exactly one --target "$T"' };
+  if (sub === 'restore' && !verify)
+    return { code: 'restore-not-verified', reason: 'restore needs --verify' };
+  return null;
+}
+
+/** Environment names a scratch database may not be given in `-e`. */
+const SECRET_NAME = /PASSW(?:OR)?D|SECRET|TOKEN|KEY/i;
+
+/**
+ * Checks `podman run`: only --rm, -d, one --name, --network none, -e without secrets, -v of
+ * `$T` with `:Z`, and an image pinned by digest, with nothing after it.
+ * @param {Word[]} words Words after `podman run`.
+ * @param {DrillState} state What the record has set up so far.
+ * @returns {string | null} Why it fails, or null.
+ */
+function checkRun(words, state) {
+  /** @type {string[]} */
+  const names = [];
+  let network = 0;
+  let image = null;
+  for (let i = 0; i < words.length; i += 1) {
+    const w = words[i];
+    if (image !== null) return `nothing may follow the image (${w.text})`;
+    const eq = w.text.startsWith('--') ? w.text.indexOf('=') : -1;
+    const flag = eq === -1 ? w.text : w.text.slice(0, eq);
+    /** @returns {Word | undefined} The option's value. */
+    const value = () => {
+      if (eq !== -1) return { text: w.text.slice(eq + 1), expands: w.expands };
+      i += 1;
+      return words[i];
+    };
+    if (w.expands && !(flag === '-v' || flag === '--volume'))
+      return `only $T may be expanded, not ${w.text}`;
+    if (flag === '--rm' || flag === '-d' || flag === '--detach') continue;
+    if (flag === '--name') {
+      const v = value();
+      if (v === undefined || v.expands || !DRILL_NAME.test(v.text))
+        return `--name must be restore-drill-<x>`;
+      names.push(v.text);
+    } else if (flag === '--network') {
+      const v = value();
+      if (v === undefined || v.text !== 'none' || v.expands) return '--network must be none';
+      network += 1;
+    } else if (flag === '-e' || flag === '--env') {
+      const v = value();
+      if (v === undefined || v.expands || !/^[A-Za-z_]\w*=/.test(v.text))
+        return '-e takes a literal NAME=value';
+      if (SECRET_NAME.test(v.text.split('=')[0]))
+        return `-e ${v.text.split('=')[0]} looks like a secret`;
+    } else if (flag === '-v' || flag === '--volume') {
+      const v = eq !== -1 || flag === '-v' ? value() : value();
+      if (v === undefined) return '-v needs a value';
+      const colon = v.text.indexOf(':');
+      const source = { text: colon === -1 ? v.text : v.text.slice(0, colon), expands: v.expands };
+      const rest = colon === -1 ? '' : v.text.slice(colon + 1);
+      if (!isT(source)) return `-v must mount "$T" or a folder inside it, not ${source.text}`;
+      if (!/^\/[\w./-]*:(?:ro,Z|Z,ro|Z)$/.test(rest) || rest.includes('$'))
+        return `-v must end in :<path>:Z or :<path>:ro,Z`;
+    } else if (flag.startsWith('-')) {
+      return `option ${flag} is not in the drill's list`;
+    } else {
+      if (!/^[\w./:-]+@sha256:[0-9a-f]{64}$/.test(w.text))
+        return `image ${w.text} must be pinned by digest`;
+      image = w.text;
+    }
+  }
+  if (names.length !== 1) return 'needs exactly one --name restore-drill-<x>';
+  if (network !== 1) return 'needs exactly one --network none';
+  if (image === null) return 'no image';
+  state.containers.add(names[0]);
+  return null;
+}
+
+/** Database tools that may run, only inside the scratch container. */
+const DB_TOOLS = new Set(['pg_restore', 'psql', 'pg_isready', 'pg_dump']);
+
+/**
+ * Checks one simple command against the allowlist.
+ * @param {Word[]} input The command's words.
+ * @param {DrillState} state What the record has set up so far.
+ * @param {boolean} filter True when the command reads from a pipe.
+ * @returns {{ code: string, reason: string } | null} Why it fails, or null.
+ */
+function checkCommand(input, state, filter) {
+  /** @param {string} reason Why. @returns {{ code: string, reason: string }} The failure. */
+  const fail = (reason) => ({ code: 'unknown-command', reason });
+  let words = input;
+  if (words[0]?.text === 'time' && !words[0].expands)
+    words = words.slice(words[1]?.text === '-p' ? 2 : 1);
+  const [first, ...rest] = words;
+  if (first === undefined) return fail('empty command');
+  const plain = (/** @type {Word[]} */ ws) => ws.every((w) => !w.expands);
+  if (filter) {
+    if (first.text === 'sha256sum' && rest.every((w) => w.text === '-')) return null;
+    if (first.text === 'wc' && rest.length === 1 && rest[0].text === '-l') return null;
+    if (first.text === 'sort' && rest.every((w) => w.text === '-z')) return null;
+    return fail(`${first.text} may not read from a pipe here`);
+  }
+  if (/^T\+?=/.test(first.text)) {
+    if (
+      words.length !== 1 ||
+      first.expands ||
+      !first.text.startsWith('T=') ||
+      !DRILL_ROOT.test(first.text.slice(2))
+    ) {
+      return {
+        code: 'target-unsafe',
+        reason: 'T must be set once to a literal /var/tmp/restore-drill-<x> folder',
+      };
+    }
+    state.assignments.push(first.text.slice(2));
+    return state.assignments.length > 1
+      ? { code: 'target-unsafe', reason: 'T is set more than once' }
+      : null;
+  }
+  if (/^\w+=/.test(first.text)) return fail(`only T may be assigned (${first.text})`);
+  switch (first.text) {
+    case 'mkdir':
+      return rest.length === 3 &&
+        rest[0].text === '-m' &&
+        rest[1].text === '0700' &&
+        isT(rest[2], false)
+        ? null
+        : fail('mkdir must be exactly: mkdir -m 0700 "$T"');
+    case 'rm':
+      return rest.length === 3 &&
+        rest[0].text === '-rf' &&
+        rest[1].text === '--' &&
+        isT(rest[2], false)
+        ? null
+        : fail('rm must be exactly: rm -rf -- "$T"');
+    case 'bws': {
+      let i = 0;
+      if (rest[i]?.text !== 'run') return fail('only bws run may wrap a drill command');
+      i += 1;
+      if (rest[i]?.text === '--project-id' && rest[i + 1] !== undefined && !rest[i + 1].expands)
+        i += 2;
+      if (rest[i]?.text !== '--' || rest[i + 1]?.text !== 'restic')
+        return fail('bws run [--project-id <id>] -- restic ... only');
+      const why = checkRestic(rest.slice(i + 2));
+      return why;
+    }
+    case 'restic':
+      return checkRestic(rest);
+    case 'podman': {
+      const sub = rest[0]?.text;
+      const args = rest.slice(1);
+      if (sub === 'run') {
+        const why = checkRun(args, state);
+        return why === null ? null : fail(`podman run: ${why}`);
+      }
+      if (sub === 'stop' || sub === 'logs' || sub === 'rm') {
+        const names = sub === 'rm' && args[0]?.text === '-f' ? args.slice(1) : args;
+        return names.length === 1 && !names[0].expands && state.containers.has(names[0].text)
+          ? null
+          : fail(`podman ${sub} takes exactly one container this drill started`);
+      }
+      if (sub === 'exec') {
+        let i = 0;
+        if (
+          (args[0]?.text === '-u' || args[0]?.text === '--user') &&
+          args[1] !== undefined &&
+          !args[1].expands
+        )
+          i = 2;
+        const name = args[i];
+        if (name === undefined || name.expands || !state.containers.has(name.text))
+          return fail('podman exec takes one container this drill started');
+        const tool = args[i + 1]?.text ?? '';
+        if (!DB_TOOLS.has(tool))
+          return fail(`podman exec may run only ${[...DB_TOOLS].join(', ')}`);
+        return plain(args.slice(i + 1)) ? null : fail('database commands take literal arguments');
+      }
+      return fail(`podman ${sub ?? ''} is not a drill command`);
+    }
+    case 'df':
+      return rest.every(
+        (w) =>
+          w.text === '-h' || (!w.expands && isScratch(w.text)) || w.text === '/var/tmp' || isT(w),
+      )
+        ? null
+        : fail('df -h on the scratch folder only');
+    case 'du':
+      return rest.length >= 1 && rest.every((w) => /^-[sbh]+$/.test(w.text) || isT(w))
+        ? null
+        : fail('du -sb "$T" only');
+    case 'find': {
+      if (rest[0] === undefined || !isT(rest[0])) return fail('find starts at "$T"');
+      for (let i = 1; i < rest.length; i += 1) {
+        const t = rest[i].text;
+        if (t === '-print' || t === '-print0') continue;
+        if (
+          (t === '-type' && /^[fd]$/.test(rest[i + 1]?.text ?? '')) ||
+          (t === '-name' && rest[i + 1] !== undefined && !rest[i + 1].expands)
+        ) {
+          i += 1;
+          continue;
+        }
+        return fail(`find option ${t} is not in the drill's list`);
+      }
+      return null;
+    }
+    case 'sha256sum':
+      return rest.length >= 1 && rest.every((w) => isT(w))
+        ? null
+        : fail('sha256sum reads files inside "$T" only');
+    default:
+      return fail(`${first.text} is not a drill command`);
+  }
+}
+
+/**
+ * Checks every shell command in a record against the allowlist.
+ * @param {string} text The record's Markdown.
+ * @returns {{ findings: Array<{ code: string, message: string }>, assignments: string[] }} Findings, and the values given to T.
+ */
+export function checkCommands(text) {
+  /** @type {Array<{ code: string, message: string }>} */
+  const findings = [];
+  /** @type {DrillState} */
+  const state = { assignments: [], containers: new Set() };
+  const sources = [
+    ...codeBlocks(text)
+      .filter((b) => !DATA_LANGUAGES.has(b.info.split(/\s/)[0].toLowerCase()))
+      .map((b) => b.body),
+    ...inlineCode(text).filter((code) => /\s/.test(code.trim()) && COMMAND_WORDS.test(code.trim())),
+  ];
+  for (const source of sources) {
+    const { pipelines, problems } = parseShell(source);
+    for (const problem of problems)
+      findings.push({ code: 'unknown-command', message: `refused shell syntax: ${problem}` });
+    for (const pipeline of pipelines) {
+      pipeline.forEach((command, index) => {
+        const why = checkCommand(command, state, index > 0);
+        if (why !== null) {
+          findings.push({
+            code: why.code,
+            message: `${command.map((w) => w.text).join(' ')}: ${why.reason}`,
+          });
+        }
+      });
+    }
+  }
+  return { findings, assignments: state.assignments };
 }
 
 /**
@@ -304,111 +581,15 @@ export function checkDrill(text) {
       add('passed-with-blanks', 'PASSED, but fields are still blank');
   }
 
-  const target = fields.get('Target') ?? '';
-  if (target !== '' && !isScratch(target.split(/\s/)[0])) {
+  const target = (fields.get('Target') ?? '').split(/\s/)[0].replace(/["'`]/g, '');
+  if (target !== '' && !isScratch(target)) {
     add('target-unsafe', `Target ${target} is not a folder under /var/tmp or /tmp`);
   }
-
-  const lines = text.replace(/\\\r?\n\s*/g, ' ').split(/\r?\n/);
-  /** @type {Map<string, string[]>} */
-  const vars = new Map();
-  for (const line of lines) {
-    for (const m of line.matchAll(/(?:^|[\s;])(\w+)=["']?([^\s"';]+)/g)) {
-      vars.set(m[1], [...(vars.get(m[1]) ?? []), m[2]]);
-    }
-  }
-  for (const line of lines) {
-    if (!/\brestic\b[^\n]*\srestore\s/.test(line)) continue;
-    const t = /--target[ =]+(\S+)/.exec(line);
-    if (t === null) {
-      add('restore-no-target', `restore without --target: ${line.trim()}`);
-      continue;
-    }
-    if (!resolveAll(t[1], vars).every(isScratch))
-      add('restore-target-unsafe', `restore target ${t[1]} is not under /var/tmp or /tmp`);
-    if (!/--verify\b/.test(line))
-      add('restore-not-verified', `restore without --verify: ${line.trim()}`);
-  }
-  const targetPath = target.split(/\s/)[0].replace(/["'`]/g, '');
-  /**
-   * Tells whether a mount source is a folder inside Target.
-   * @param {string} resolved The source with its variable replaced.
-   * @returns {boolean} True when inside Target, or Target is not stated.
-   */
-  const underTarget = (resolved) => {
-    const base = resolved.split('$')[0];
-    return (
-      isScratch(resolved) &&
-      (targetPath === '' ||
-        resolved === targetPath ||
-        resolved.startsWith(`${targetPath}/`) ||
-        (resolved.includes('$') && targetPath.startsWith(base)))
-    );
-  };
-  /** @type {Set<string>} */
-  const drillContainers = new Set();
-  for (const line of lines) {
-    for (const run of commandsAfter(line, /\bpodman\s+run\b/)) {
-      const { options } = parseFlags(shellWords(run).slice(2), RUN_FLAGS);
-      const name = last(options, ['name']);
-      if (name === undefined || name === '')
-        add('scratch-db-unnamed', 'give the scratch database a --name to clean up by');
-      else drillContainers.add(name);
-      if (last(options, ['network', 'net']) !== 'none') {
-        add(
-          'scratch-db-networked',
-          'the scratch database needs --network none, and nothing after it',
-        );
-      }
-      const publishAll = last(options, ['publish-all']);
-      if (
-        options.some(([n]) => n === 'publish') ||
-        (publishAll !== undefined && publishAll !== 'false')
-      )
-        add('scratch-db-published', 'the scratch database publishes a port');
-      if (options.some(([n]) => n === 'volumes-from'))
-        add('scratch-db-shares-volumes', "--volumes-from reaches another container's data");
-      const sources = options.flatMap(([n, value]) => {
-        if (n === 'volume') return [value.split(':')[0]];
-        if (n !== 'mount') return [];
-        if (/\btype=volume\b/.test(value)) return ['named-volume'];
-        return [/(?:^|,)(?:src|source)=([^,]+)/.exec(value)?.[1] ?? ''];
-      });
-      for (const source of sources) {
-        if (/^[A-Za-z][\w.-]*$/.test(source)) {
-          add(
-            'named-volume-mounted',
-            'the scratch database mounts a named volume; mount the restored folder read-only',
-          );
-          continue;
-        }
-        if (!resolveAll(source, vars).every(underTarget)) {
-          add('mount-outside-target', `the scratch database mounts ${source}, outside Target`);
-        }
-      }
-    }
-  }
-  for (const line of lines) {
-    for (const cmd of commandsAfter(line, /\bpodman\s+(?:exec|stop|kill|rm|restart)\b/)) {
-      const words = shellWords(cmd);
-      const exec = words[1] === 'exec';
-      const { options, args } = parseFlags(words.slice(2), exec ? EXEC_FLAGS : STOP_FLAGS);
-      const byRule = options.find(([n, v]) => PICK_BY_RULE.has(n) && v !== 'false');
-      if (byRule !== undefined) {
-        add(
-          'container-outside-drill',
-          `podman ${words[1]} --${byRule[0]} can reach containers this drill did not start`,
-        );
-        continue;
-      }
-      const targets = exec ? args.slice(0, 1) : args;
-      for (const target of targets.filter((t) => !drillContainers.has(t))) {
-        add(
-          'container-outside-drill',
-          `podman ${words[1]} targets ${target}, not a container this drill started`,
-        );
-      }
-    }
+  const commands = checkCommands(text);
+  findings.push(...commands.findings);
+  const [assigned] = commands.assignments;
+  if (assigned !== undefined && target !== '' && assigned !== target) {
+    add('target-mismatch', `T is ${assigned} but Target says ${target}`);
   }
 
   const date = /\d{4}-\d{2}-\d{2}/.exec(fields.get('Date') ?? '')?.[0];
