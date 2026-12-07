@@ -6,6 +6,8 @@ describe('detectRepoType', () => {
   it.each([
     [{ '/r/package.json': '{}', '/r/infra/main.tf': '' }, 'platform'],
     [{ '/r/main.tf': '' }, 'ops'],
+    [{ '/r/infra/envs/prod/main.tf': '' }, 'ops'],
+    [{ '/r/infra/.terraform/x.tf': '' }, null],
     [{ '/r/pyproject.toml': '' }, 'app-python'],
     [{ '/r/package.json': '{}', '/r/pyproject.toml': '' }, 'app-ts'],
     [{ '/r/README.md': '' }, null],

@@ -202,6 +202,25 @@ describe('checkSkills', () => {
     });
   }
 
+  it('accepts a profiles line naming known profiles, or optional alone', () => {
+    putSkill('alpha', skill('alpha', 'Body.\n', '# profiles: platform ops\n'));
+    putSkill('beta', skill('beta', 'Body.\n', '# profiles: optional\n'));
+    assert.deepEqual(codes(), []);
+  });
+
+  for (const [line, why] of [
+    ['# profile: ops', 'misspelt marker'],
+    ['#profiles: ops', 'no space after #'],
+    ['# profiles: web', 'unknown profile'],
+    ['# profiles: optional ops', 'optional mixed with a profile'],
+    ['# profiles: ops\n# profiles: platform', 'two lines'],
+  ]) {
+    it(`fails a profiles line with a ${why}`, () => {
+      putSkill('alpha', skill('alpha', 'Body.\n', `${line}\n`));
+      assert.deepEqual(codes(), ['bad-profiles']);
+    });
+  }
+
   it('fails a waiver with an unknown rule or a short reason, and applies neither', () => {
     putSkill(
       'alpha',

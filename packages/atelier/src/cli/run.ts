@@ -73,10 +73,11 @@ export async function runCli(
   ctx: Context,
   commands: readonly Runnable[],
 ): Promise<CliResult> {
-  const json = argv.includes('--json');
   /** Finds a command by name. */
   const find = (name: string): Runnable | undefined => commands.find((c) => c.name === name);
   const line = readCommandLine(argv, (name): readonly FlagName[] | undefined => find(name)?.flags);
+  // The parsed switch decides; only a command line that did not parse falls back to the raw text.
+  const json = line.refusals.length === 0 ? line.switches.has('json') : argv.includes('--json');
   const command = line.command === undefined ? undefined : find(line.command);
   if (line.switches.has('help') && line.refusals.length === 0) {
     return { stdout: help(commands), stderr: '', exit: EXIT.ok };
@@ -101,14 +102,29 @@ export async function runCli(
     const { envelope, text, exit } = await command.execute(line, ctx);
     return render(envelope, text, json, exit);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    const envelope = {
-      ok: false,
-      command: command.name,
-      data: null,
-      refusals: [{ code: 'internal', message }],
-      warnings: [],
-    };
-    return render(envelope, '', json, EXIT.internal);
+    return internalFailure(argv, error, command.name);
   }
+}
+
+/**
+ * Renders an error no command could handle: exit 3, in the envelope when `--json` was given.
+ * @param argv Arguments after the program name.
+ * @param error What was thrown.
+ * @param command The command name, when known.
+ * @returns What to print and the exit code.
+ */
+export function internalFailure(
+  argv: readonly string[],
+  error: unknown,
+  command: string | null = null,
+): CliResult {
+  const message = error instanceof Error ? error.message : String(error);
+  const envelope = {
+    ok: false,
+    command: command ?? argv.find((arg) => !arg.startsWith('-')) ?? null,
+    data: null,
+    refusals: [{ code: 'internal', message }],
+    warnings: [],
+  };
+  return render(envelope, '', argv.includes('--json'), EXIT.internal);
 }

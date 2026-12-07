@@ -25,6 +25,13 @@ describe('toAntigravityAgent', () => {
     );
   });
 
+  it('keeps an indented # line inside a block value', () => {
+    const agent = '---\nname: r\ndescription: |\n  Reviews.\n  # Not a comment\ntools: Read\n---\n';
+    expect(toAntigravityAgent(agent, MAP)).toBe(
+      '---\nname: r\ndescription: |\n  Reviews.\n  # Not a comment\ntools:\n  - read_file\n---\n',
+    );
+  });
+
   it('writes an empty list, never all tools, when no tool maps', () => {
     expect(toAntigravityAgent('---\nname: r\ntools: [Grep, Unknown]\n---\n', MAP)).toBe(
       '---\nname: r\ntools: []\n---\n',

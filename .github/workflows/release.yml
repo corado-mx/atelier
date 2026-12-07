@@ -47,6 +47,11 @@ jobs:
           out="${RUNNER_TEMP}/release"
           mkdir -p "$out"
           for dir in packages/*/; do
+            # A private package, such as the guard, has no version and is never published.
+            if node -e 'process.exit(require(process.argv[1]).private === true ? 0 : 1)' "$PWD/${dir}package.json"; then
+              echo "skipping private package ${dir}"
+              continue
+            fi
             (cd "$dir" && pnpm pack --pack-destination "$out")
           done
           # The publish job has no checkout; it reads the Node version from this copy.

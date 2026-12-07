@@ -73,13 +73,13 @@ export function scratchRepo(): Scratch {
     ports: {
       files: {
         ...real,
-        write(path, data) {
+        write(path, data, base) {
           if (!inside(temp, path)) throw new Error(`a test wrote outside its folder: ${path}`);
-          real.write(path, data);
+          real.write(path, data, base);
         },
-        remove(path, stop) {
+        remove(path, base) {
           if (!inside(temp, path)) throw new Error(`a test removed outside its folder: ${path}`);
-          real.remove(path, stop);
+          real.remove(path, base);
         },
       },
     },

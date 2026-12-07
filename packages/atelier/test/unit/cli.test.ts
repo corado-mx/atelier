@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { runCli } from '../../src/cli/run.ts';
+import { internalFailure, runCli } from '../../src/cli/run.ts';
 import { COMMANDS } from '../../src/registry.ts';
 import { context, machine } from '../src/kit.ts';
 
@@ -55,6 +55,23 @@ describe('the CLI contract', () => {
       ok: false,
       refusals: [{ code: 'internal' }],
     });
+  });
+
+  it('reads --json from the parsed flags, not from a value', async () => {
+    const files = machine({ 'package.json': '{}' });
+    const result = await runCli(['install', '--add=--json', '--dry-run'], context(files), COMMANDS);
+    expect(result.stdout).not.toMatch(/^\{/);
+  });
+
+  it('renders a failure outside any command as exit 3, in the envelope with --json', () => {
+    const result = internalFailure(['install', '--json'], new Error('package.json is missing'));
+    expect(result.exit).toBe(3);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      ok: false,
+      command: 'install',
+      refusals: [{ code: 'internal', message: 'package.json is missing' }],
+    });
+    expect(internalFailure(['install'], new Error('x')).stderr).toContain('refused: x');
   });
 
   it('prints help and exits 0', async () => {

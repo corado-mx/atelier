@@ -124,10 +124,68 @@ describe('install', () => {
     expect(files.changed).toEqual([]);
   });
 
+  it('refuses a committed lock that names a file outside the kit folders, deleting nothing', async () => {
+    const lock = JSON.stringify({
+      lockfileVersion: 1,
+      version: '1.0.0',
+      profile: null,
+      added: [],
+      removed: [],
+      skills: [],
+      files: { '../victim.txt': 'sha256:x', '.git/HEAD': 'sha256:y' },
+    });
+    const files = machine({ 'atelier.lock.json': lock });
+    files.data.set('/victim.txt', new TextEncoder().encode('keep'));
+    const { envelope, exit } = await run(files);
+    expect(exit).toBe(1);
+    expect(envelope.refusals.map((r) => r.code)).toEqual(['lock-invalid']);
+    expect(files.changed).toEqual([]);
+    expect(files.text('/victim.txt')).toBe('keep');
+  });
+
+  it('refuses to write below a symbolic link, and writes nothing', async () => {
+    const files = machine({ 'package.json': '{}' });
+    files.link(`${REPO}/.claude`);
+    const { envelope, exit } = await run(files);
+    expect(exit).toBe(1);
+    expect(envelope.refusals.map((r) => r.code)).toContain('unsafe-path');
+    expect(envelope.refusals[0]?.message).toContain('.claude is a symbolic link');
+    expect(files.changed).toEqual([]);
+  });
+
+  it('drops a lock skill name the kit no longer has, with a warning', async () => {
+    const files = machine({ 'package.json': '{}' });
+    await run(files, '--add', 'author-kit-item');
+    const text = files.text(`${REPO}/atelier.lock.json`) ?? '';
+    files.write(
+      `${REPO}/atelier.lock.json`,
+      text.replace('"author-kit-item"', '"renamed-skill"'),
+      REPO,
+    );
+    const { envelope, exit } = await run(files);
+    expect(exit).toBe(0);
+    expect(envelope.warnings.map((w) => w.code)).toEqual(['skill-gone']);
+    const lock = parseLock(files.text(`${REPO}/atelier.lock.json`) ?? '');
+    if (typeof lock === 'string') throw new Error(lock);
+    expect(lock.added).toEqual([]);
+  });
+
+  it('still refuses an unknown skill named on the command line', async () => {
+    const { envelope } = await run(machine({ 'package.json': '{}' }), '--add', 'renamed-skill');
+    expect(envelope.refusals.map((r) => r.code)).toEqual(['unknown-skill']);
+  });
+
+  it('installs and reinstalls with a pre-release kit version', async () => {
+    const files = machine({ 'package.json': '{}' });
+    const line = readCommandLine(['install'], () => command.flags);
+    expect((await command.execute(line, context(files, '0.2.0-next.0'))).exit).toBe(0);
+    expect((await command.execute(line, context(files, '0.2.0-next.0'))).exit).toBe(0);
+  });
+
   it('refuses to overwrite a kit file someone edited, and writes nothing', async () => {
     const files = machine({ 'package.json': '{}' });
     await run(files);
-    files.write(`${REPO}/.claude/skills/atelier/skills/writing/SKILL.md`, 'mine');
+    files.write(`${REPO}/.claude/skills/atelier/skills/writing/SKILL.md`, 'mine', REPO);
     files.changed.length = 0;
     const { envelope, exit } = await run(files);
     expect(exit).toBe(1);

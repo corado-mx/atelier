@@ -375,6 +375,9 @@ jobs:
       - name: Typecheck the CLI
         run: pnpm --filter @corado-mx/atelier typecheck
 
+      - name: Build the bundle and the kit folder, as pnpm pack does
+        run: pnpm --filter @corado-mx/atelier build
+
       - name: Unit tests, with a fake for every port
         run: pnpm --filter @corado-mx/atelier test:unit
 

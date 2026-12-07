@@ -29,7 +29,7 @@ interface InstallData {
 }
 
 /** What headless runs must do, because they skip the project's plugin folder. */
-const HEADLESS = `Headless runs (claude -p, CI, evals) and untrusted clones do not load ${HOST_TREES.claude}; pass --plugin-dir ${HOST_TREES.claude} or set CLAUDE_CODE_PLUGIN_DIRS..`;
+const HEADLESS = `Headless runs (claude -p, CI, evals) and untrusted clones do not load ${HOST_TREES.claude}; pass --plugin-dir ${HOST_TREES.claude} or set CLAUDE_CODE_PLUGIN_DIRS.`;
 
 /** The install command. */
 export const install: Command<InstallRequest, InstallData> = {
@@ -59,7 +59,7 @@ export const install: Command<InstallRequest, InstallData> = {
       for (const change of plan.changes) {
         const path = join(ctx.cwd, change.path);
         if (change.data === undefined) ctx.ports.files.remove(path, ctx.cwd);
-        else ctx.ports.files.write(path, change.data);
+        else ctx.ports.files.write(path, change.data, ctx.cwd);
       }
     }
     return Promise.resolve({

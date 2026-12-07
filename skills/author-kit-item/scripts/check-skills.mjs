@@ -89,6 +89,39 @@ export const SKILL_WAIVERS = new Map([
   ],
 ]);
 
+/** Install profiles a skill may name in its `# profiles:` frontmatter line, besides `optional`. */
+export const SKILL_PROFILES = ['platform', 'app-ts', 'app-python', 'ops'];
+
+/**
+ * Checks the `# profiles:` comment lines of a skill's frontmatter, which `atelier install` reads.
+ * A skill without the line is core; a misspelt line would silently make it core, so any comment
+ * that starts like the marker must be exactly `# profiles: <names>`.
+ * @param {string} head The frontmatter text.
+ * @returns {string[]} Problems, one line each.
+ */
+export function checkProfileLines(head) {
+  const lines = head.split(/\r?\n/).filter((line) => /^#\s*profiles?\b/i.test(line));
+  /** @type {string[]} */
+  const problems = [];
+  if (lines.length > 1) problems.push('more than one "# profiles:" line');
+  for (const line of lines) {
+    const match = /^# profiles: (\S.*)$/.exec(line);
+    if (match === null) {
+      problems.push(`write the line as "# profiles: <names>", not "${line}"`);
+      continue;
+    }
+    const names = match[1].trim().split(/\s+/);
+    if (names.length === 1 && names[0] === 'optional') continue;
+    const unknown = names.filter((name) => !SKILL_PROFILES.includes(name));
+    if (unknown.length > 0) {
+      problems.push(
+        `unknown profile ${unknown.join(', ')}; use ${SKILL_PROFILES.join(', ')}, or "optional" alone`,
+      );
+    }
+  }
+  return problems;
+}
+
 /** Shortest reason a waiver must give. */
 const MIN_WAIVER_REASON = 10;
 
@@ -426,6 +459,7 @@ function checkSkill(root, skill) {
       fail('bad-waiver', `the reason must be at least ${MIN_WAIVER_REASON} characters`);
     } else allowed.push(waiver[1]);
   }
+  for (const problem of checkProfileLines(head)) fail('bad-profiles', problem);
   failures.push(...checkMarkdown(root, skillDir, skill, allowed));
   return failures;
 }

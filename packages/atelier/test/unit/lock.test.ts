@@ -8,7 +8,7 @@ const LOCK = makeLock({
   added: ['extra'],
   removed: [],
   skills: ['core-a', 'extra'],
-  files: { 'b.txt': 'sha256:b', 'a.txt': 'sha256:a' },
+  files: { '.atelier/b.txt': 'sha256:b', '.atelier/a.txt': 'sha256:a' },
 });
 
 describe('lock', () => {
@@ -28,9 +28,37 @@ describe('lock', () => {
     expect(parseLock(text)).toContain(message);
   });
 
-  it('compares versions by number', () => {
+  it.each([
+    '../../victim.txt',
+    '.git/HEAD',
+    '/etc/passwd',
+    '.atelier/../.git/HEAD',
+    '.claude/skills/atelier/./x',
+    '.claude/skills/atelier//x',
+    '.claude/skills/other/x',
+    '.atelier\\..\\x',
+    'C:/x',
+  ])('refuses a lock that lists the file %s', (path) => {
+    const text = JSON.stringify({ ...LOCK, files: { [path]: 'sha256:x' } });
+    expect(parseLock(text)).toContain('is not inside');
+  });
+
+  it('refuses a selection name that is not a skill name', () => {
+    expect(parseLock(JSON.stringify({ ...LOCK, added: ['../x'] }))).toContain('not a skill name');
+  });
+
+  it('reads a pre-release version it wrote', () => {
+    const next = makeLock({ ...LOCK, version: '0.2.0-next.0' });
+    expect(parseLock(renderLock(next))).toEqual(next);
+  });
+
+  it('compares versions by semver precedence', () => {
     expect(compareVersions('0.10.0', '0.9.9')).toBeGreaterThan(0);
     expect(compareVersions('1.0.0', '1.0.0')).toBe(0);
     expect(compareVersions('1.0.0', '1.0.1')).toBeLessThan(0);
+    expect(compareVersions('1.0.0-next.0', '1.0.0')).toBeLessThan(0);
+    expect(compareVersions('1.0.0-next.2', '1.0.0-next.10')).toBeLessThan(0);
+    expect(compareVersions('1.0.0-alpha', '1.0.0-1')).toBeGreaterThan(0);
+    expect(compareVersions('1.0.0-next', '1.0.0-next.1')).toBeLessThan(0);
   });
 });

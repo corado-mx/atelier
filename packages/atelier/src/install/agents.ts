@@ -64,7 +64,8 @@ export function toAntigravityAgent(text: string, map: HostToolMap): string {
   let tools: string[] | undefined;
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i] ?? '';
-    if (line.trimStart().startsWith('#') || /^model\s*:/.test(line)) continue;
+    // Only a comment at column 0 is a frontmatter comment; an indented `#` belongs to a value.
+    if (line.startsWith('#') || /^model\s*:/.test(line)) continue;
     const toolsLine = /^tools\s*:(.*)$/.exec(line);
     if (toolsLine === null) {
       out.push(line);

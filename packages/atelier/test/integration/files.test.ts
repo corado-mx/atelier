@@ -1,16 +1,24 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { realPorts } from '../../src/adapters.ts';
 import { filesContract } from '../src/contracts/files.contract.ts';
 
 filesContract('the real file system', () => {
-  const root = mkdtempSync(join(tmpdir(), 'atelier-files-'));
+  const base = mkdtempSync(join(tmpdir(), 'atelier-files-'));
+  const root = join(base, 'repo');
+  const outside = join(base, 'outside');
+  mkdirSync(root);
+  mkdirSync(outside);
   return {
     files: realPorts().files,
     root,
+    outside,
+    link: (path) => {
+      symlinkSync(outside, path, 'dir');
+    },
     cleanup: () => {
-      rmSync(root, { recursive: true, force: true });
+      rmSync(base, { recursive: true, force: true });
     },
   };
 });

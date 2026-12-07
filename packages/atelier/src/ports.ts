@@ -30,17 +30,26 @@ export interface Files {
    */
   exists(path: string): boolean;
   /**
-   * Writes a file, creating its folders.
+   * Finds why a path is unsafe to write or remove: outside the root, or below a symbolic link.
+   * @param path Absolute path.
+   * @param root The folder the path must be inside.
+   * @returns A reason, or undefined when the path is safe.
+   */
+  unsafe(path: string, root: string): string | undefined;
+  /**
+   * Writes a file, creating its folders. Throws, writing nothing, when the path is unsafe.
    * @param path Absolute path.
    * @param data The content.
+   * @param root The folder the path must be inside, with no symbolic link below it.
    */
-  write(path: string, data: Uint8Array | string): void;
+  write(path: string, data: Uint8Array | string, root: string): void;
   /**
-   * Removes a file, then each parent folder up to `stop` that is left empty.
+   * Removes a file, then each parent folder below `root` that is left empty. Throws, removing
+   * nothing, when the path is unsafe.
    * @param path Absolute path of the file.
-   * @param stop The folder where removal of empty parents stops; it is never removed.
+   * @param root The folder the path must be inside; it is never removed.
    */
-  remove(path: string, stop: string): void;
+  remove(path: string, root: string): void;
 }
 
 /** Everything a command can reach. */

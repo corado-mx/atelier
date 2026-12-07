@@ -38,6 +38,44 @@ export function sha256(data: Uint8Array | string): string {
   return `sha256:${createHash('sha256').update(data).digest('hex')}`;
 }
 
+/** Folders that hold every file the kit owns, relative to the repository root. */
+const KIT_FOLDERS = ['.atelier/', '.claude/skills/atelier/', '.agents/plugins/atelier/'];
+
+/**
+ * Tells whether a path from a lock is a relative path below the kit's folders. A committed lock
+ * is untrusted input: a path such as `../x` or `.git/HEAD` must never reach a write or removal.
+ * @param path A path from the lock.
+ * @returns True for a plain relative path inside a kit folder.
+ */
+function isKitPath(path: string): boolean {
+  return isPlainPath(path) && KIT_FOLDERS.some((folder) => path.startsWith(folder));
+}
+
+/**
+ * Tells whether a path is relative, uses `/`, and has no empty, `.` or `..` segment.
+ * @param path A path.
+ * @returns True for a plain relative path.
+ */
+function isPlainPath(path: string): boolean {
+  if (path === '' || path.startsWith('/') || /[\\:\0]/.test(path)) return false;
+  return path.split('/').every((part) => part !== '' && part !== '.' && part !== '..');
+}
+
+/** Skill names: lower case words joined by dashes, the same rule the skill checker applies. */
+const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** A version: x.y.z with an optional pre-release tag, as npm writes it. */
+const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
+
+/**
+ * Tells whether text is a version npm could publish: x.y.z with an optional pre-release tag.
+ * @param text Any text.
+ * @returns True for a version.
+ */
+export function isVersion(text: string): boolean {
+  return SEMVER.test(text);
+}
+
 /**
  * Tells whether a value is a list of strings.
  * @param value Any value.
@@ -64,15 +102,20 @@ export function parseLock(text: string): Lock | string {
   if (lockfileVersion !== LOCKFILE_VERSION) {
     return `lockfileVersion is ${JSON.stringify(lockfileVersion)}, not ${String(LOCKFILE_VERSION)}`;
   }
-  if (typeof version !== 'string' || !/^\d+\.\d+\.\d+$/.test(version))
-    return 'version is not x.y.z';
+  if (typeof version !== 'string' || !isVersion(version)) return 'version is not x.y.z';
   if (profile !== null && !isProfile(profile))
     return `profile ${JSON.stringify(profile)} is unknown`;
   if (!isStrings(added) || !isStrings(removed) || !isStrings(skills)) {
     return 'added, removed and skills must be lists of names';
   }
+  const badName = [...added, ...removed, ...skills].find((name) => !SKILL_NAME.test(name));
+  if (badName !== undefined) return `${JSON.stringify(badName)} is not a skill name`;
   if (!isObject(files) || !Object.values(files).every((hash) => typeof hash === 'string')) {
     return 'files must map paths to hashes';
+  }
+  const badPath = Object.keys(files).find((path) => !isKitPath(path));
+  if (badPath !== undefined) {
+    return `files lists ${JSON.stringify(badPath)}, which is not inside ${KIT_FOLDERS.join(', ')}`;
   }
   const fileHashes = Object.fromEntries(
     Object.entries(files).flatMap(([path, hash]) =>
@@ -112,17 +155,44 @@ export function renderLock(lock: Lock): string {
 }
 
 /**
- * Compares two x.y.z versions.
+ * Compares two pre-release tags by their dot-separated parts, as semver orders them.
+ * @param a A tag.
+ * @param b Another tag.
+ * @returns Negative, zero or positive.
+ */
+function comparePre(a: string, b: string): number {
+  const pa = a.split('.');
+  const pb = b.split('.');
+  for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
+    const x = pa[i];
+    const y = pb[i];
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    const nx = /^\d+$/.test(x);
+    const ny = /^\d+$/.test(y);
+    if (nx && ny && Number(x) !== Number(y)) return Number(x) - Number(y);
+    if (nx !== ny) return nx ? -1 : 1;
+    if (x !== y) return x < y ? -1 : 1;
+  }
+  return 0;
+}
+
+/**
+ * Compares two versions by semver precedence: a pre-release sorts before its release.
  * @param a A version.
  * @param b Another version.
  * @returns Negative when a is older, zero when equal, positive when newer.
  */
 export function compareVersions(a: string, b: string): number {
-  const pa = a.split('.').map(Number);
-  const pb = b.split('.').map(Number);
-  for (let i = 0; i < 3; i += 1) {
-    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+  const ma = SEMVER.exec(a);
+  const mb = SEMVER.exec(b);
+  if (ma === null || mb === null) throw new Error(`not a version: ${ma === null ? a : b}`);
+  for (let i = 1; i <= 3; i += 1) {
+    const diff = Number(ma[i]) - Number(mb[i]);
     if (diff !== 0) return diff;
   }
-  return 0;
+  const pa = ma[4];
+  const pb = mb[4];
+  if (pa === undefined || pb === undefined) return pa === pb ? 0 : pa === undefined ? 1 : -1;
+  return comparePre(pa, pb);
 }

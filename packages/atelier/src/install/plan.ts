@@ -85,14 +85,28 @@ function adjust(
  * @param ctx What the command can reach.
  * @param request What the user asked for.
  * @param old The old lock.
+ * @param known Skill names the kit has. Lock names it no longer has are dropped with a warning,
+ *   so an upgrade that renames a skill does not get stuck; names from the flags stay and refuse.
  * @returns The selection and any warning.
  */
 function chooseSelection(
   ctx: Context,
   request: InstallRequest,
   old: Lock | undefined,
+  known: ReadonlySet<string>,
 ): { selection: Selection; warnings: Notice[] } {
   const warnings: Notice[] = [];
+  /** Keeps the lock's names the kit still has. */
+  const prune = (names: readonly string[]): string[] => {
+    const gone = names.filter((name) => !known.has(name));
+    for (const name of gone) {
+      warnings.push({
+        code: 'skill-gone',
+        message: `${LOCK_PATH} names "${name}", which this kit no longer has; it was dropped from the selection`,
+      });
+    }
+    return names.filter((name) => known.has(name));
+  };
   let profile: Profile | null;
   if (request.profile !== undefined) profile = request.profile;
   else if (old !== undefined) profile = old.profile;
@@ -108,8 +122,8 @@ function chooseSelection(
   }
   const selection: Selection = {
     profile,
-    added: adjust(old?.added ?? [], request.add, request.remove),
-    removed: adjust(old?.removed ?? [], request.remove, request.add),
+    added: adjust(prune(old?.added ?? []), request.add, request.remove),
+    removed: adjust(prune(old?.removed ?? []), request.remove, request.add),
   };
   return { selection, warnings };
 }
@@ -154,8 +168,9 @@ export function planInstall(ctx: Context, request: InstallRequest): InstallPlan 
       },
     ]);
   }
-  const { selection, warnings } = chooseSelection(ctx, request, old);
   const catalog = readCatalog(files, ctx.kit);
+  const known = new Set(catalog.skills.map((skill) => skill.name));
+  const { selection, warnings } = chooseSelection(ctx, request, old, known);
   const resolved = resolveSelection(catalog.skills, selection);
   if (resolved.refusals.length > 0) return empty(resolved.refusals);
 
@@ -193,6 +208,12 @@ export function planInstall(ctx: Context, request: InstallRequest): InstallPlan 
   if (currentLock === undefined || new TextDecoder().decode(currentLock) !== lockText) {
     changes.push({ path: LOCK_PATH, data: lockText });
   } else unchanged += 1;
+  for (const change of changes) {
+    const reason = files.unsafe(join(root, change.path), root);
+    if (reason !== undefined) {
+      refusals.push({ code: 'unsafe-path', message: `will not write ${change.path}: ${reason}` });
+    }
+  }
   return { lock, changes, unchanged, refusals, warnings };
 }
 
