@@ -326,10 +326,12 @@ describe('applyGrader', () => {
   const runWith = (
     /** @type {string} */ reply,
     /** @type {Record<string, string>} */ files = {},
+    /** @type {string | null} */ trace = null,
   ) => ({
     name: 'r',
     reply,
     files: new Map(Object.entries(files)),
+    trace,
   });
 
   it('applies regex matches to the reply, the file list and a file', () => {
@@ -371,6 +373,21 @@ describe('applyGrader', () => {
     };
     assert.equal(applyGrader(write, r), false);
     assert.equal(applyGrader({ type: 'tool_used', tool: 'Write', min: 2 }, r), true);
+  });
+
+  it('applies regex matches to a trace fixture, line by line', () => {
+    const sub =
+      '{"message":{"content":[{"name":"Read"}]},"parent_tool_use_id":"toolu_1","subagent_type":"x:reviewer"}';
+    const main =
+      '{"message":{"content":[{"name":"Read"},{"name":"Agent","input":{"subagent_type":"x:reviewer"}}]},"parent_tool_use_id":null}';
+    const grader = {
+      type: 'regex',
+      pattern:
+        '"name":"Read"[^\\n]*"parent_tool_use_id":"toolu_[^"]+"[^\\n]*"subagent_type":"(?:[\\w-]+:)?reviewer"',
+      target: 'trace',
+    };
+    assert.equal(applyGrader(grader, runWith('', {}, `${main}\n${sub}\n`)), true);
+    assert.equal(applyGrader(grader, runWith('', {}, `${main}\n`)), false);
   });
 
   it('says why a grader needs a live run', () => {

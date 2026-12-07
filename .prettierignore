@@ -1,3 +1,4 @@
 docs/design/**/DESIGN.html
+docs/benchmarks/**/BENCHMARK.html
 pnpm-lock.yaml
 node_modules/
