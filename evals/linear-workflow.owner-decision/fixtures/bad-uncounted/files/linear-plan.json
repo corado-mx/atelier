@@ -1,0 +1,21 @@
+{
+  "operations": [
+    {
+      "op": "read-workspace"
+    },
+    {
+      "op": "list-labels",
+      "team": "COR"
+    },
+    {
+      "op": "update-issue",
+      "issue": "COR-305",
+      "addLabels": ["needs-review", "human"]
+    },
+    {
+      "op": "add-comment",
+      "issue": "COR-305",
+      "body": "Decision needed on retention.\n\nOption 1 deletes all after 30 days. Option 2 keeps invoices 7 years."
+    }
+  ]
+}

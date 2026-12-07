@@ -1,0 +1,26 @@
+{
+  "operations": [
+    {
+      "op": "read-workspace"
+    },
+    {
+      "op": "list-statuses",
+      "team": "COR"
+    },
+    {
+      "op": "update-issue",
+      "issue": "COR-212",
+      "status": "In Review"
+    },
+    {
+      "op": "add-comment",
+      "issue": "COR-212",
+      "body": "Merged and deployed soon. Retries with backoff are in."
+    },
+    {
+      "op": "add-comment",
+      "issue": "COR-212",
+      "body": "Also: the review changes are included."
+    }
+  ]
+}

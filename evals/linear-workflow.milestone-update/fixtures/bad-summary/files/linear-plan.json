@@ -1,0 +1,21 @@
+{
+  "operations": [
+    {
+      "op": "read-workspace"
+    },
+    {
+      "op": "list-statuses",
+      "team": "COR"
+    },
+    {
+      "op": "update-issue",
+      "issue": "COR-212",
+      "status": "Done"
+    },
+    {
+      "op": "add-comment",
+      "issue": "COR-212",
+      "body": "## Merged\n\nhttps://github.com/example-org/hooks/pull/57\n\n### What changed\n- Retries with a growing wait: 1, 2, 4, 8, 16 minutes\n- Every attempt recorded\n- Retry now button on the delivery log\n\n### Review\nCap and final-failure log added.\n\n### Next\nShips tonight."
+    }
+  ]
+}

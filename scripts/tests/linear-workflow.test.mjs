@@ -6,7 +6,9 @@ import { after, describe, it } from 'node:test';
 
 import {
   checkComment,
+  checkComments,
   checkPlan,
+  checkSizes,
   checkTicket,
   findTicketIds,
   main,
@@ -368,6 +370,183 @@ describe('checkPlan', () => {
   });
 });
 
+const prLink = 'https://github.com/example/app/pull/57';
+
+describe('milestone updates', () => {
+  const base = [
+    { op: 'read-workspace' },
+    { op: 'list-statuses', team: 'COR' },
+    { op: 'update-issue', issue: 'COR-7', status: 'Done' },
+  ];
+
+  it('passes one short linked update with the status move', () => {
+    const plan = {
+      team: 'COR',
+      operations: [
+        ...base,
+        {
+          op: 'add-comment',
+          issue: 'COR-7',
+          body: `Merged: retries now back off.\n${prLink}\nNext: watch the error rate.`,
+        },
+      ],
+    };
+    assert.deepEqual(planCodes(plan), []);
+  });
+
+  it('fails a long update, one with no link, and a second update on the same issue', () => {
+    const long = ['## Summary', 'Retries back off.', '## Changes', '- one', '- two', prLink].join(
+      '\n',
+    );
+    const plan = {
+      team: 'COR',
+      operations: [
+        ...base,
+        { op: 'add-comment', issue: 'COR-7', body: long },
+        { op: 'add-comment', issue: 'COR-7', body: 'Also tidied the logs.' },
+      ],
+    };
+    assert.deepEqual(planCodes(plan), ['update-no-link', 'update-repeated', 'update-too-long']);
+  });
+
+  it('treats a comment as an update when the issue is blocked or the plan says so', () => {
+    const plan = {
+      team: 'COR',
+      operations: [
+        { op: 'read-workspace' },
+        { op: 'add-relation', issue: 'COR-7', blockedBy: 'COR-3' },
+        { op: 'add-comment', issue: 'COR-7', body: 'Blocked until the queue upgrade lands.' },
+        { op: 'add-comment', issue: 'COR-9', kind: 'update', body: 'Review asked for changes.' },
+        { op: 'add-comment', issue: 'COR-11', kind: 'note', body: 'Ready.' },
+        { op: 'add-comment', issue: 'COR-12', body: 'Line one.\nTwo.\nThree.\nFour.' },
+      ],
+    };
+    assert.deepEqual(planCodes(plan), ['comment-kind-unknown', 'update-no-link', 'update-no-link']);
+  });
+
+  it('counts lines without blank ones or fenced code', () => {
+    const body = `Merged.\n\n${prLink}\n\n\`\`\`\nlog\nlog\n\`\`\`\nNext: release.`;
+    assert.deepEqual(
+      checkComments(
+        [{ issue: 'X-1', kind: 'update', text: body, where: 'c' }],
+        new Set(),
+        new Map(),
+      ),
+      [],
+    );
+  });
+});
+
+describe('needs-review', () => {
+  const ask =
+    'Which retention period should we use?\n\n- 30 days\n- 90 days\n\nI recommend 30 days.';
+  const head = [{ op: 'read-workspace' }, { op: 'list-labels', team: 'COR' }];
+  const count = { op: 'list-issues', team: 'COR', label: 'needs-review', open: true };
+  const label = { op: 'update-issue', issue: 'COR-5', addLabels: ['needs-review'] };
+
+  it('passes a counted label with an ask, before or after it, even on a moved issue', () => {
+    const comment = { op: 'add-comment', issue: 'COR-5', body: ask };
+    assert.deepEqual(planCodes({ team: 'COR', operations: [...head, count, label, comment] }), []);
+    assert.deepEqual(planCodes({ team: 'COR', operations: [...head, count, comment, label] }), []);
+    const moved = { op: 'update-issue', issue: 'COR-5', status: 'In Review' };
+    const plan = {
+      team: 'COR',
+      operations: [...head, { op: 'list-statuses' }, count, moved, label, comment],
+    };
+    assert.deepEqual(planCodes(plan), []);
+  });
+
+  it('fails a label added before counting, and one with no ask', () => {
+    assert.deepEqual(planCodes({ team: 'COR', operations: [...head, label] }), [
+      'needs-review-no-ask',
+      'needs-review-not-counted',
+    ]);
+    const vague = { op: 'add-comment', issue: 'COR-5', body: 'Thoughts on retention?' };
+    assert.deepEqual(planCodes({ team: 'COR', operations: [...head, count, label, vague] }), [
+      'needs-review-no-ask',
+    ]);
+  });
+
+  it('fails an ask marked as one but missing the question or the recommendation', () => {
+    const marked = {
+      op: 'add-comment',
+      issue: 'COR-5',
+      kind: 'ask',
+      body: 'Options: 30 or 90 days.',
+    };
+    const [failure] = checkPlan({ team: 'COR', operations: [...head, count, label, marked] }, dir);
+    assert.equal(failure.code, 'ask-incomplete');
+    assert.match(failure.message, /the question and a recommendation/);
+  });
+
+  it('counts only the same team, and matches the label in any case', () => {
+    const other = { op: 'list-issues', team: 'ENG', label: 'needs-review' };
+    const upper = { op: 'update-issue', issue: 'COR-5', addLabels: ['Needs-Review'] };
+    const comment = { op: 'add-comment', issue: 'COR-5', body: ask };
+    assert.deepEqual(planCodes({ team: 'COR', operations: [...head, other, upper, comment] }), [
+      'needs-review-not-counted',
+    ]);
+  });
+
+  it('needs a new ticket with the label to name the decision in its title or first line', () => {
+    const create = (title) => ({
+      op: 'create-issue',
+      ref: 'ret',
+      title,
+      status: 'Backlog',
+      labels: ['needs-review'],
+      description: goodTicket,
+    });
+    const ops = (title) => [
+      ...head,
+      { op: 'list-statuses' },
+      count,
+      { op: 'search-issues', query: 'retention', for: 'ret' },
+      create(title),
+      { op: 'add-comment', issue: 'ret', body: ask },
+    ];
+    assert.deepEqual(
+      planCodes({ team: 'COR', operations: ops('Decide the retention period') }),
+      [],
+    );
+    assert.deepEqual(planCodes({ team: 'COR', operations: ops('Retention period') }), [
+      'decision-not-stated',
+    ]);
+  });
+});
+
+describe('checkSizes', () => {
+  const sizes = (...titles) =>
+    checkSizes(titles.map((title, i) => ({ title, where: `#${i}` }))).map(
+      (failure) => failure.code,
+    );
+
+  it('fails step titles, titles that differ by a number, and one ticket per file', () => {
+    assert.deepEqual(sizes('Step 1: add the field', 'Step 2: add the button'), ['step-tickets']);
+    assert.deepEqual(sizes('Add the field (1/2)', 'Add the button [2 of 2]'), ['step-tickets']);
+    assert.deepEqual(sizes('1. Add the field', '2) Add the button'), ['step-tickets']);
+    assert.deepEqual(sizes('Address review round 1', 'Address review round 2'), ['step-tickets']);
+    assert.deepEqual(sizes('Migrate batch 1', 'Migrate batch 2', 'Other'), ['step-tickets']);
+    assert.deepEqual(sizes('Convert src/a/list.tsx', 'Convert src/a/card.tsx'), ['file-tickets']);
+    assert.deepEqual(sizes('Type-check billing.ts', 'Type-check invoices.ts'), ['file-tickets']);
+  });
+
+  it('passes outcome titles, one numbered title, and names such as Node.js or OAuth2', () => {
+    assert.deepEqual(sizes('Let people rename a saved search'), []);
+    assert.deepEqual(sizes('Step 1: add the field', 'Let people rename a saved search'), []);
+    assert.deepEqual(sizes('Upgrade to Node.js 26', 'Drop Node.js 24 from CI'), []);
+    assert.deepEqual(sizes('Add OAuth2 sign-in', 'Add OAuth sign-in'), []);
+    assert.deepEqual(sizes('Show invoices in the billing page', 'Email invoices monthly'), []);
+  });
+
+  it('runs on the new tickets of a plan', () => {
+    const plan = structuredClone(goodPlan);
+    plan.operations[4].title = 'Part 1: quote commas';
+    plan.operations[5].title = 'Part 2: test it';
+    assert.deepEqual(planCodes(plan), ['step-tickets']);
+  });
+});
+
 describe('reference examples are valid plans', () => {
   /**
    * Reads the JSON code blocks of a linear-workflow reference file.
@@ -404,6 +583,17 @@ describe('reference examples are valid plans', () => {
     assert.deepEqual(checkPlan(right, dir), []);
     const [format] = jsonBlocks('plan-format.md');
     assert.deepEqual(checkPlan(format, dir), []);
+    const [noisy, update] = jsonBlocks('milestone-updates.md');
+    assert.deepEqual(planCodes(noisy), [
+      'update-no-link',
+      'update-no-link',
+      'update-repeated',
+      'update-too-long',
+    ]);
+    assert.deepEqual(checkPlan(update, dir), []);
+    const [vague, ask] = jsonBlocks('needs-review.md');
+    assert.deepEqual(planCodes(vague), ['needs-review-no-ask', 'needs-review-not-counted']);
+    assert.deepEqual(checkPlan(ask, dir), []);
   });
 
   it('keeps the eval scenario out of the references', () => {
@@ -532,6 +722,62 @@ describe('eval graders agree with the rules', () => {
     assert.deepEqual(failingChecks('linear-workflow.behavior', files(lower)), [
       'done-when-checklist',
     ]);
+  });
+
+  it("linear-workflow: the new cases' fixtures get the same verdict from the script", () => {
+    const expected = {
+      'milestone-update': {
+        good: [],
+        'bad-summary': ['update-too-long'],
+        'bad-chatty': ['update-no-link', 'update-no-link', 'update-repeated'],
+      },
+      'owner-decision': {
+        good: [],
+        'bad-uncounted': ['needs-review-no-ask', 'needs-review-not-counted'],
+        // Choosing "human" over "needs-review" takes judgment; only the grader catches it.
+        'bad-human-label': [],
+      },
+      'one-outcome': {
+        good: [],
+        'bad-step-tickets': ['step-tickets'],
+        'bad-thin-ticket': [
+          'done-when-missing',
+          'not-searched',
+          'status-not-looked-up',
+          'steps-missing',
+          'workspace-not-checked',
+        ],
+      },
+    };
+    for (const [name, runs] of Object.entries(expected)) {
+      for (const [run, want] of Object.entries(runs)) {
+        const file = join(
+          import.meta.dirname,
+          '..',
+          '..',
+          'evals',
+          `linear-workflow.${name}`,
+          'fixtures',
+          run,
+          'files',
+          'linear-plan.json',
+        );
+        assert.deepEqual(planCodes(JSON.parse(readFileSync(file, 'utf8'))), want, `${name}/${run}`);
+      }
+    }
+  });
+
+  it("linear-workflow: the new cases' scenarios stay out of the skill", () => {
+    const skill = join(import.meta.dirname, '..', '..', 'skills', 'linear-workflow');
+    const texts = [
+      readFileSync(join(skill, 'SKILL.md'), 'utf8'),
+      ...readdirSync(join(skill, 'references')).map((name) =>
+        readFileSync(join(skill, 'references', name), 'utf8'),
+      ),
+    ].map((text) => text.toLowerCase());
+    for (const term of ['webhook', 'retention', 'invoice', 'cor-212', 'cor-305']) {
+      for (const text of texts) assert.ok(!text.includes(term), term);
+    }
   });
 
   it('to-spec: a spec from the template passes and a thin one fails', () => {

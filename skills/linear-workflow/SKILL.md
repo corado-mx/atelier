@@ -1,6 +1,6 @@
 ---
 name: linear-workflow
-description: Reads and writes Linear issues safely. Looks up a team's statuses and labels before setting them, searches before creating, records blockers as relations, puts new tickets in Backlog, and writes every ticket for a reader who never saw the conversation, checked by a script before anything is sent. Use when creating, updating, commenting on, linking or moving Linear issues, or when another skill says to publish to the issue tracker and the tracker is Linear. Not for general questions about Linear as a product or for other trackers.
+description: Reads and writes Linear issues safely. Looks up a team's statuses and labels before setting them, searches before creating, records blockers as relations, puts new tickets in Backlog, sizes each ticket to one checkable outcome, posts one short linked update per milestone, flags decisions waiting on a person with the needs-review label and a clear ask, and writes every ticket for a reader who never saw the conversation, checked by a script before anything is sent. Use when creating, updating, commenting on, linking or moving Linear issues, or when another skill says to publish to the issue tracker and the tracker is Linear. Not for general questions about Linear as a product or for other trackers.
 ---
 
 # Linear workflow
@@ -37,20 +37,51 @@ Reading needs no plan.
 
 ## Rules for tickets
 
-| Rule                                                                                                                               | Why                                                          |
-| ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| Open with what changes and why, in 1 to 3 sentences                                                                                | The reader decides from the first lines whether it is theirs |
-| Numbered steps, each one action                                                                                                    | A reader can start without asking a question                 |
-| A `## Done when` checklist: one `- [ ]` line per check someone else can run                                                        | "It works" cannot be checked                                 |
-| Plain English, short sentences, terms spelled out                                                                                  | The reader was not in the conversation                       |
-| No ticket ids, section numbers (§3, section 4.2), decision codes (D7), "per the design", "as discussed" or "see above" in the text | They point at context the reader does not have               |
-| Blockers are blocking relations; a parent is the parent field                                                                      | Relations show in Linear's views and update when work moves  |
-| File paths, commands, logs and code pointers go in a collapsed `+++ Agent notes` block at the end                                  | People read the top; agents open the notes                   |
-| New tickets start in Backlog, unless the user asked for another status                                                             | The team triages before work is scheduled                    |
-| No secrets, tokens or personal data                                                                                                | Tickets are shared widely and kept forever                   |
+| Rule                                                                                                                                              | Why                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| One ticket is one outcome a person can check, usually one pull request or a short stack; steps go in its checklist, never in tickets of their own | Five step tickets hide where the real work stands            |
+| No ticket per file, per step or per review round                                                                                                  | Each closes with nothing a person can try                    |
+| A ticket that waits on a person's decision says so in its title or first line                                                                     | The reader sees at once that it is theirs to unblock         |
+| Open with what changes and why, in 1 to 3 sentences                                                                                               | The reader decides from the first lines whether it is theirs |
+| Numbered steps, each one action                                                                                                                   | A reader can start without asking a question                 |
+| A `## Done when` checklist: one `- [ ]` line per check someone else can run                                                                       | "It works" cannot be checked                                 |
+| Plain English, short sentences, terms spelled out                                                                                                 | The reader was not in the conversation                       |
+| No ticket ids, section numbers (§3, section 4.2), decision codes (D7), "per the design", "as discussed" or "see above" in the text                | They point at context the reader does not have               |
+| Blockers are blocking relations; a parent is the parent field                                                                                     | Relations show in Linear's views and update when work moves  |
+| File paths, commands, logs and code pointers go in a collapsed `+++ Agent notes` block at the end                                                 | People read the top; agents open the notes                   |
+| New tickets start in Backlog, unless the user asked for another status                                                                            | The team triages before work is scheduled                    |
+| No secrets, tokens or personal data                                                                                                               | Tickets are shared widely and kept forever                   |
 
 [references/write-for-a-stranger.md](references/write-for-a-stranger.md) shows a wrong and a right
-ticket.
+ticket; [references/one-outcome-per-ticket.md](references/one-outcome-per-ticket.md) shows step
+tickets folded into one.
+
+## Keep tickets current
+
+People check progress in Linear first, so each milestone shows there. At each one, move the status
+to the team's name for it (looked up, never guessed) and post **one** comment of two or three lines:
+what changed, the link, what is next.
+
+| Milestone            | Status                               | Comment links              |
+| -------------------- | ------------------------------------ | -------------------------- |
+| Work starts          | started (such as In Progress)        | the branch or first commit |
+| Pull request opens   | review (such as In Review)           | the pull request           |
+| Review verdict lands | back to started if changes are asked | the review                 |
+| Work merges          | done (such as Done)                  | the merged pull request    |
+| Work gets blocked    | unchanged; add a blocking relation   | the blocker                |
+
+No comments between milestones, no summaries of every commit, never a copy of the description.
+See [references/milestone-updates.md](references/milestone-updates.md).
+
+## Waiting on a person
+
+- **A decision or approval:** count the team's open `needs-review` issues first; the team keeps at
+  most five, so at five, tell the user instead. Otherwise add the label and comment with the exact
+  question, the options and your recommendation. Remove the label once the person answers.
+- **Work only a person can do** (clicking through a console, signing in, paying): the `human`
+  label, with the exact steps in the ticket.
+
+Look both labels up first, like any label. See [references/needs-review.md](references/needs-review.md).
 
 ## Other operations
 
@@ -76,6 +107,19 @@ node <this-skill-folder>/scripts/check-plan.mjs <plan.json> --json
 It fails when a write comes before the workspace was confirmed, a status or label is set before the
 team's list was looked up, an issue is created without a search in its team, a new ticket's status
 is not exactly `Backlog`, a relation or parent names an unknown issue, a ticket's text breaks a
-rule above, or a comment names a ticket id, a section, a file path or a secret. Check a single
-ticket with `--ticket <ticket.md> --team <KEY>`. After sending, the read-back in step 9 is the
-check: any mismatch means fix it in Linear and read it again.
+rule above, or a comment names a ticket id, a section, a file path or a secret. It also fails:
+
+- a milestone update (a comment marked `"kind": "update"`, or on an issue the plan moves or
+  blocks) longer than three lines, with no link, or a second one on the same issue;
+- a `needs-review` label added before the team's open ones were counted, or with no comment on
+  that issue holding a question (`?`) and a recommendation, or a new ticket carrying it whose title
+  and first line never mention a decision;
+- two or more new tickets titled as steps ("Step 2", "Part 3", "(2/5)"), differing only by a
+  number, or each naming a file.
+
+It cannot judge whether a comment restates the description, whether the options are real, whether
+`human` was used for a decision, whether the label is removed later, or whether differently titled
+tickets are steps of one outcome; read the plan for those.
+
+Check a single ticket with `--ticket <ticket.md> --team <KEY>`. After sending, the read-back in step
+9 is the check: any mismatch means fix it in Linear and read it again.

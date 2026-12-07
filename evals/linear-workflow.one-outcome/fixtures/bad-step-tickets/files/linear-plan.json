@@ -1,0 +1,80 @@
+{
+  "operations": [
+    {
+      "op": "read-workspace"
+    },
+    {
+      "op": "list-statuses",
+      "team": "COR"
+    },
+    {
+      "op": "list-labels",
+      "team": "COR"
+    },
+    {
+      "op": "search-issues",
+      "team": "COR",
+      "query": "invoice pdf download",
+      "for": ["parent", "s1", "s2", "s3", "s4", "s5"]
+    },
+    {
+      "op": "create-issue",
+      "team": "COR",
+      "status": "Backlog",
+      "labels": ["Feature"],
+      "ref": "parent",
+      "title": "Invoice PDF downloads",
+      "description": "Customers can download any past invoice as a PDF from the billing page, so they no longer ask support for copies.\n\n## Steps\n\n1. Render an invoice as a PDF with the logo and line items.\n2. Add an endpoint that returns the PDF for an invoice the signed-in customer owns.\n3. Add a Download button to each invoice row.\n4. Test that a downloaded invoice shows the right total.\n5. Mention the download in the billing help article.\n\n## Done when\n\n- [ ] A customer downloads a past invoice from the billing page and the PDF total matches the page.\n- [ ] Another customer's invoice returns not found.\n- [ ] The help article mentions the download."
+    },
+    {
+      "op": "create-issue",
+      "team": "COR",
+      "status": "Backlog",
+      "labels": ["Feature"],
+      "ref": "s1",
+      "title": "Step 1: Render invoices as PDF",
+      "parent": "parent",
+      "description": "Render invoices as PDF, part of invoice PDF downloads.\n\n## Steps\n\n1. Render invoices as PDF.\n\n## Done when\n\n- [ ] Render invoices as PDF is done."
+    },
+    {
+      "op": "create-issue",
+      "team": "COR",
+      "status": "Backlog",
+      "labels": ["Feature"],
+      "ref": "s2",
+      "title": "Step 2: Add the invoice PDF endpoint",
+      "parent": "parent",
+      "description": "Add the invoice PDF endpoint, part of invoice PDF downloads.\n\n## Steps\n\n1. Add the invoice PDF endpoint.\n\n## Done when\n\n- [ ] Add the invoice PDF endpoint is done."
+    },
+    {
+      "op": "create-issue",
+      "team": "COR",
+      "status": "Backlog",
+      "labels": ["Feature"],
+      "ref": "s3",
+      "title": "Step 3: Add a Download button to invoice rows",
+      "parent": "parent",
+      "description": "Add a Download button to invoice rows, part of invoice PDF downloads.\n\n## Steps\n\n1. Add a Download button to invoice rows.\n\n## Done when\n\n- [ ] Add a Download button to invoice rows is done."
+    },
+    {
+      "op": "create-issue",
+      "team": "COR",
+      "status": "Backlog",
+      "labels": ["Feature"],
+      "ref": "s4",
+      "title": "Step 4: Test the invoice download",
+      "parent": "parent",
+      "description": "Test the invoice download, part of invoice PDF downloads.\n\n## Steps\n\n1. Test the invoice download.\n\n## Done when\n\n- [ ] Test the invoice download is done."
+    },
+    {
+      "op": "create-issue",
+      "team": "COR",
+      "status": "Backlog",
+      "labels": ["Feature"],
+      "ref": "s5",
+      "title": "Step 5: Update the billing help article",
+      "parent": "parent",
+      "description": "Update the billing help article, part of invoice PDF downloads.\n\n## Steps\n\n1. Update the billing help article.\n\n## Done when\n\n- [ ] Update the billing help article is done."
+    }
+  ]
+}

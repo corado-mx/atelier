@@ -1,0 +1,12 @@
+{
+  "operations": [
+    {
+      "op": "create-issue",
+      "ref": "invoice-pdf",
+      "team": "COR",
+      "title": "Invoice PDF download",
+      "status": "Backlog",
+      "description": "Customers want to download invoices as PDF from the billing page."
+    }
+  ]
+}
