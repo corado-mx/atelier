@@ -9,7 +9,7 @@
 // Exit codes: 0 every check passes, 1 at least one failure or nothing to check, 2 usage error.
 
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { basename, join, relative, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -26,9 +26,11 @@ export const RULES = {
   'lhci-warn': 'Lighthouse CI assertions are `error`, never `warn`',
   'playwright-container':
     'A CI job that runs Playwright runs in the `mcr.microsoft.com/playwright` image',
-  'playwright-image-version': 'The Playwright image version equals `@playwright/test`',
+  'playwright-image-version':
+    'The Playwright image version equals `@playwright/test`, pinned exactly (a `catalog:` entry is read)',
   'baseline-update':
     'Only a workflow started by `workflow_dispatch` alone updates screenshot baselines',
+  'workflows-missing': 'The app or its repository has CI workflows under `.github/workflows`',
   'no-files': 'There are UI tests, stories, Lighthouse configs or workflows to check',
 };
 
@@ -466,18 +468,17 @@ export function checkPreview(file, source) {
  * @returns {Failure[]} Failures found.
  */
 export function checkStoryLevels(file, source, today) {
-  const lines = source.split('\n');
   /** @type {Failure[]} */
   const failures = [];
   for (const { level, at } of a11yLevels(source)) {
     const line = lineOf(source, at);
-    const near = lines.slice(Math.max(0, line - 4), line).join('\n');
+    const near = commentsAbove(source, line);
     if (level === 'off' && !/a11y-off:\s*\S.{3,}/.test(near)) {
       failures.push({
         code: 'a11y-off-reason',
         file,
         line,
-        message: "a11y test 'off' needs an a11y-off: <reason> comment above it",
+        message: "a11y test 'off' needs an a11y-off: <reason> comment right above its story",
       });
     } else if (level === 'todo') {
       const marker = /a11y-todo:\s*[A-Z][A-Z0-9]*-\d+\s+until\s+(\d{4}-\d{2}-\d{2})/.exec(near);
@@ -487,7 +488,7 @@ export function checkStoryLevels(file, source, today) {
           file,
           line,
           message:
-            "a11y test 'todo' needs an a11y-todo: <TICKET-1> until <YYYY-MM-DD> comment above it",
+            "a11y test 'todo' needs an a11y-todo: <TICKET-1> until <YYYY-MM-DD> comment right above its story",
         });
       } else if ((marker[1] ?? '') < today) {
         failures.push({
@@ -510,37 +511,111 @@ export function checkStoryLevels(file, source, today) {
 }
 
 /**
+ * Reads the comment lines directly above the declaration that holds a line: the story's own
+ * comments, not those of the story before it.
+ * @param {string} source File text.
+ * @param {number} line One-based line inside the declaration.
+ * @returns {string} The comment lines, joined.
+ */
+function commentsAbove(source, line) {
+  const lines = source.split('\n');
+  let start = line - 1;
+  while (
+    start > 0 &&
+    !/^\s*(?:export\s+)?(?:const|let|var)\s+\w+|^\s*export\s+default\b/.test(lines[start] ?? '')
+  ) {
+    start -= 1;
+  }
+  /** @type {string[]} */
+  const comments = [];
+  for (let k = start - 1; k >= 0 && /^\s*(?:\/\/|\/\*|\*)/.test(lines[k] ?? ''); k -= 1) {
+    comments.unshift(lines[k] ?? '');
+  }
+  return comments.join('\n');
+}
+
+/**
  * Checks a Lighthouse CI config.
  * @param {string} file Path for messages.
  * @param {string} source File text.
  * @returns {Failure[]} Failures found.
  */
-export function checkLhci(file, source) {
-  const text = /\.ya?ml$/.test(file) ? source.replace(/(^|\s)#.*$/gm, '$1') : mask(source).bare;
+export function checkLhci(file, source, cliTarget = null) {
+  const yaml = /\.ya?ml$/.test(file);
+  const text = yaml ? stripYamlComments(source) : mask(source).bare;
   /** @type {Failure[]} */
   const failures = [];
-  const target = /\btarget['"]?\s*:\s*['"]?([\w-]+)/.exec(text);
-  if (target === null || target[1] !== 'filesystem') {
-    const found =
-      target === null
-        ? 'no upload target, so the default public storage'
-        : `upload target ${target[1]}`;
+  const upload = section(text, 'upload', yaml);
+  const target = upload === null ? null : /\btarget['"]?\s*:\s*['"]?([\w-]+)/.exec(upload.text);
+  const found = target?.[1] ?? cliTarget;
+  if (found !== 'filesystem') {
+    const what =
+      found === null ? 'no upload target, so the default public storage' : `upload target ${found}`;
     failures.push({
       code: 'lhci-public',
       file,
-      line: target === null ? 0 : lineOf(text, target.index),
-      message: `${found}; set upload.target to 'filesystem'`,
+      line: upload === null || target === null ? 0 : lineOf(text, upload.at + target.index),
+      message: `${what}; set upload.target to 'filesystem'`,
     });
   }
-  for (const m of text.matchAll(/(['"])warn\1|^\s*-\s*warn\b|:\s*warn\b/gm)) {
+  const assert = section(text, 'assert', yaml);
+  for (const m of (assert?.text ?? '').matchAll(/(['"])warn\1|^\s*-\s*warn\b|:\s*warn\b/gm)) {
     failures.push({
       code: 'lhci-warn',
       file,
-      line: lineOf(text, m.index),
+      line: lineOf(text, (assert?.at ?? 0) + m.index),
       message: "a warn assertion never fails the job; use 'error'",
     });
   }
   return failures;
+}
+
+/**
+ * Finds the text of a named section: a JS or JSON object property, or a YAML block.
+ * @param {string} text Config text without comments.
+ * @param {string} name Section name.
+ * @param {boolean} yaml Whether the text is YAML.
+ * @returns {{ text: string, at: number } | null} The section and its offset, or null.
+ */
+function section(text, name, yaml) {
+  if (yaml) {
+    const m = new RegExp(
+      `^([ \\t]*)${name}:[ \\t]*\\n((?:\\1[ \\t]+.*(?:\\n|$)|[ \\t]*\\n)*)`,
+      'm',
+    ).exec(text);
+    return m === null
+      ? null
+      : { text: m[2] ?? '', at: m.index + m[0].length - (m[2] ?? '').length };
+  }
+  const code = mask(text).code;
+  const m = new RegExp(`['"]?\\b${name}\\b['"]?\\s*:\\s*\\{`).exec(code);
+  if (m === null) return null;
+  const open = m.index + m[0].length - 1;
+  return { text: text.slice(open, matchClose(code, open) + 1), at: open };
+}
+
+/**
+ * Removes YAML comments: a `#` at the start of a line or after a space, outside quotes.
+ * @param {string} source YAML text.
+ * @returns {string} The text with comments blanked, offsets kept.
+ */
+function stripYamlComments(source) {
+  return source
+    .split('\n')
+    .map((line) => {
+      let quote = '';
+      for (let k = 0; k < line.length; k += 1) {
+        const c = line[k] ?? '';
+        if (quote !== '') {
+          if (c === quote) quote = '';
+        } else if (c === '"' || c === "'") quote = c;
+        else if (c === '#' && (k === 0 || /\s/.test(line[k - 1] ?? ''))) {
+          return line.slice(0, k) + ' '.repeat(line.length - k);
+        }
+      }
+      return line;
+    })
+    .join('\n');
 }
 
 /**
@@ -578,9 +653,11 @@ function workflowJobs(source) {
  * @returns {string | null} The image, or null when the job has no container.
  */
 function jobImage(text) {
+  const flow = /^[ \t]*container:[ \t]*\{([^}]*)\}/m.exec(text);
+  if (flow !== null) return /\bimage:\s*['"]?([^'"\s,}]+)/.exec(flow[1] ?? '')?.[1] ?? null;
   const inline = /^[ \t]*container:[ \t]*['"]?([^'"\s#{][^'"\s#]*)/m.exec(text);
   if (inline !== null) return inline[1] ?? null;
-  const block = /^([ \t]*)container:[ \t]*(?:#.*)?\n((?:\1[ \t]+.*\n?)*)/m.exec(text);
+  const block = /^([ \t]*)container:[ \t]*\n((?:\1[ \t]+.*\n?)*)/m.exec(text);
   const image = block === null ? null : /^\s*image:\s*['"]?([^'"\s#]+)/m.exec(block[2] ?? '');
   return image === null ? null : (image[1] ?? null);
 }
@@ -611,17 +688,12 @@ function workflowTriggers(source) {
  * @param {{ scripts: Record<string, string>, playwright: string | null }} pkg The app's scripts and Playwright version.
  * @returns {Failure[]} Failures found.
  */
-export function checkWorkflow(file, source, pkg) {
+export function checkWorkflow(file, raw, pkg) {
+  const source = stripYamlComments(raw);
   /** @type {Failure[]} */
   const failures = [];
-  const runners = Object.entries(pkg.scripts)
-    .filter(([, command]) => /\bplaywright\s+test\b/.test(command))
-    .map(
-      ([name]) =>
-        new RegExp(
-          `\\b(?:pnpm|npm|yarn|bun)\\b[^\\n]*?(?<![\\w:-])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w:-])`,
-        ),
-    );
+  const runners = scriptRunners(pkg.scripts, /\bplaywright\s+test\b/);
+  const updaters = scriptRunners(pkg.scripts, UPDATE);
   for (const job of workflowJobs(source)) {
     const runsPlaywright =
       /\bplaywright\s+test\b/.test(job.text) || runners.some((r) => r.test(job.text));
@@ -635,6 +707,13 @@ export function checkWorkflow(file, source, pkg) {
         line: job.line,
         message: `job ${job.id} runs Playwright ${image === null ? 'on the runner' : `in ${image}`}; run it in mcr.microsoft.com/playwright:v<version>-noble`,
       });
+    } else if (pkg.problem !== null) {
+      failures.push({
+        code: 'playwright-image-version',
+        file,
+        line: job.line,
+        message: pkg.problem,
+      });
     } else if (pkg.playwright !== null && pinned[1] !== pkg.playwright) {
       failures.push({
         code: 'playwright-image-version',
@@ -644,8 +723,8 @@ export function checkWorkflow(file, source, pkg) {
       });
     }
   }
-  const update = /--update-snapshots\b/.exec(source);
-  if (update !== null) {
+  const update = UPDATE.exec(source) ?? updaters.map((r) => r.exec(source)).find((m) => m !== null);
+  if (update !== undefined && update !== null) {
     const triggers = workflowTriggers(source);
     if (triggers.length === 0 || triggers.some((t) => t !== 'workflow_dispatch')) {
       failures.push({
@@ -669,6 +748,26 @@ export function checkWorkflow(file, source, pkg) {
   return failures;
 }
 
+/** A Playwright run that rewrites baselines: `--update-snapshots`, or `-u` after `playwright test`. */
+const UPDATE = /--update-snapshots\b|\bplaywright\s+test\b[^\n]*?\s-u(?=[\s=]|$)/m;
+
+/**
+ * Builds a pattern per package script whose command matches, to find jobs that run it.
+ * @param {Record<string, string>} scripts The app's scripts.
+ * @param {RegExp} command What the script's command must contain.
+ * @returns {RegExp[]} One pattern per matching script.
+ */
+function scriptRunners(scripts, command) {
+  return Object.entries(scripts)
+    .filter(([, text]) => command.test(text))
+    .map(
+      ([name]) =>
+        new RegExp(
+          `\\b(?:pnpm|npm|yarn|bun)\\b[^\\n]*?(?<![\\w:-])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w:-])`,
+        ),
+    );
+}
+
 /**
  * Reads the app's scripts and its exact @playwright/test version.
  * @param {string} root App folder.
@@ -676,15 +775,61 @@ export function checkWorkflow(file, source, pkg) {
  */
 function readPackage(root) {
   const path = join(root, 'package.json');
-  if (!existsSync(path)) return { scripts: {}, playwright: null };
+  if (!existsSync(path)) return { scripts: {}, playwright: null, problem: null };
   /** @type {{ scripts?: Record<string, string>, dependencies?: Record<string, string>, devDependencies?: Record<string, string> }} */
   const pkg = JSON.parse(readFileSync(path, 'utf8'));
-  const version =
+  const scripts = pkg.scripts ?? {};
+  let version =
     pkg.devDependencies?.['@playwright/test'] ?? pkg.dependencies?.['@playwright/test'] ?? null;
-  return {
-    scripts: pkg.scripts ?? {},
-    playwright: version === null ? null : version.replace(/^[\^~=v]+/, ''),
-  };
+  if (version?.startsWith('catalog:') === true) {
+    const name = version.slice('catalog:'.length).trim() || 'default';
+    version = catalogVersion(root, name, '@playwright/test');
+    if (version === null) {
+      return {
+        scripts,
+        playwright: null,
+        problem: `@playwright/test comes from catalog ${name}, which no pnpm-workspace.yaml defines`,
+      };
+    }
+  }
+  if (version === null) return { scripts, playwright: null, problem: null };
+  if (!/^\d+\.\d+\.\d+$/.test(version)) {
+    return {
+      scripts,
+      playwright: null,
+      problem: `@playwright/test is ${version}; pin it exactly so the image tag can match`,
+    };
+  }
+  return { scripts, playwright: version, problem: null };
+}
+
+/**
+ * Reads one package's version from a pnpm catalog, in the nearest pnpm-workspace.yaml above a folder.
+ * @param {string} from Folder to start from.
+ * @param {string} catalog `default` or a named catalog.
+ * @param {string} name Package name.
+ * @returns {string | null} The version, or null.
+ */
+export function catalogVersion(from, catalog, name) {
+  for (let dir = resolve(from); ; dir = dirname(dir)) {
+    const file = join(dir, 'pnpm-workspace.yaml');
+    if (existsSync(file)) {
+      const text = stripYamlComments(readFileSync(file, 'utf8'));
+      const body =
+        catalog === 'default'
+          ? /^catalog:[ \t]*\n((?:[ \t]+.*\n?|[ \t]*\n)*)/m.exec(text)?.[1]
+          : new RegExp(
+              `^catalogs:[ \\t]*\\n(?:[ \\t]+.*\\n)*?([ \\t]+)${catalog}:[ \\t]*\\n((?:\\1[ \\t]+.*\\n?)*)`,
+              'm',
+            ).exec(text)?.[2];
+      const key = name.replace(/[/@]/g, (c) => `\\${c}`);
+      const entry = new RegExp(`^[ \\t]+['"]?${key}['"]?:[ \\t]*['"]?([^'"\\s]+)`, 'm').exec(
+        body ?? '',
+      );
+      return entry?.[1] ?? null;
+    }
+    if (dirname(dir) === dir) return null;
+  }
 }
 
 /**
@@ -711,7 +856,7 @@ function walk(dir) {
  * @returns {{ files: string[], failures: Failure[] }} Files read and failures found.
  */
 export function checkApp(root, today) {
-  const all = walk(root);
+  const all = walk(root).filter((f) => !relative(root, f).startsWith(`.github${sep}`));
   const pkg = readPackage(root);
   /** @type {string[]} */
   const read = [];
@@ -719,6 +864,22 @@ export function checkApp(root, today) {
   const failures = [];
   let stories = 0;
   let preview = false;
+  const workflowDir = [root, gitRoot(root)]
+    .filter((dir) => dir !== null)
+    .map((dir) => join(dir, '.github', 'workflows'))
+    .find((dir) => existsSync(dir));
+  const workflows =
+    workflowDir === undefined
+      ? []
+      : readdirSync(workflowDir)
+          .filter((name) => /\.ya?ml$/.test(name))
+          .sort()
+          .map((name) => join(workflowDir, name));
+  const lhciRuns = [...workflows.map((f) => readFileSync(f, 'utf8')), ...Object.values(pkg.scripts)]
+    .flatMap((text) => [...text.matchAll(/\blhci\b[^\n]*--upload\.target[= ]['"]?([\w-]+)/g)])
+    .map((m) => m[1] ?? '');
+  const cliTarget =
+    lhciRuns.length > 0 && lhciRuns.every((t) => t === 'filesystem') ? 'filesystem' : null;
   for (const file of all) {
     const rel = relative(root, file);
     const parts = rel.split(sep);
@@ -740,16 +901,12 @@ export function checkApp(root, today) {
         failures.push(...checkSpecTags(file, source));
     } else if (LHCI.test(name)) {
       read.push(file);
-      failures.push(...checkLhci(file, readFileSync(file, 'utf8')));
-    } else if (
-      parts.length === 3 &&
-      parts[0] === '.github' &&
-      parts[1] === 'workflows' &&
-      /\.ya?ml$/.test(name)
-    ) {
-      read.push(file);
-      failures.push(...checkWorkflow(file, readFileSync(file, 'utf8'), pkg));
+      failures.push(...checkLhci(file, readFileSync(file, 'utf8'), cliTarget));
     }
+  }
+  for (const file of workflows) {
+    read.push(file);
+    failures.push(...checkWorkflow(file, readFileSync(file, 'utf8'), pkg));
   }
   if (stories > 0 && !preview) {
     failures.push({
@@ -757,6 +914,15 @@ export function checkApp(root, today) {
       file: join(root, '.storybook'),
       line: 0,
       message: "stories exist but no .storybook/preview sets a11y test to 'error'",
+    });
+  }
+  if (read.length > 0 && workflows.length === 0) {
+    failures.push({
+      code: 'workflows-missing',
+      file: root,
+      line: 0,
+      message:
+        'no .github/workflows in the app or at the git root, so the CI rules cannot be checked',
     });
   }
   if (read.length === 0) {
@@ -768,6 +934,18 @@ export function checkApp(root, today) {
     });
   }
   return { files: read, failures };
+}
+
+/**
+ * Finds the git root above a folder: the nearest folder with a `.git` entry.
+ * @param {string} from Folder to start from.
+ * @returns {string | null} The git root, or null outside a repository.
+ */
+function gitRoot(from) {
+  for (let dir = resolve(from); ; dir = dirname(dir)) {
+    if (existsSync(join(dir, '.git'))) return dir;
+    if (dirname(dir) === dir) return null;
+  }
 }
 
 /**

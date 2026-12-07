@@ -15,32 +15,93 @@ can.
 
 ```ts
 // playwright.config.ts
-projects: [
-  { name: 'perf', testMatch: /.*\.perf\.spec\.ts/, use: { ...devices['Desktop Chrome'] } },
-],
+export default defineConfig({
+  projects: [
+    { name: 'chromium', testIgnore: /.*\.perf\.spec\.ts/, use: { ...devices['Desktop Chrome'] } },
+    { name: 'perf', testMatch: /.*\.perf\.spec\.ts/, use: { ...devices['Desktop Chrome'] } },
+  ],
+});
+```
+
+```ts
+// test/src/measure-inp.ts
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import type { Browser, Page } from '@playwright/test';
+import type { onINP } from 'web-vitals';
+
+declare global {
+  interface Window {
+    inp?: number;
+    webVitals?: { onINP: typeof onINP };
+  }
+}
+
+const webVitals = readFileSync(
+  createRequire(import.meta.url).resolve('web-vitals/dist/web-vitals.iife.js'),
+  'utf8',
+);
+
+/** Runs one action on a fresh page with the CPU slowed 4x, and returns its INP in ms. */
+export async function measureInp(
+  browser: Browser,
+  url: string,
+  action: (page: Page) => Promise<void>,
+): Promise<number> {
+  const page = await browser.newPage();
+  try {
+    await page.addInitScript({ content: webVitals });
+    await page.addInitScript(() => {
+      window.webVitals?.onINP(
+        (metric) => {
+          window.inp = metric.value;
+        },
+        { reportAllChanges: true },
+      );
+    });
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+    await page.goto(url);
+    await action(page);
+    const handle = await page.waitForFunction(() => window.inp);
+    return Number(await handle.jsonValue());
+  } finally {
+    await page.close();
+  }
+}
 ```
 
 ```ts
 // test/e2e/board.perf.spec.ts
-test('moving an issue stays under the INP budget @probe', async ({ page }) => {
+test('moving an issue stays under the INP budget @probe', async ({ browser }) => {
   const values: number[] = [];
   for (let run = 0; run < 5; run += 1) {
-    values.push(await measureInp(page, (board) => board.moveIssue(issueId, 'Done')));
+    values.push(
+      await measureInp(browser, `/projects/${projectId}/board`, async (page) => {
+        await new BoardPage(page).moveIssue(issueId, 'Done');
+      }),
+    );
   }
-  expect(median(values)).toBeLessThan(200);
+  values.sort((a, b) => a - b);
+  expect(values[2]).toBeLessThan(200);
 });
 ```
 
-`measureInp` opens the page with the `web-vitals` IIFE added by `addInitScript`, slows the CPU 4x
-through the Chrome DevTools Protocol (`Emulation.setCPUThrottlingRate`, rate 4) because CI machines
-are faster than users' phones, registers `onINP(cb, { reportAllChanges: true })`, runs the action,
-then hides the page to make `web-vitals` report the final value. Run against a production build;
-a dev build is many times slower.
+`measureInp` loads the `web-vitals` IIFE before the page's own scripts, slows the CPU 4x through the
+Chrome DevTools Protocol, because CI machines are faster than users' phones, and runs one action. The
+first interaction on a page always counts, so `reportAllChanges` reports it as soon as it paints.
+The test takes the median of five fresh pages. Run against a production build; a dev build is many
+times slower. CPU throttling needs Chromium.
 
 Wrong: read INP from Lighthouse.
 
 ```js
-assertions: { 'interaction-to-next-paint': ['error', { maxNumericValue: 200 }] }
+// lighthouserc.cjs: navigation runs have no interactions, so this audit is never measured
+module.exports = {
+  ci: {
+    assert: { assertions: { 'interaction-to-next-paint': ['error', { maxNumericValue: 200 }] } },
+  },
+};
 ```
 
 ## Lighthouse CI
@@ -69,8 +130,13 @@ exactly.
 Wrong: leave the upload out, or warn instead of failing.
 
 ```js
-assert: { assertions: { 'categories:performance': ['warn', { minScore: 0.9 }] } },
-upload: { target: 'temporary-public-storage' },
+// lighthouserc.cjs
+module.exports = {
+  ci: {
+    assert: { assertions: { 'categories:performance': ['warn', { minScore: 0.9 }] } },
+    upload: { target: 'temporary-public-storage' },
+  },
+};
 ```
 
 ## Blocking the release

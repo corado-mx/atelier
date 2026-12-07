@@ -15,10 +15,11 @@ test fails weeks later.
 
 ```ts
 // vitest.config.ts
+import { defineConfig, type TestProjectInlineConfiguration } from 'vitest/config';
 import { storybookTest } from '@storybook/addon-vitest/vitest-plugin';
 import { playwright } from '@vitest/browser-playwright';
 
-const storybook = (theme: 'light' | 'dark') => ({
+const storybook = (theme: 'light' | 'dark'): TestProjectInlineConfiguration => ({
   extends: true,
   plugins: [storybookTest({ configDir: '.storybook', initialGlobals: { theme } })],
   test: {

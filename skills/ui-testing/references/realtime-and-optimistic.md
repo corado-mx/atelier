@@ -16,12 +16,20 @@ whole body at once and closes the connection, so `EventSource` reconnects instea
 and `@msw/playwright` waits for the full body of an open stream forever.
 
 ```ts
-test('a change from another client appears without reload or polling @smoke', async ({
+declare global {
+  interface Window {
+    loadMarker?: number;
+  }
+}
+
+test('a change from another user appears without reload or polling @smoke', async ({
   page,
-  request,
+  browser,
 }) => {
   const board = await BoardPage.open(page, projectId);
-  await page.evaluate(() => ((window as { loadMarker?: number }).loadMarker = 1));
+  await page.evaluate(() => {
+    window.loadMarker = 1;
+  });
   let navigations = 0;
   page.on('framenavigated', (frame) => {
     if (frame === page.mainFrame()) navigations += 1;
@@ -31,17 +39,28 @@ test('a change from another client appears without reload or polling @smoke', as
     if (r.url().includes(`/api/projects/${projectId}/issues`)) listRequests += 1;
   });
 
-  await request.patch(`/api/issues/${issueId}`, { data: { title: 'Renamed elsewhere' } });
+  const otherUser = await browser.newContext({ storageState: 'test/.auth/second-user.json' });
+  try {
+    await otherUser.request.patch(`/api/issues/${issueId}`, {
+      data: { title: 'Renamed elsewhere' },
+    });
+  } finally {
+    await otherUser.close();
+  }
 
   await expect.poll(() => board.issueTitle(issueId)).toBe('Renamed elsewhere');
   expect(navigations).toBe(0);
   expect(listRequests).toBe(0);
-  expect(await page.evaluate(() => (window as { loadMarker?: number }).loadMarker)).toBe(1);
+  expect(await page.evaluate(() => window.loadMarker)).toBe(1);
 });
 ```
 
-The second client is Playwright's `request` context, signed in as another user. The window marker
-proves the page was never reloaded, even by a navigation the listener missed.
+The change comes from a second browser context signed in as another user: a setup project saves that
+user's session to `test/.auth/second-user.json`, as Playwright's authentication guide describes,
+and the context takes the config's `baseURL` like every context a test opens.
+The test's own `request` fixture shares the first user's session, so a change made through it is
+the user's own echo, not another user's change. The window marker proves the page was never
+reloaded, even by a navigation the listener missed.
 
 ## Rollback: hold, refuse, restore, tell
 

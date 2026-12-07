@@ -75,21 +75,30 @@ whole violations list.
 Run each from the app folder; each must exit 0 with no warning:
 
 ```sh
-pnpm vitest run --project=storybook
+pnpm vitest run --project 'storybook-*'     # both theme projects
 pnpm playwright test --project=chromium --grep @smoke
 node <this-skill-folder>/scripts/check-ui-tests.mjs . --json
 ```
 
-`check-ui-tests.mjs` exits 1 and names the rule for: a test in an `e2e/` spec without exactly one
-lane tag (in its title, its `tag` option or an enclosing `describe`); `networkidle` or
-`waitForTimeout` in any test file; a `.storybook/preview` without `a11y` `test: 'error'`, or a story
-with `'off'` and no reason or `'todo'` without a ticket and an unexpired date; a Lighthouse CI
-config whose upload target is missing or not `filesystem`, or with a `warn` assertion; a CI job that
-runs Playwright outside the `mcr.microsoft.com/playwright` image, or with an image version that
-differs from `@playwright/test`; and `--update-snapshots` in a workflow that is not started by
-`workflow_dispatch` alone. Pass `--today <YYYY-MM-DD>` to fix the date the `todo` check uses.
+`check-ui-tests.mjs` exits 1 and names the rule for:
+
+- tags and waits: a test in an `e2e/` spec without exactly one lane tag (in its title, its `tag`
+  option or an enclosing `describe`); `networkidle` or `waitForTimeout` in any test file;
+- axe: a `.storybook/preview` without `a11y` `test: 'error'`; a story set to `'off'` without an
+  `a11y-off:` reason, or to `'todo'` without a ticket and an unexpired date, in the comment lines
+  right above that story;
+- Lighthouse CI: an `upload.target` other than `filesystem` (in the config or on the `lhci` command
+  line), or a `warn` level among the assertions;
+- CI: no workflow in the app or at the git root; a job that runs Playwright, directly or through a
+  package script, outside the `mcr.microsoft.com/playwright` image (block or flow style); an image
+  version that differs from `@playwright/test`, read through a pnpm `catalog:` when there is one,
+  or a `@playwright/test` range; and `--update-snapshots`, or `-u` after `playwright test`, in a
+  workflow, directly or through a script, that is not started by `workflow_dispatch` alone.
+
+YAML comments are ignored. Pass `--today <YYYY-MM-DD>` to fix the date the `todo` check uses.
 
 It does not catch: a story set that misses a state (the `component-states` skill checks that), a COM
 that skips an action in its reachability list, a screenshot taken in Firefox or WebKit, a push test
 that mocks the stream, a rollback test that never holds the response, an INP measured without CPU
-throttling, or a Playwright run started from a script it cannot read. Review covers those.
+throttling, or a Playwright run started from a shell script or a reusable workflow it cannot read.
+Review covers those.

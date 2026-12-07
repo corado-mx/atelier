@@ -27,6 +27,7 @@ const TODAY = '2026-12-07';
 const PKG = {
   scripts: { 'test:e2e': 'playwright test --project=chromium', test: 'vitest run' },
   playwright: '1.65.2',
+  problem: null,
 };
 const codesOf = (failures) => failures.map((f) => f.code);
 
@@ -256,7 +257,7 @@ describe('check-ui-tests rules', () => {
   }
 
   it('has a test for every rule code', () => {
-    const tested = new Set([...BAD.map(([code]) => code), 'no-files']);
+    const tested = new Set([...BAD.map(([code]) => code), 'no-files', 'workflows-missing']);
     assert.deepEqual([...tested].sort(), Object.keys(RULES).sort());
   });
 
@@ -309,12 +310,14 @@ describe('check-ui-tests app', () => {
 
   it('fails when stories exist and no preview sets the level', () => {
     write('nopreview/src/row.stories.tsx', 'export const Default = {};');
+    write('nopreview/.github/workflows/ci.yml', GOOD_CI);
     assert.deepEqual(codesOf(checkApp(join(dir, 'nopreview'), TODAY).failures), ['a11y-level']);
   });
 
   it('reads helpers under test/ for waits, and specs outside e2e/ for waits only', () => {
     write('helpers/test/src/wait.ts', 'export const settle = (page) => page.waitForTimeout(100);');
     write('helpers/test/functional/stories.spec.ts', "test('story', async () => {});");
+    write('helpers/.github/workflows/ci.yml', GOOD_CI);
     assert.deepEqual(codesOf(checkApp(join(dir, 'helpers'), TODAY).failures), ['wait-timeout']);
   });
 
@@ -326,5 +329,150 @@ describe('check-ui-tests app', () => {
     assert.equal(run(join(dir, 'missing')).status, 2);
     assert.equal(run(join(dir, 'good'), '--today', 'soon').status, 2);
     assert.equal(run(join(dir, 'good'), join(dir, 'good')).status, 2);
+  });
+});
+
+describe('check-ui-tests review round 1', () => {
+  /**
+   * Writes a file under the temp folder.
+   * @param {string} path Relative path.
+   * @param {string} text Contents.
+   */
+  const write = (path, text) => {
+    const full = join(dir, path);
+    mkdirSync(dirname(full), { recursive: true });
+    writeFileSync(full, text);
+  };
+  const pkgJson = (version, scripts = PKG.scripts) =>
+    JSON.stringify({ scripts, devDependencies: { '@playwright/test': version } });
+
+  it('reads @playwright/test from the pnpm catalog', () => {
+    write(
+      'catalog/pnpm-workspace.yaml',
+      "packages:\n  - apps/*\ncatalog:\n  '@playwright/test': 1.65.2 # pinned\n",
+    );
+    write('catalog/apps/web/package.json', pkgJson('catalog:'));
+    write('catalog/apps/web/.github/workflows/ci.yml', GOOD_CI);
+    assert.deepEqual(codesOf(checkApp(join(dir, 'catalog/apps/web'), TODAY).failures), []);
+    write('catalog/apps/web/.github/workflows/ci.yml', GOOD_CI.replace('v1.65.2', 'v1.64.0'));
+    assert.deepEqual(codesOf(checkApp(join(dir, 'catalog/apps/web'), TODAY).failures), [
+      'playwright-image-version',
+    ]);
+  });
+
+  it('reads a named catalog', () => {
+    write('named/pnpm-workspace.yaml', "catalogs:\n  e2e:\n    '@playwright/test': 1.65.2\n");
+    write('named/package.json', pkgJson('catalog:e2e'));
+    write('named/.github/workflows/ci.yml', GOOD_CI);
+    assert.deepEqual(codesOf(checkApp(join(dir, 'named'), TODAY).failures), []);
+  });
+
+  it('fails a version range for @playwright/test', () => {
+    write('range/package.json', pkgJson('^1.65.2'));
+    write('range/.github/workflows/ci.yml', GOOD_CI);
+    const { failures } = checkApp(join(dir, 'range'), TODAY);
+    assert.deepEqual(codesOf(failures), ['playwright-image-version']);
+    assert.match(failures[0]?.message ?? '', /pin it exactly/);
+  });
+
+  it('catches -u after playwright test and an update run through a script', () => {
+    const onPush = (run) =>
+      `on:\n  push: {}\njobs:\n  u:\n    container: mcr.microsoft.com/playwright:v1.65.2-noble\n    steps:\n      - run: ${run}\n`;
+    assert.deepEqual(codesOf(checkWorkflow('u.yml', onPush('pnpm exec playwright test -u'), PKG)), [
+      'baseline-update',
+    ]);
+    const pkg = {
+      ...PKG,
+      scripts: { ...PKG.scripts, 'test:update': 'playwright test --update-snapshots' },
+    };
+    assert.deepEqual(codesOf(checkWorkflow('u.yml', onPush('pnpm test:update'), pkg)), [
+      'baseline-update',
+    ]);
+  });
+
+  it('ignores YAML comments that mention an update', () => {
+    const ci = GOOD_CI.replace(
+      'run: pnpm test:e2e',
+      'run: pnpm test:e2e # never --update-snapshots here',
+    );
+    assert.deepEqual(codesOf(checkWorkflow('ci.yml', ci, PKG)), []);
+  });
+
+  it('reads the workflows at the git root when run from an app folder', () => {
+    write('mono/.git/HEAD', 'ref: refs/heads/main\n');
+    write(
+      'mono/.github/workflows/ci.yml',
+      GOOD_CI.replace('mcr.microsoft.com/playwright:v1.65.2-noble', 'node:26-bookworm'),
+    );
+    write('mono/apps/web/package.json', pkgJson('1.65.2'));
+    write('mono/apps/web/test/e2e/a.spec.ts', "test('a @smoke', async () => {});");
+    assert.deepEqual(codesOf(checkApp(join(dir, 'mono/apps/web'), TODAY).failures), [
+      'playwright-container',
+    ]);
+  });
+
+  it('fails when no workflow is found', () => {
+    write('nowf/test/e2e/a.spec.ts', "test('a @smoke', async () => {});");
+    assert.deepEqual(codesOf(checkApp(join(dir, 'nowf'), TODAY).failures), ['workflows-missing']);
+  });
+
+  it('takes a11y markers only from the comments right above their own story', () => {
+    const stories =
+      "// a11y-off: shows the broken pattern on purpose\nexport const Broken = { parameters: { a11y: { test: 'off' } } };\nexport const Next = { parameters: { a11y: { test: 'off' } } };";
+    assert.deepEqual(codesOf(checkStoryLevels('a.stories.tsx', stories, TODAY)), [
+      'a11y-off-reason',
+    ]);
+    const multi =
+      "// a11y-off: shows the broken pattern on purpose\nexport const Broken = {\n  args: { label: '' },\n  parameters: {\n    a11y: { test: 'off' },\n  },\n};";
+    assert.deepEqual(codesOf(checkStoryLevels('a.stories.tsx', multi, TODAY)), []);
+  });
+
+  it('reads a flow-style container', () => {
+    const ci = GOOD_CI.replace(
+      / {4}container:\n.*\n.*\n/,
+      '    container: { image: mcr.microsoft.com/playwright:v1.65.2-noble, options: --ipc=host }\n',
+    );
+    assert.deepEqual(codesOf(checkWorkflow('ci.yml', ci, PKG)), []);
+  });
+
+  it('reads the Lighthouse target only inside upload, and warn only inside assert', () => {
+    assert.deepEqual(
+      codesOf(
+        checkLhci(
+          'lighthouserc.cjs',
+          "module.exports = { ci: { collect: { settings: { target: 'filesystem' } } } };",
+        ),
+      ),
+      ['lhci-public'],
+    );
+    assert.deepEqual(
+      codesOf(
+        checkLhci(
+          'lighthouserc.cjs',
+          "module.exports = { ci: { collect: {}, upload: { target: 'filesystem' }, logLevel: 'warn' } };",
+        ),
+      ),
+      [],
+    );
+    assert.deepEqual(
+      codesOf(
+        checkLhci('lighthouserc.yml', 'ci:\n  upload:\n    target: filesystem\n  logLevel: warn\n'),
+      ),
+      [],
+    );
+  });
+
+  it('accepts --upload.target=filesystem given on the command line', () => {
+    assert.deepEqual(
+      codesOf(checkLhci('lighthouserc.json', '{ "ci": { "collect": {} } }', 'filesystem')),
+      [],
+    );
+    write(
+      'cli/package.json',
+      JSON.stringify({ scripts: { lhci: 'lhci autorun --upload.target=filesystem' } }),
+    );
+    write('cli/lighthouserc.json', '{ "ci": { "collect": { "numberOfRuns": 3 } } }');
+    write('cli/.github/workflows/ci.yml', GOOD_CI);
+    assert.deepEqual(codesOf(checkApp(join(dir, 'cli'), TODAY).failures), []);
   });
 });
