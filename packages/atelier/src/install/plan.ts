@@ -168,9 +168,20 @@ function choose(
       });
     }
   }
-  /** Lists the skills of some choices that apply to a provider. */
-  const named = (choices: readonly SkillChoice[], provider: Provider): string[] =>
-    choices.filter((c) => c.provider === undefined || c.provider === provider).map((c) => c.skill);
+  /**
+   * Lists the skills of some choices that apply to a provider. A choice scoped to the provider
+   * wins over a global one for the same skill, whichever comes first.
+   */
+  const named = (choices: readonly SkillChoice[], provider: Provider): string[] => {
+    const scoped = new Set(
+      [...request.add, ...request.remove]
+        .filter((c) => c.provider === provider)
+        .map((c) => c.skill),
+    );
+    return choices
+      .filter((c) => c.provider === provider || (c.provider === undefined && !scoped.has(c.skill)))
+      .map((c) => c.skill);
+  };
   const selections = new Map<Provider, { added: string[]; removed: string[] }>();
   for (const provider of providers) {
     const before = old?.providers[provider];
