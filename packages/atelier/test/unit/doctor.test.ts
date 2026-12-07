@@ -205,6 +205,59 @@ describe('doctor', () => {
       expect(envelope.refusals[0]?.message).toContain('.codex/hooks.json has 1 more hook groups');
     });
 
+    it('fails on another hook that runs the guard file with a different command', async () => {
+      const files = await installed({ 'package.json': '{}' }, ['--codex']);
+      edit(files, '.codex/hooks.json', (doc) => {
+        const hooks = doc['hooks'] as Record<string, unknown[]>;
+        const extra = {
+          hooks: [{ type: 'command', command: 'node .atelier/guard.mjs --host codex' }],
+        };
+        return { hooks: { ...hooks, Stop: [...(hooks['Stop'] ?? []), extra] } };
+      });
+      const { envelope } = await run(doctorCmd, files);
+      expect(envelope.refusals.map((r) => r.code)).toEqual(['hook-tampering']);
+      expect(envelope.refusals[0]?.message).toContain('.codex/hooks.json has 1 more hook groups');
+    });
+
+    it('fails on a top-level key Codex refuses in its hooks file', async () => {
+      const files = await installed({ 'package.json': '{}' }, ['--codex']);
+      edit(files, '.codex/hooks.json', (doc) => ({ ...doc, disabled: true }));
+      const { envelope } = await run(doctorCmd, files);
+      expect(envelope.refusals.map((r) => r.code)).toEqual(['hook-tampering']);
+      expect(envelope.refusals[0]?.message).toContain('"disabled", which Codex refuses');
+    });
+
+    it.each([
+      ['[features]\nhooks = false\n'],
+      ['model = "x"\n\n[ features ]\n  codex_hooks = false # off\n'],
+      ['features.hooks = false\n'],
+      ['features = { web_search = true, hooks = false }\n'],
+    ])('fails when .codex/config.toml turns hooks off: %j', async (toml) => {
+      const files = await installed(
+        { 'package.json': '{"workspaces":["packages/*"]}', 'packages/api/package.json': '{}' },
+        ['--codex'],
+      );
+      for (const path of ['.codex/config.toml', 'packages/api/.codex/config.toml']) {
+        files.write(`${REPO}/${path}`, toml, REPO);
+        const { envelope } = await run(doctorCmd, files);
+        expect(envelope.refusals.map((r) => r.code)).toEqual(['hook-tampering']);
+        expect(envelope.refusals[0]?.message).toContain(`${path} turns Codex hooks off`);
+        files.data.delete(`${REPO}/${path}`);
+      }
+    });
+
+    it.each([
+      ['[features]\nhooks = true\n'],
+      ['[profiles.x.features]\nhooks = false\n'],
+      ['[features]\nweb_search = false\n'],
+      ['[other]\nhooks = false\n'],
+    ])('passes a .codex/config.toml that leaves hooks on: %j', async (toml) => {
+      const files = await installed({ 'package.json': '{}' }, ['--codex']);
+      files.write(`${REPO}/.codex/config.toml`, toml, REPO);
+      const { envelope } = await run(doctorCmd, files);
+      expect(envelope.refusals).toEqual([]);
+    });
+
     it('checks only the selected providers', async () => {
       const files = await installed({ 'package.json': '{}' }, ['--codex']);
       files.write(`${REPO}/.claude/settings.json`, '{"disableAllHooks":true}', REPO);

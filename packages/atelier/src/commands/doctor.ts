@@ -4,7 +4,7 @@
 // committed repository is untrusted input: any change to a kit entry is a failure.
 
 import { join } from 'node:path';
-import { CODEX_GUARD_COMMAND, MIN_CLAUDE_CODE_VERSION } from '../../../guard/src/registrations.ts';
+import { MIN_CLAUDE_CODE_VERSION } from '../../../guard/src/registrations.ts';
 import type { Command, Context, Outcome } from '../cli/command.ts';
 import { printable, type Notice } from '../cli/notice.ts';
 import { isObject } from '../json.ts';
@@ -82,6 +82,9 @@ function kitFolders(providers: readonly Provider[]): string[] {
 
 /** Claude Code's local settings, which override the committed ones in the same folder. */
 const LOCAL_SETTINGS = '.claude/settings.local.json';
+
+/** Codex's project config, which can turn its hooks off. */
+const CODEX_CONFIG = '.codex/config.toml';
 
 /** Paths listed in one message, at most. */
 const LIST_LIMIT = 10;
@@ -356,6 +359,37 @@ function isList(value: unknown): value is readonly unknown[] {
   return Array.isArray(value);
 }
 
+/** The top-level keys Codex accepts in `.codex/hooks.json`. */
+const CODEX_HOOKS_KEYS = new Set(['description', 'hooks']);
+
+/** Codex's feature keys that switch its hooks, the current one and the old alias. */
+const CODEX_HOOK_FEATURES = '(?:hooks|codex_hooks)';
+
+/**
+ * Tells whether a Codex `config.toml` turns hooks off: `hooks = false` under `[features]`,
+ * `features.hooks = false` at the top, or `features = { hooks = false }`, with either key name.
+ * @param text The file's text.
+ * @returns True when the file turns Codex hooks off.
+ */
+function codexHooksOff(text: string): boolean {
+  const key = `["']?${CODEX_HOOK_FEATURES}["']?\\s*=\\s*false\\b`;
+  const inTable = new RegExp(`^${key}`);
+  const dotted = new RegExp(`^["']?features["']?\\s*\\.\\s*${key}`);
+  const inline = new RegExp(`^["']?features["']?\\s*=\\s*\\{[^}]*(?:^|[{,\\s])${key}`);
+  let table = '';
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    const header = /^\[([^[\]]+)\]/.exec(line);
+    if (header?.[1] !== undefined) {
+      table = header[1].replaceAll(/["'\s]/g, '');
+      continue;
+    }
+    if (table === 'features' && inTable.test(line)) return true;
+    if (table === '' && (dotted.test(line) || inline.test(line))) return true;
+  }
+  return false;
+}
+
 /**
  * Finds hooks that run the guard beyond the kit's own, and settings that turn hooks off.
  * @param path The settings file.
@@ -369,12 +403,18 @@ function hookTampering(path: string, doc: unknown, planned: number): string[] {
   const claude = path.endsWith(SHARED_FILES.claudeSettings) || path.endsWith(LOCAL_SETTINGS);
   if (claude || path === SHARED_FILES.codexHooks) {
     if (claude && doc['disableAllHooks'] === true) problems.push(`${path} sets disableAllHooks`);
+    if (!claude) {
+      // Codex refuses the whole file, and so loads none of its hooks, over a key it does not know.
+      const unknown = Object.keys(doc).filter((key) => !CODEX_HOOKS_KEYS.has(key));
+      if (unknown.length > 0) {
+        problems.push(
+          `${path} has ${unknown.map((key) => `"${key}"`).join(', ')}, which Codex refuses, so it loads no hooks`,
+        );
+      }
+    }
     const hooks = doc['hooks'];
     const groups: unknown[] = isObject(hooks) ? Object.values(hooks).flatMap(listOf) : [];
-    const guard = claude ? GUARD_FILE : CODEX_GUARD_COMMAND;
-    const guarded = groups.filter((group) =>
-      JSON.stringify(group).includes(guard.replaceAll('"', '\\"')),
-    ).length;
+    const guarded = groups.filter((group) => JSON.stringify(group).includes(GUARD_FILE)).length;
     if (guarded > planned) {
       problems.push(`${path} has ${String(guarded - planned)} more hook groups that run the guard`);
     }
@@ -437,6 +477,16 @@ function entryChecks(
         problems.push(`${file} lacks a kit entry${where === '' ? '' : ` in "${where}"`}`);
     }
     tampering.push(...hookTampering(file, doc, mine.length));
+  }
+  if (providers.includes('codex')) {
+    // Codex reads `.codex/config.toml` in every folder from the root down to where it runs.
+    for (const dir of ['', ...packages]) {
+      const file = dir === '' ? CODEX_CONFIG : `${dir}/${CODEX_CONFIG}`;
+      const text = readText(ctx, file);
+      if (text !== undefined && codexHooksOff(text)) {
+        tampering.push(`${file} turns Codex hooks off in [features]`);
+      }
+    }
   }
   const unrecorded = planned.filter((entry) => !lock.entries.some((e) => sameEntry(e, entry)));
   const stale = lock.entries.filter((entry) => !planned.some((p) => sameEntry(p, entry)));
