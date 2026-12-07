@@ -1,6 +1,7 @@
 ---
 name: ui-testing
 description: 'Plans and writes the UI tests of a corado-mx TypeScript app with free tools: every component state as a Storybook story run by Vitest in a browser with axe at error level, component object models run against every story with a keyboard reachability check, Playwright screenshots from the pinned container, push and rollback tests on the real stack, tagged end-to-end specs with page and component models, an INP budget from web-vitals, and Lighthouse CI kept private. Use when adding, fixing or reviewing stories, Playwright specs, screenshot baselines, accessibility checks, UI speed budgets or the UI lanes of CI, or when a UI test is flaky. Not for unit tests of domain code, the app code under test, or choosing test kinds outside the UI.'
+# profiles: app-ts
 ---
 
 # UI testing

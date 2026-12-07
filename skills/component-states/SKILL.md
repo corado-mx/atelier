@@ -1,6 +1,7 @@
 ---
 name: component-states
 description: "Writes and reviews a React component's Storybook stories around their play functions: hover from a real pointer event, focus reached with the keyboard, presses that assert the handler call, and disabled controls proven unpressable, plus one story per state the props reach, checked by a script. Use when writing, extending or reviewing a stories file or a play function, or when a story renders but asserts nothing. Not for page-level end-to-end tests, visual design or tokens, or setting up Storybook itself."
+# profiles: app-ts
 ---
 
 # Component states
