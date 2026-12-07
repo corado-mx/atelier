@@ -139,6 +139,78 @@ describe('checkSkills', () => {
     assert.deepEqual(codes(), ['personal-path', 'personal-path']);
   });
 
+  it('lets a server-paths waiver allow /etc, /usr, /var, /var/tmp, /srv and /run', () => {
+    const waiver = '# allow: server-paths writes files on the target server\n';
+    putSkill('alpha', skill('alpha', 'Write `/etc/ssh/sshd_config.d/00-a.conf`.\n', waiver));
+    put(
+      'skills/alpha/references/a.md',
+      'dest: /usr/local/bin/caddy\nRead /var/lib/caddy and /srv/www.\nScratch: /var/tmp/restore\nKey: /run/key\n',
+    );
+    assert.deepEqual(codes(), []);
+  });
+
+  for (const path of ['/tmp/out', '/private/x', '/opt/tool', '/mnt/data']) {
+    it(`still flags ${path} under a server-paths waiver`, () => {
+      const waiver = '# allow: server-paths writes files on the target server\n';
+      putSkill('alpha', skill('alpha', `Save it to ${path}.\n`, waiver));
+      assert.deepEqual(codes(), ['personal-path']);
+    });
+  }
+
+  for (const text of [
+    'Run `echo x >/tmp/x`.',
+    'Read /etc/../tmp/x.',
+    'Use /dev/shm/x.',
+    'Set dir=/opt/y.',
+    'Write "/mnt/z".',
+    'Run `cat </tmp/x`.',
+  ]) {
+    it(`flags the path in ${JSON.stringify(text)} under a server-paths waiver`, () => {
+      const waiver = '# allow: server-paths writes files on the target server\n';
+      putSkill('alpha', skill('alpha', `${text}\n`, waiver));
+      assert.deepEqual(codes(), ['personal-path']);
+    });
+  }
+
+  it('allows sinks, URLs, closing tags, placeholders and regex groups under the waiver', () => {
+    const waiver = '# allow: server-paths writes files on the target server\n';
+    putSkill(
+      'alpha',
+      skill(
+        'alpha',
+        [
+          'Probe with `curl -o /dev/null https://example.com/tmp/x`.',
+          '<zone><interface name="tailscale0"/></zone>',
+          'Run `node <this-skill-folder>/scripts/check.mjs`.',
+          'Label `/srv/www(/.*)?` and read file:/run/key.',
+          'Mount at `<mnt>/.autorelabel`; route 100.64.0.0/10.',
+        ].join('\n'),
+        waiver,
+      ),
+    );
+    assert.deepEqual(codes(), []);
+  });
+
+  for (const path of ['/var/home/someone/notes', '/mnt/c/Users/someone/notes', '/home/someone']) {
+    it(`flags the home folder in ${path}, with or without a waiver`, () => {
+      const waiver = '# allow: server-paths writes files on the target server\n';
+      putSkill('alpha', skill('alpha', `Open ${path}.\n`, waiver));
+      putSkill('beta', skill('beta', `Open ${path}.\n`));
+      const failures = checkSkills(root).failures.filter((f) => f.code === 'personal-path');
+      assert.ok(failures.some((f) => f.skill === 'alpha' && /user folder/.test(f.message)));
+      assert.ok(failures.some((f) => f.skill === 'beta' && /user folder/.test(f.message)));
+    });
+  }
+
+  it('fails a waiver with an unknown rule or a short reason, and applies neither', () => {
+    putSkill(
+      'alpha',
+      skill('alpha', 'Open /etc/hosts.\n', '# allow: user-paths needed for this\n'),
+    );
+    putSkill('beta', skill('beta', 'Open /etc/hosts.\n', '# allow: server-paths short\n'));
+    assert.deepEqual(codes(), ['bad-waiver', 'bad-waiver', 'personal-path', 'personal-path']);
+  });
+
   it('fails broken, absolute and escaping links, and ignores links in code', () => {
     putSkill(
       'alpha',

@@ -39,6 +39,10 @@ Read the row's skill before you act on it. Never quote a skill you have not load
 | `skill-evals`         | Writing, fixing, running or reading eval cases for a skill or subagent, or recording its gain                                    | Evaluating an app's model features, or benchmarking models    |
 | `infra-ops`           | Any change to the platform's server or its `infra/` folder: which tool owns it, in what order, under which shared safety rules   | Application code, local dev containers, CI workflow files     |
 | `opentofu`            | Editing `.tf` files under `infra/`, reading a plan, a VPS replacement, a stuck lock or a provider upgrade                        | Ansible, host configuration, other clouds or Pulumi           |
+| `ansible-change`      | Writing or running an Ansible playbook, role or inventory under `infra/`, with preview, approval and a no-change rerun           | Provisioning the server itself (OpenTofu)                     |
+| `server-hardening`    | Changing SSH, firewalld, automatic updates or SELinux on a server, or fixing an SELinux denial                                   | First-time server setup, containers, desktops                 |
+| `vps-bootstrap`       | Setting up or rebuilding a server: from a fresh VPS to hardened and on the tailnet, or recovering from a lockout                 | One change on a server that is already running                |
+| `caddy-route`         | Adding or changing a Caddy route for an app, public or tailnet-only, its TLS, or installing Caddy                                | Other web servers, or the app behind the proxy                |
 | `tailscale-policy`    | Adding, removing or reviewing tailnet access: grants, the `ssh` section, tags, CI lanes and policy tests                         | Debugging a connection, installing Tailscale                  |
 | `bws-secrets`         | A command, script, playbook or service needs a token, password or key, or a secret needs rotating                                | The Bitwarden password manager or browser logins              |
 

@@ -4,7 +4,7 @@
 // Exit codes: 0 every skill passes, 1 at least one failure, 2 usage error or no skills folder.
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 /** Limits from the skill rules. */
@@ -13,14 +13,84 @@ export const LIMITS = { maxLines: 200, maxBytes: 20000, maxDescription: 1023, ma
 /** The hub skill whose routing table must list every other skill. */
 export const HUB_SKILL = 'using-atelier';
 
+/** Machine-wide top folders that a skill must not name, unless a waiver allows some of them. */
+export const SYSTEM_FOLDERS = ['tmp', 'etc', 'var', 'opt', 'usr', 'private', 'mnt', 'srv'];
+
+/**
+ * Builds the pattern that flags a path starting at one of the given top folders.
+ * @param {string[]} folders Top folder names.
+ * @returns {RegExp} The pattern.
+ */
+function systemFolderPattern(folders) {
+  return new RegExp(`(^|[\\s"'\`(=])\\/(?:${folders.join('|')})\\/`, 'm');
+}
+
 /** Text patterns that point at a personal, home or machine-wide path. */
 export const PATH_PATTERNS = [
   { name: 'home shorthand', pattern: /(^|[\s"'`(=])~[\\/]/m },
   { name: 'home variable', pattern: /\$\{?HOME\}?|%USERPROFILE%|%APPDATA%|%HOMEPATH%/ },
-  { name: 'user folder', pattern: /(^|[^\w.-])\/(?:home|Users|root)\//m },
-  { name: 'system folder', pattern: /(^|[\s"'`(=])\/(?:tmp|etc|var|opt|usr|private|mnt|srv)\//m },
+  {
+    // A home folder anywhere in a path: /home/x, /var/home/x, /mnt/c/Users/x; and /root/ at the start.
+    name: 'user folder',
+    pattern: /(^|[^\w.-])(?:\/[\w.-]+)*\/(?:home|Users)\/|(^|[^\w.-])\/root\//m,
+  },
+  { name: 'system folder', pattern: systemFolderPattern(SYSTEM_FOLDERS) },
   { name: 'Windows drive', pattern: /(^|[^\w])[A-Za-z]:\\/m },
 ];
+
+/** Folders a `server-paths` waiver allows: paths under them, after `.` and `..` are resolved. */
+export const SERVER_PATH_PREFIXES = ['/etc', '/usr', '/var', '/srv', '/run'];
+
+/** Single files a `server-paths` waiver allows: sinks that hold nothing. */
+export const SERVER_PATH_FILES = ['/dev/null'];
+
+/**
+ * Finds the first absolute path outside the server allowlist. Every `/` that starts a path counts,
+ * whatever comes before it (`>`, `:`, `=`, a quote), except inside a URL, after a word character
+ * (a relative path such as `infra/etc`), after `}` or `$` (a templated prefix), in a closing tag
+ * (`</zone>`) or after a `<placeholder>`. A first segment must start with a word character or
+ * with `.` and another character of a name, so a regex such as `(/.*)` is no path. Each path is resolved first, so `/etc/../tmp/x` reads as `/tmp/x`.
+ * @param {string} text Markdown text.
+ * @returns {string | null} The first path that is not allowed, resolved, or null.
+ */
+export function findDisallowedServerPath(text) {
+  const withoutUrls = text.replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s)>\]'"`]*/gi, ' ');
+  for (const match of withoutUrls.matchAll(/(?<![\w.~$}-]|<[\w-]+>)\/[^\s'"`<>|(){}[\],;]*/g)) {
+    const raw = match[0].replace(/[.:!?]+$/, '');
+    const at = match.index ?? 0;
+    // A closing tag (`</zone>`) is one segment between `<` and `>`; an input redirect is not.
+    const after = withoutUrls[at + match[0].length];
+    if (withoutUrls[at - 1] === '<' && after === '>' && /^\/[\w-]+$/.test(raw)) continue;
+    if (!/^\/(?:\w|\.[\w.])/.test(raw)) continue;
+    const path = posix.normalize(raw);
+    if (path === '/') continue;
+    const allowed =
+      SERVER_PATH_FILES.includes(path) ||
+      SERVER_PATH_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
+    if (!allowed) return path;
+  }
+  return null;
+}
+
+/**
+ * Rules a skill may waive with a `# allow: <rule> <reason>` line in its SKILL.md frontmatter.
+ * `server-paths` is for skills that configure a server, whose text must name the target host's
+ * folders. It replaces the system folder pattern with an allowlist: every absolute path must sit
+ * under one of SERVER_PATH_PREFIXES (`/var/tmp/` included) or be one of SERVER_PATH_FILES. Home
+ * folders stay flagged by their own pattern.
+ */
+export const SKILL_WAIVERS = new Map([
+  [
+    'server-paths',
+    {
+      replaces: 'system folder',
+      find: findDisallowedServerPath,
+    },
+  ],
+]);
+
+/** Shortest reason a waiver must give. */
+const MIN_WAIVER_REASON = 10;
 
 /** Claude Code tool names, flagged when written as code or as "the <name> tool". */
 const CLAUDE_TOOLS =
@@ -186,21 +256,35 @@ export function findLinks(text) {
  * @param {string} root Repository root.
  * @param {string} skillDir Absolute path of the skill folder.
  * @param {string} skill Skill folder name.
+ * @param {string[]} [allowed] Rules the skill waived in its frontmatter.
  * @returns {Failure[]} Failures found.
  */
-function checkMarkdown(root, skillDir, skill) {
+function checkMarkdown(root, skillDir, skill, allowed = []) {
   /** @type {Failure[]} */
   const failures = [];
+  /** @type {{ name: string, find: (text: string) => string | null }[]} */
+  const patterns = PATH_PATTERNS.map((entry) => {
+    const waiver = allowed
+      .map((rule) => SKILL_WAIVERS.get(rule))
+      .find((w) => w !== undefined && w.replaces === entry.name);
+    if (waiver !== undefined)
+      return { name: `${entry.name} (outside the allowlist)`, find: waiver.find };
+    return {
+      name: entry.name,
+      find: (/** @type {string} */ text) => (entry.pattern.test(text) ? '' : null),
+    };
+  });
   for (const file of walk(skillDir).filter((path) => path.endsWith('.md'))) {
     const text = readFileSync(file, 'utf8');
     const rel = relative(root, file);
-    for (const { name, pattern } of PATH_PATTERNS) {
-      if (pattern.test(text)) {
+    for (const { name, find } of patterns) {
+      const found = find(text);
+      if (found !== null) {
         failures.push({
           skill,
           file: rel,
           code: 'personal-path',
-          message: `contains a ${name} path`,
+          message: `contains a ${name} path${found === '' ? '' : ` (${found})`}`,
         });
       }
     }
@@ -333,7 +417,16 @@ function checkSkill(root, skill) {
       }
     }
   }
-  failures.push(...checkMarkdown(root, skillDir, skill));
+  /** @type {string[]} */
+  const allowed = [];
+  const head = match === null ? '' : match[1];
+  for (const waiver of head.matchAll(/^#\s*allow:\s*([\w-]+)[ \t]*(.*)$/gm)) {
+    if (!SKILL_WAIVERS.has(waiver[1])) fail('bad-waiver', `rule ${waiver[1]} cannot be waived`);
+    else if (waiver[2].trim().length < MIN_WAIVER_REASON) {
+      fail('bad-waiver', `the reason must be at least ${MIN_WAIVER_REASON} characters`);
+    } else allowed.push(waiver[1]);
+  }
+  failures.push(...checkMarkdown(root, skillDir, skill, allowed));
   return failures;
 }
 

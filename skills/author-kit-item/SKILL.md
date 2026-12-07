@@ -60,6 +60,14 @@ NOTICE.md                     credit for every copied or adapted file
 Host-specific frontmatter keys (such as `allowed-tools` or `argument-hint`) are allowed only if the
 skill stays safe on a host that ignores them.
 
+A skill that configures a server may name the target host's folders by adding
+`# allow: server-paths <reason>` to its frontmatter. The waiver turns the system-folder rule into an
+allowlist: every absolute path, whatever comes before it, is resolved (`.` and `..`) and must sit
+under the top folders `etc`, `usr`, `var` (including `var/tmp`), `srv` or `run`, or be the
+`dev/null` sink. Everything else is flagged, such as the `tmp`, `opt`, `mnt` and `dev/shm` folders.
+A home folder (`home` or `Users` anywhere in a path, or `root` at the start) is flagged with or
+without the waiver.
+
 ## Add a subagent
 
 Copy [references/templates/agent.template.md](references/templates/agent.template.md) to
