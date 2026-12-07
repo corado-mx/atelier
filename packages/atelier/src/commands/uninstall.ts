@@ -3,10 +3,18 @@
 
 import { join } from 'node:path';
 import type { Command, Context, Outcome } from '../cli/command.ts';
-import type { Notice } from '../cli/notice.ts';
+import { printable, type Notice } from '../cli/notice.ts';
 import { isObject } from '../json.ts';
-import { compareVersions, GUARD_FILE, LOCK_PATH, sha256, type LockedEntry } from '../lock.ts';
-import { findEntry, foreignClaims, mergeFile } from '../install/merge.ts';
+import {
+  compareVersions,
+  GUARD_FILE,
+  LOCK_PATH,
+  sha256,
+  SHARED_FILES,
+  type LockedEntry,
+} from '../lock.ts';
+import { findEntry, foreignClaims, mergeFile, sweepGuards } from '../install/merge.ts';
+import { workspacePackages } from '../install/workspace.ts';
 import { readLock } from '../install/plan.ts';
 
 /** What `uninstall` reports. */
@@ -93,6 +101,15 @@ function plan(ctx: Context): { changes: Change[]; refusals: Notice[] } {
   for (const entry of lock.entries) {
     byFile.set(entry.file, [...(byFile.get(entry.file) ?? []), entry]);
   }
+  // Hook files are swept for the kit's exact registrations even when the lock lists none.
+  const packages = workspacePackages(ctx.ports.files, ctx.cwd);
+  for (const file of [
+    SHARED_FILES.claudeSettings,
+    SHARED_FILES.antigravityHooks,
+    ...packages.map((dir) => `${dir}/${SHARED_FILES.claudeSettings}`),
+  ]) {
+    if (!byFile.has(file)) byFile.set(file, []);
+  }
   for (const [file, entries] of byFile) {
     const data = ctx.ports.files.read(join(ctx.cwd, file));
     if (data === undefined) continue;
@@ -116,7 +133,10 @@ function plan(ctx: Context): { changes: Change[]; refusals: Notice[] } {
         code: 'kit-entry-edited',
         message: `${file}: a kit entry was changed by hand; run install to put it back, or remove it yourself, then run uninstall again`,
       });
-    } else if (merged.changed) changes.push({ path: file, text: merged.text });
+      continue;
+    }
+    const swept = sweepGuards(file, merged.text, lock.created.includes(file));
+    if (merged.changed || swept.changed) changes.push({ path: file, text: swept.text });
   }
   changes.push({ path: LOCK_PATH, text: undefined });
   for (const change of changes) {
@@ -181,6 +201,6 @@ export const uninstall: Command<NoInput, UninstallData> = {
       `${verb} ${String(data.removed.length)} kit files${data.lockRemoved ? ` and ${LOCK_PATH}` : ''}; kit entries taken out of ${data.cleaned.join(', ') || 'no shared file'}`,
     ];
     if (data.dryRun) lines.push('Dry run: nothing was changed.');
-    return `${lines.join('\n')}\n`;
+    return `${lines.map(printable).join('\n')}\n`;
   },
 };

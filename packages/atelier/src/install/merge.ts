@@ -5,7 +5,14 @@
 
 import type { Notice } from '../cli/notice.ts';
 import { isObject } from '../json.ts';
-import { isKitHookGroup, sha256, type LockedEntry } from '../lock.ts';
+import {
+  ANTIGRAVITY_GROUP,
+  isGuardAntigravityGroup,
+  isKitHookGroup,
+  sha256,
+  SHARED_FILES,
+  type LockedEntry,
+} from '../lock.ts';
 
 /** A JSON value. */
 export type Json =
@@ -440,6 +447,60 @@ export function foreignClaims(text: string | undefined, entries: readonly Locked
         ]
       : [];
   });
+}
+
+/**
+ * Takes out every hook registration in the kit's exact shape, whatever the lock says: a Claude Code
+ * hook group that runs the guard, or the kit's Antigravity group. Uninstall runs it after removing
+ * the lock's entries, so a lock that lost its entries cannot leave a hook running a guard that is
+ * gone (Claude Code and Codex would then block every tool call). Containers the sweep empties go too.
+ * @param file The file, relative to the repository root.
+ * @param text The current text, or undefined when there is no file.
+ * @param created True when the kit created this file, so it goes away once empty.
+ * @returns The new text (undefined to remove the file) and whether it changed.
+ */
+export function sweepGuards(
+  file: string,
+  text: string | undefined,
+  created: boolean,
+): { text: string | undefined; changed: boolean } {
+  if (text === undefined) return { text, changed: false };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { text, changed: false };
+  }
+  if (!isObject(parsed)) return { text, changed: false };
+  const draft: Draft = structuredClone(parsed);
+  let changed = false;
+  if (file.endsWith(SHARED_FILES.claudeSettings) || file === SHARED_FILES.codexHooks) {
+    const hooks = draft['hooks'];
+    if (isObject(hooks)) {
+      const events: Draft = { ...hooks };
+      for (const [event, groups] of Object.entries(events)) {
+        if (!Array.isArray(groups)) continue;
+        const kept = groups.filter((group: unknown) => !isKitHookGroup(file, group));
+        if (kept.length === groups.length) continue;
+        changed = true;
+        if (kept.length === 0) Reflect.deleteProperty(events, event);
+        else events[event] = kept;
+      }
+      if (changed) {
+        if (Object.keys(events).length === 0) Reflect.deleteProperty(draft, 'hooks');
+        else draft['hooks'] = events;
+      }
+    }
+  }
+  if (file === SHARED_FILES.antigravityHooks && isGuardAntigravityGroup(draft[ANTIGRAVITY_GROUP])) {
+    Reflect.deleteProperty(draft, ANTIGRAVITY_GROUP);
+    changed = true;
+  }
+  if (!changed) return { text, changed: false };
+  if (created && Object.keys(draft).length === 0) return { text: undefined, changed: true };
+  const layout = layoutOf(text);
+  const body = JSON.stringify(draft, null, layout.indent).replaceAll('\n', layout.eol);
+  return { text: body + (layout.finalNewline ? layout.eol : ''), changed: true };
 }
 
 /**

@@ -3,6 +3,7 @@
 
 import { join } from 'node:path';
 import { isObject } from '../json.ts';
+import { isSharedPath, SHARED_FILES } from '../lock.ts';
 import type { Files } from '../ports.ts';
 
 /** How deep the search below the root goes. */
@@ -184,5 +185,10 @@ export function workspacePackages(files: Files, root: string): string[] {
     .filter((g) => !g.startsWith('!'))
     .flatMap((g) => expand(files, root, g))
     .filter((dir) => !excluded.has(dir));
-  return [...new Set(found)].filter(manifest).sort();
+  // A folder whose settings path the lock could not hold, such as a name with a control
+  // character, gets no settings; the lock reader would refuse it.
+  return [...new Set(found)]
+    .filter(manifest)
+    .filter((dir) => isSharedPath(`${dir}/${SHARED_FILES.claudeSettings}`))
+    .sort();
 }

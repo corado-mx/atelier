@@ -52,6 +52,9 @@ export const GUARD_FILE = '.atelier/guard.mjs';
 /** The guard path in a Claude Code hook: the session folder, any `../`, then the bundled guard. */
 const CLAUDE_GUARD_ARG = /^\$\{CLAUDE_PROJECT_DIR\}\/(?:\.\.\/)*\.atelier\/guard\.mjs$/;
 
+/** The command of the kit's Antigravity hooks. */
+const ANTIGRAVITY_GUARD_COMMAND = `node ${GUARD_FILE} --host antigravity`;
+
 /**
  * Tells whether a value is a Claude Code hook group exactly as the kit writes it: a `matcher` and
  * hooks that each run `node <guard> --host claude`, with no other keys. A group that only names
@@ -107,6 +110,32 @@ function isCodexGuardGroup(value: unknown): boolean {
 }
 
 /**
+ * Tells whether a value is the kit's Antigravity hook group: events whose every handler runs
+ * `node .atelier/guard.mjs --host antigravity`, directly or under a matcher.
+ * @param value A parsed value.
+ * @returns True for the kit's group.
+ */
+export function isGuardAntigravityGroup(value: unknown): boolean {
+  if (!isObject(value)) return false;
+  const handlers: unknown[] = [];
+  for (const list of Object.values(value)) {
+    for (const item of listOf(list)) {
+      if (isObject(item) && Array.isArray(item['hooks'])) handlers.push(...listOf(item['hooks']));
+      else handlers.push(item);
+    }
+  }
+  return (
+    handlers.length > 0 &&
+    handlers.every(
+      (handler) =>
+        isObject(handler) &&
+        handler['type'] === 'command' &&
+        handler['command'] === ANTIGRAVITY_GUARD_COMMAND,
+    )
+  );
+}
+
+/**
  * Tells whether a value is a hook group the kit writes in a given settings file.
  * @param file The settings file, relative to the root.
  * @param value A parsed value.
@@ -115,6 +144,24 @@ function isCodexGuardGroup(value: unknown): boolean {
 export function isKitHookGroup(file: string, value: unknown): boolean {
   if (file === SHARED_FILES.codexHooks) return isCodexGuardGroup(value);
   return file.endsWith(SHARED_FILES.claudeSettings) && isGuardHookGroup(value);
+}
+
+/**
+ * Reads a parsed value as a list.
+ * @param value A parsed value.
+ * @returns Its items, or the value alone when it is not an array.
+ */
+function listOf(value: unknown): unknown[] {
+  return isList(value) ? [...value] : [value];
+}
+
+/**
+ * Tells whether a parsed value is an array.
+ * @param value A parsed value.
+ * @returns True for an array.
+ */
+function isList(value: unknown): value is readonly unknown[] {
+  return Array.isArray(value);
 }
 
 /** The settings file of each workspace package, below the package folder. */
@@ -126,7 +173,7 @@ const PACKAGE_SETTINGS = '/.claude/settings.json';
  * @param path A path from the lock.
  * @returns True for such a file.
  */
-function isSharedPath(path: string): boolean {
+export function isSharedPath(path: string): boolean {
   if (!isPlainPath(path)) return false;
   if (Object.values(SHARED_FILES).some((file) => file === path)) return true;
   if (!path.endsWith(PACKAGE_SETTINGS)) return false;

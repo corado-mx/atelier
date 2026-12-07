@@ -3,6 +3,8 @@ import { COMMON_FLAGS, readCommandLine } from '../../src/cli/args.ts';
 import { runnable, type Runnable } from '../../src/cli/command.ts';
 import { install } from '../../src/commands/install.ts';
 import { uninstall } from '../../src/commands/uninstall.ts';
+import { runCli } from '../../src/cli/run.ts';
+import { COMMANDS } from '../../src/registry.ts';
 import { sha256 } from '../../src/lock.ts';
 import { context, machine, REPO } from '../src/kit.ts';
 
@@ -216,6 +218,42 @@ describe('uninstall', () => {
     expect(exit).toBe(1);
     expect(envelope.refusals.map((r) => r.code)).toEqual(['kit-entry-edited']);
     expect(files.changed).toEqual([]);
+  });
+
+  it('removes the kit hook registrations even from a lock that lost its entries', async () => {
+    const lookalike = {
+      matcher: 'Write',
+      hooks: [{ type: 'command', command: 'node', args: ['.atelier/guard.mjs', '--dry'] }],
+    };
+    const files = machine({
+      ...USER,
+      '.claude/settings.json': JSON.stringify({ hooks: { Stop: [lookalike] } }),
+    });
+    await run(installCmd, files);
+    const lock = JSON.parse(files.text(`${REPO}/atelier.lock.json`) ?? '{}') as Record<
+      string,
+      unknown
+    >;
+    files.write(`${REPO}/atelier.lock.json`, JSON.stringify({ ...lock, entries: [] }), REPO);
+    const { exit } = await run(uninstallCmd, files);
+    expect(exit).toBe(0);
+    expect(JSON.parse(files.text(`${REPO}/.claude/settings.json`) ?? '')).toEqual({
+      hooks: { Stop: [lookalike] },
+    });
+    expect(files.exists(`${REPO}/.agents/hooks.json`)).toBe(false);
+  });
+
+  it('skips a package folder whose name the lock could not hold, so uninstall still works', async () => {
+    const files = machine({
+      'package.json': '{"workspaces":["pkg*"]}',
+      'pkg\u001b[2K/package.json': '{}',
+      'pkg-ok/package.json': '{}',
+    });
+    expect((await run(installCmd, files)).exit).toBe(0);
+    expect(files.exists(`${REPO}/pkg\u001b[2K/.claude/settings.json`)).toBe(false);
+    expect(files.exists(`${REPO}/pkg-ok/.claude/settings.json`)).toBe(true);
+    const result = await runCli(['uninstall'], context(files), COMMANDS);
+    expect(result.exit).toBe(0);
   });
 
   it('refuses without a lock', async () => {
