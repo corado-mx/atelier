@@ -14,7 +14,8 @@ Public MIT repository (`corado-mx/atelier`) for the shared agent kit used across
 | `docs/evidence.md`                  | Per-skill eval evidence ledger                                                             |
 | `NOTICE.md`                         | Credits for every copied or adapted third-party file                                       |
 | `packages/<name>/`                  | Shared configs published as `@corado-mx/<name>` ([packages/README.md](packages/README.md)) |
-| `packages/guard/`                   | Guard hooks source (TypeScript) and tests; private, not published                          |
+| `packages/guard/`                   | Guard hooks source (TypeScript), corpus and registrations; private, not published          |
+| `.atelier/guard.mjs`                | The bundled guard (generated, do not hand-edit)                                            |
 
 ## Commands
 
@@ -34,7 +35,7 @@ Public MIT repository (`corado-mx/atelier`) for the shared agent kit used across
 | `pnpm check:workflows`              | Check `.github/` with the workflow checker the CI template ships                               |
 | `pnpm test`                         | Package tests: per-rule fixtures, then the scratch-repository install (needs the npm registry) |
 
-The guard package has its own commands, each run as `pnpm --filter @corado-mx/guard <script>`: `typecheck` and `test:unit`.
+The guard package has its own commands, each run as `pnpm --filter @corado-mx/guard <script>`: `build` (writes `.atelier/guard.mjs` and `packages/guard/registrations/`), `build:check`, `typecheck`, `test:unit` and `test:functional`. Rebuild after every change under `packages/guard/src`; CI fails when the committed bundle differs from a fresh build. `packages/guard/README.md` lists what the guard catches and what it does not.
 
 ## Pull requests
 

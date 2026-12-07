@@ -1,0 +1,109 @@
+# atelier guard
+
+One guard runs every atelier hook on Claude Code and Antigravity. The source is TypeScript in
+`src/`. The build bundles it into one file with no dependencies, `.atelier/guard.mjs` at the
+repository root, and writes the hook registrations to `registrations/`.
+
+```sh
+node .atelier/guard.mjs --host claude       # hook input on stdin, decision on stdout
+node .atelier/guard.mjs --host antigravity
+```
+
+## What it is for
+
+The guard stops accidents by honest agents. It is not a security boundary: it reads command text,
+and the shell runs meaning. These are the real controls:
+
+- GitHub branch rulesets;
+- GitHub secret scanning with push protection, and the CI secret scan;
+- CODEOWNERS on agent configuration;
+- credentials that cannot do dangerous things.
+
+## Rules
+
+| Rule id                  | Event and tools     | What it does                                                                                                                                                                     |
+| ------------------------ | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kit-rule-card`          | `SessionStart`      | Adds the kit rule card. Adds the pinned `install` command when `atelier.lock.json` exists but this clone has no installed kit.                                                   |
+| `protect-default-branch` | `PreToolUse`: shell | Denies pushes that reach the default branch, `main` or `master`, `--mirror`, `--all`, force pushes without `--force-with-lease`, `gh pr merge --admin`, and `gh api` ref writes. |
+| `ticket-id-in-branch`    | `PreToolUse`: shell | Denies `git push` and `gh pr create` from a branch that does not start with a ticket id. `renovate/*` and `changeset-release/*` are exempt.                                      |
+
+The next pull request adds the other first-wave rules:
+
+- guard self-protection;
+- secrets, and account and identity;
+- local gates, the after-edit reports and the stop gate.
+
+## Failure direction
+
+- Deny rules fail closed. The guard denies a tool call when any of these happens:
+  - a rule throws;
+  - a rule needs git and git cannot run (a command that needs no git still runs);
+  - the input is not JSON, or names no tool or command.
+- Claude Code: every `PreToolUse` registration sets `"onFailure": "block"`, so a guard that cannot
+  start or times out blocks the call. The guard denies with JSON, or with exit code 2 when it fails.
+  The registrations need Claude Code 2.1.314 or later: `onFailure` arrived in 2.1.295, and a `Bash`
+  matcher reaches `Monitor` commands from 2.1.314. `atelier doctor` checks the version.
+- Antigravity has no such setting and ignores a non-zero exit. The guard catches its own errors and
+  prints `{"decision":"deny"}` with exit code 0. Only a hard crash or a timeout lets a call through.
+
+## What it catches
+
+The guard parses the whole command line, not its first word.
+
+| What          | Forms                                                                                                                                                        |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Chains        | `&&`, `\|\|`, `;`, `\|`, `&`, new lines, subshells, `{ }` groups                                                                                             |
+| Substitutions | `$( )`, backticks, `<( )`, unquoted here-documents                                                                                                           |
+| Wrappers      | `env`, `sudo`, `nohup`, `nice`, `time`, `command`, `exec`, `setsid`, `flock`, `timeout`, `xargs`, `find -exec`, `eval`, `bws run --`, `ssh <host> <command>` |
+| Shells        | `sh -c`, `bash -c` and other shells, and a shell reading a here-document or a here-string                                                                    |
+
+`bws run --` and `ssh` join their arguments with spaces before a shell reads them. The guard does
+the same, so it reads `bws run -- bash -c "git push"` as `bash -c git push`.
+
+## What it does not catch
+
+- Commands built at run time, such as `$CMD` or `eval "$(curl ...)"`. The guard denies a push to
+  a variable branch as unreadable; elsewhere a variable passes.
+- Scripts and programs that run git themselves. Examples: `bash deploy.sh`, `make release`, a
+  git alias.
+- The folder a command runs in. The guard judges `cd ../other && git push` against the session's
+  repository, and ignores the folder in `git -C <dir>`.
+- PowerShell syntax beyond what the POSIX reader understands. Simple PowerShell commands such as
+  `git push origin main` are read the same way. PowerShell the reader cannot split passes, unless
+  its text names `git` or `gh`; then the guard denies it as unreadable.
+- Commands inside `$((...))`, `su -c`, `watch` or `coproc`. The guard reads commands in
+  `${VAR:-...}` defaults, and denies a `case` statement inside `$( )` as unreadable.
+- `@file` mentions a person types in a prompt.
+- A tag pushed by name (`git push origin v1.2.0`) is read as a branch, so the ticket-id rule
+  denies it. Push tags with `refs/tags/<tag>` or `--tags`.
+
+## Build and test
+
+Run these from the repository root.
+
+| Command                                          | What it runs                                                       |
+| ------------------------------------------------ | ------------------------------------------------------------------ |
+| `pnpm --filter @corado-mx/guard build`           | Bundles `.atelier/guard.mjs` and writes `registrations/`           |
+| `pnpm --filter @corado-mx/guard build:check`     | Fails when a committed file differs from a fresh build             |
+| `pnpm --filter @corado-mx/guard typecheck`       | `tsc --noEmit`                                                     |
+| `pnpm --filter @corado-mx/guard lint`            | The coding-guidelines scanner on `src`                             |
+| `pnpm --filter @corado-mx/guard test:unit`       | Parser tests, properties, and the corpus replayed with fakes       |
+| `pnpm --filter @corado-mx/guard test:functional` | The corpus replayed through the bundle, both hosts, real git repos |
+
+The labeled corpus is `test/src/fixtures/corpus.json`. Each pair is a call one rule denies and a
+harmless near-twin the whole guard allows; each row lists every rule that denies it. Both test kinds
+replay it through Claude Code's and Antigravity's hook input formats.
+
+## Registrations
+
+`src/registrations.ts` builds each host's registrations from the rule table, so one place decides
+which tools each event matches. The CLI reuses `claudeHooks` and `antigravityHooks` for the
+committed `.claude/settings.json` and `.agents/hooks.json`. Nothing in this repository loads the
+plugin shapes in `registrations/`: the eval job refuses a plugin root with hooks.
+
+## Adding a rule
+
+Add the rule to `src/rules/table.ts` with its `profile`. Profile rules (`platform`, `app-python`)
+run only where `atelier.lock.json` names that profile, and the registrations include their tools
+only for that profile. Every deny rule needs at least three pairs in the corpus, and every hook
+change gets a review from the security reviewer role before merge.

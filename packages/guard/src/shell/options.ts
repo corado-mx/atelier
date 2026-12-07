@@ -123,3 +123,13 @@ export function afterOptions(args: readonly Word[], spec: OptionSpec): readonly 
 export function hasOption(split: SplitArgs, ...names: readonly string[]): boolean {
   return split.options.some((option) => names.includes(option.name));
 }
+
+/**
+ * Reads the value of the last option with one of the given names.
+ * @param split Split arguments.
+ * @param names Option names.
+ * @returns The value, or undefined when the option is absent or has none.
+ */
+export function optionValue(split: SplitArgs, ...names: readonly string[]): Word | undefined {
+  return split.options.findLast((option) => names.includes(option.name))?.value;
+}

@@ -2,23 +2,26 @@
   "name": "@corado-mx/guard",
   "private": true,
   "type": "module",
-  "description": "The atelier guard hooks: a shell command reader and the rules every hook runs.",
+  "description": "The atelier guard hooks, bundled to .atelier/guard.mjs, and their hook registrations.",
   "license": "MIT",
   "engines": {
     "node": "^26.14.0"
   },
   "exports": {
-    "./reader": "./src/shell/unwrap.ts",
-    "./git": "./src/git.ts"
+    "./registrations": "./src/registrations.ts"
   },
   "scripts": {
+    "build": "node scripts/build.ts",
+    "build:check": "node scripts/build.ts --check",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test:unit": "vitest run --project unit"
+    "test:unit": "vitest run --project unit",
+    "test:functional": "vitest run --project functional"
   },
   "devDependencies": {
     "@corado-mx/tsconfig": "workspace:*",
     "@fast-check/vitest": "0.6.1",
     "@types/node": "catalog:",
+    "rolldown": "1.4.0",
     "typescript": "catalog:",
     "vite": "8.4.1",
     "vitest": "5.1.2"

@@ -49,7 +49,7 @@ const PUSH_OPTIONS: OptionSpec = {
 };
 
 /** One ref a push writes. */
-export interface PushTarget {
+interface PushTarget {
   /**
    * What the destination is: a named branch, the current branch (`HEAD`), a tag or other ref,
    * or unknown because the shell fills it in at run time.
