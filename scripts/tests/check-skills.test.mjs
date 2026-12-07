@@ -139,6 +139,14 @@ describe('checkSkills', () => {
     assert.deepEqual(codes(), ['personal-path', 'personal-path']);
   });
 
+  it('lets a file waive system folders with a reason, and nothing else', () => {
+    const waiver = '<!-- allow: system-folder unit paths on the managed server -->\n';
+    putSkill('alpha', skill('alpha', `${waiver}Units go in /etc/containers/systemd/.\n`));
+    putSkill('beta', skill('beta', `${waiver}Write to /home/someone/notes.\n`));
+    putSkill('gamma', skill('gamma', '<!-- allow: system-folder -->\nUnits go in /etc/x/.\n'));
+    assert.deepEqual(codes(), ['personal-path', 'personal-path']);
+  });
+
   it('fails broken, absolute and escaping links, and ignores links in code', () => {
     putSkill(
       'alpha',

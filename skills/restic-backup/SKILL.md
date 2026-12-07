@@ -1,0 +1,144 @@
+---
+name: restic-backup
+description: Sets up and reviews restic backups of one Linux server to Backblaze B2, scheduled by a systemd timer, with restic installed from the checksummed upstream release, the password and storage keys injected by bws run, a storage key that cannot delete where possible, retention by forget with explicit keep rules, host and tag filters and prune, previewed first, and restic check after maintenance. Use when adding, changing or reviewing a backup job, its schedule, retention or storage keys, or when a backup, forget, prune or check fails. Not for plain file sync or copies (rclone, rsync), and not for running a restore drill, which a person starts with restore-drill.
+---
+
+<!-- allow: system-folder paths on the managed server are the subject of this file -->
+
+# restic backup
+
+Part of the infra skills; start from `infra-ops`, which picks the skill and the preview step. A backup
+is good only when a restore from it has been proven: this skill makes the backup, and
+`restore-drill` (started by a person) proves it.
+
+## Rules agents get wrong
+
+| Wrong                                                                     | Right                                                                                           |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `dnf install restic` (EPEL lags upstream by a minor version)              | The pinned upstream release, its `SHA256SUMS` checked before install                            |
+| `--password`, `RESTIC_PASSWORD=<value>`, `bws secret get`, `echo $SECRET` | `bws run -- <job>`: values reach only the child's environment, never a file, log or reply       |
+| `forget --keep-daily 7 --prune` with no filter                            | `forget --host <h> --tag <t> --group-by host,tags --keep-… --prune`, run first with `--dry-run` |
+| Expecting `forget` to free space                                          | Only `prune` (or `forget --prune`) removes data; both need delete rights                        |
+| Copying `/var/lib/postgresql` or the volume folder                        | Back up a `pg_dump -Fc` stream; a live data folder is not a consistent copy                     |
+| Calling the backup good because it exited 0                               | `restic check` after maintenance, and a restore drill on a schedule                             |
+| `unlock` because a job is blocked                                         | Find the running restic process first; unlock only a stale lock, and the guard asks             |
+
+## Install
+
+restic **0.20.0** (2026-11-19) is the pinned version; read the release list for a newer one at least
+three days old before bumping. From a scratch folder on the server:
+
+```sh
+v=0.20.0
+curl -fsSLO "https://github.com/restic/restic/releases/download/v$v/restic_${v}_linux_amd64.bz2"
+curl -fsSLO "https://github.com/restic/restic/releases/download/v$v/SHA256SUMS"
+sha256sum --ignore-missing -c SHA256SUMS     # must print OK; stop on anything else
+bunzip2 "restic_${v}_linux_amd64.bz2"
+install -m 0755 "restic_${v}_linux_amd64" /usr/local/bin/restic
+restic version
+```
+
+Ansible does the same with `get_url` and `checksum: sha256:<value from SHA256SUMS>`. Never pipe a
+download into a shell, and never run `restic self-update` on a pinned server.
+
+## Repository and keys
+
+- restic's manual recommends B2's **S3-compatible API** over the native `b2:` backend. Use
+  `s3:https://s3.<region>.backblazeb2.com/<bucket>/<host>`, with the B2 key ID and key in
+  `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
+- One bucket folder per host. The repository password, key ID and key live in one Bitwarden
+  Secrets Manager project per host, read by a machine account that can read nothing else.
+- Where possible the server's key has no `deleteFiles` capability, and the bucket keeps hidden
+  versions for a set number of days, so a compromised server cannot erase history. Prove the key
+  works for every step before relying on it: [references/b2-keys.md](references/b2-keys.md).
+
+## The job
+
+One script, run by a systemd timer through `bws run`. Use the variable names your secrets use:
+
+```sh
+#!/usr/bin/env bash
+# /usr/local/sbin/restic-backup: run as `bws run --project-id <id> -- restic-backup`
+set -euo pipefail
+host=web1
+restic backup --host "$host" --tag nightly --tag files /srv/data
+restic backup --host "$host" --tag nightly --tag postgres --stdin-filename app.dump \
+  --stdin-from-command -- runuser -u <service-user> -- podman exec app-db pg_dump -U app -Fc app
+restic forget --host "$host" --tag nightly --group-by host,tags \
+  --keep-daily 14 --keep-weekly 8 --keep-monthly 6 --prune
+restic check
+```
+
+- `--stdin-from-command` fails the backup when the dump command fails; an outer shell pipe does
+  not. A rootless container is reached as its service user; that user may need
+  `XDG_RUNTIME_DIR=/run/user/<UID>`.
+- Every `backup` and `forget` names the host and tag, so another host's snapshots are never thinned
+  by this policy.
+- Move `forget --prune` and `check --read-data-subset 5%` to a weekly unit when prune gets slow: they
+  lock the repository.
+
+```ini
+# /etc/systemd/system/restic-backup.service
+[Unit]
+Description=restic backup to B2
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/bws run --project-id <project-id> -- /usr/local/sbin/restic-backup
+Nice=10
+IOSchedulingClass=best-effort
+```
+
+```ini
+# /etc/systemd/system/restic-backup.timer
+[Timer]
+OnCalendar=*-*-* 03:15:00
+Persistent=true
+RandomizedDelaySec=10m
+
+[Install]
+WantedBy=timers.target
+```
+
+The `bws` access token reaches the unit the way `bws-secrets` says; it never appears in a unit,
+script or runbook. Never add `set -x`: it prints expanded values.
+
+## Turn it on
+
+1. Write the files with Ansible (`ansible-change`, `--check --diff` first).
+2. On the server, run the preflight (needs Node; otherwise run `restic version` and
+   `restic snapshots --latest 1` by hand). It prints which variables are set, never their values:
+   `bws run --project-id <id> -- node <this-skill-folder>/scripts/restic-preflight.mjs --want 0.20.0 --json`
+3. First time only: `restic init` through `bws run`, after confirming the bucket folder is empty.
+4. Preview retention and read both the keep and remove lists:
+   `restic forget --host web1 --tag nightly --group-by host,tags --keep-daily 14 --keep-weekly 8 --keep-monthly 6 --dry-run`
+5. `systemctl enable --now restic-backup.timer`; after the first run, `restic snapshots --host web1`
+   and `systemctl status restic-backup.service`.
+6. Ask the person to schedule the first restore drill (`restore-drill`).
+
+Repeat step 4 whenever the keep rules change. More on retention and check tiers:
+[references/retention-and-check.md](references/retention-and-check.md).
+
+## Destructive commands
+
+`forget`, `prune`, `unlock`, `key remove`, `repair`, `rewrite` and `migrate` change or delete
+history; the infrastructure guard asks for each. `forget --unsafe-allow-remove-all`, `cat masterkey`
+and a password on the command line are never run. Never restore over a live path; restores go to a
+scratch folder through `restore-drill`.
+
+## Check
+
+Run the checker on the job script, units and runbook you wrote, from the project folder:
+
+```sh
+node <this-skill-folder>/scripts/check-restic.mjs <file>... --json
+```
+
+It exits 1 and names the rule for: restic from a distro package or a download without a checksum
+check, a password or key on a command line or in a file, a printed secret (`bws secret get`,
+`printenv`, `set -x`), a `forget` without keep rules, host and tag filters or a `--dry-run` preview,
+no `prune`, no `restic check`, `--unsafe-allow-remove-all`, a live database folder as a source, and
+a timer without `OnCalendar=` or `Persistent=true`. The work is done when it passes and the person
+has a restore drill on the calendar.

@@ -22,6 +22,12 @@ export const PATH_PATTERNS = [
   { name: 'Windows drive', pattern: /(^|[^\w])[A-Za-z]:\\/m },
 ];
 
+/**
+ * The one path rule a file may waive, for skills about a server whose system folders are the
+ * subject: `<!-- allow: system-folder <reason> -->` anywhere in the file, with a reason.
+ */
+export const SERVER_PATH_WAIVER = /<!--\s*allow:\s*system-folder[ \t]+\S[^\n]*?-->/;
+
 /** Claude Code tool names, flagged when written as code or as "the <name> tool". */
 const CLAUDE_TOOLS =
   'Read|Write|Edit|MultiEdit|Bash|PowerShell|Grep|Glob|WebFetch|WebSearch|Agent|Task|TodoWrite|NotebookEdit';
@@ -194,7 +200,9 @@ function checkMarkdown(root, skillDir, skill) {
   for (const file of walk(skillDir).filter((path) => path.endsWith('.md'))) {
     const text = readFileSync(file, 'utf8');
     const rel = relative(root, file);
+    const serverPaths = SERVER_PATH_WAIVER.test(text);
     for (const { name, pattern } of PATH_PATTERNS) {
+      if (name === 'system folder' && serverPaths) continue;
       if (pattern.test(text)) {
         failures.push({
           skill,

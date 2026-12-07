@@ -1,0 +1,198 @@
+#!/usr/bin/env node
+// Checks restic backup files (job scripts, systemd units, runbooks) as one set: restic from the
+// checksummed upstream release, no secret on a command line or printed, scoped and previewed
+// retention, prune and check present, no remove-all, no live database folder, and a timer that
+// catches up after downtime.
+// Usage: node check-restic.mjs <file>... [--json]
+// Exit codes: 0 pass, 1 a rule fails, 2 usage error or unreadable file.
+
+import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+
+/** restic subcommands the checker recognises after `restic` and its global options. */
+const SUBCOMMANDS = [
+  'backup',
+  'check',
+  'forget',
+  'init',
+  'prune',
+  'restore',
+  'snapshots',
+  'unlock',
+  'key',
+  'repair',
+  'rewrite',
+  'migrate',
+  'stats',
+  'ls',
+  'find',
+  'dump',
+  'copy',
+  'cat',
+  'version',
+];
+
+/**
+ * @typedef {object} Finding
+ * @property {string} code Stable code for the rule.
+ * @property {string} message One line for people.
+ */
+
+/**
+ * @typedef {object} Command
+ * @property {string} sub The restic subcommand.
+ * @property {string} line The whole logical line.
+ */
+
+/**
+ * Joins backslash-continued lines into logical lines.
+ * @param {string} text Text of one or more files.
+ * @returns {string[]} Logical lines.
+ */
+export function logicalLines(text) {
+  return text.replace(/\\\r?\n\s*/g, ' ').split(/\r?\n/);
+}
+
+/**
+ * Finds restic invocations and their subcommands.
+ * @param {string[]} lines Logical lines.
+ * @returns {Command[]} One entry per invocation.
+ */
+export function resticCommands(lines) {
+  /** @type {Command[]} */
+  const commands = [];
+  for (const line of lines) {
+    const at = line.search(/(?:^|[\s/`'"(])restic\s/);
+    if (at === -1) continue;
+    const words = line.slice(at).trim().split(/\s+/).slice(1);
+    const sub = words.find((w) => SUBCOMMANDS.includes(w));
+    if (sub !== undefined) commands.push({ sub, line });
+  }
+  return commands;
+}
+
+/**
+ * Checks the combined text of the backup files.
+ * @param {string} text The files' text, joined.
+ * @returns {Finding[]} Findings; empty when the set passes.
+ */
+export function checkRestic(text) {
+  /** @type {Finding[]} */
+  const findings = [];
+  /**
+   * Adds a finding.
+   * @param {string} code Stable code.
+   * @param {string} message One line for people.
+   */
+  const add = (code, message) => findings.push({ code, message });
+  const lines = logicalLines(text);
+  const commands = resticCommands(lines);
+  const of = (/** @type {string} */ sub) => commands.filter((c) => c.sub === sub);
+
+  if (lines.some((l) => /\b(?:dnf|yum|apt(?:-get)?)\s+install\b[^\n]*\brestic\b/.test(l))) {
+    add('restic-from-distro', 'distro packages lag; install the pinned upstream release');
+  }
+  if (
+    /releases\/download\/[^\s]*restic/.test(text) &&
+    !/sha256sum[^\n]*(?:-c|--check)/.test(text)
+  ) {
+    add('download-unchecked', 'the restic download is never checked against SHA256SUMS');
+  }
+  if (/--password[ =]/.test(text))
+    add('password-on-command-line', 'a password is passed with --password');
+  const literal =
+    /\b(RESTIC_PASSWORD|AWS_SECRET_ACCESS_KEY|B2_ACCOUNT_KEY)=(?!\$|["']\$)["']?[^\s"'$]/.exec(
+      text,
+    );
+  if (literal !== null)
+    add('secret-literal', `${literal[1]} is set to a value in the text; inject it with bws run`);
+  if (/\bbws\s+secret\s+(?:get|list)\b/.test(text)) {
+    add('secret-printed', '`bws secret get` or `list` prints values; use `bws run --`');
+  }
+  if (
+    /(?:^|[\s;|&`(])(?:printenv|set\s+-x)\b|echo\s+["']?\$\{?(?:RESTIC_PASSWORD|AWS_SECRET_ACCESS_KEY|B2_ACCOUNT_KEY)/m.test(
+      text,
+    )
+  ) {
+    add('secret-printed', 'printenv, set -x or an echo of a secret would print it');
+  }
+  if (/--unsafe-allow-remove-all\b/.test(text))
+    add('remove-all', '--unsafe-allow-remove-all deletes every snapshot');
+  for (const c of of('backup')) {
+    if (
+      /\/var\/lib\/(?:postgresql|pgsql)|\/containers\/storage\/volumes\/|\bpgdata\b/i.test(c.line)
+    ) {
+      add(
+        'live-database-files',
+        'backs up a live database folder; back up a pg_dump stream instead',
+      );
+    }
+  }
+
+  const forgets = of('forget');
+  for (const c of forgets) {
+    if (!/--keep-[a-z-]+[ =]/.test(c.line))
+      add('forget-no-keep', `forget without --keep-* rules: ${c.line.trim()}`);
+    if (!/--host[ =]/.test(c.line) || !/--tag[ =]/.test(c.line)) {
+      add('forget-unscoped', `forget without --host and --tag: ${c.line.trim()}`);
+    }
+  }
+  if (forgets.length > 0 && !forgets.some((c) => /--dry-run\b/.test(c.line))) {
+    add('forget-not-previewed', 'no `forget ... --dry-run` preview of the keep rules');
+  }
+  if (
+    forgets.length > 0 &&
+    !forgets.some((c) => /--prune\b/.test(c.line)) &&
+    of('prune').length === 0
+  ) {
+    add('no-prune', 'forget alone frees no space; add --prune or a prune step');
+  }
+  if ((of('backup').length > 0 || forgets.length > 0) && of('check').length === 0) {
+    add('no-check', 'no `restic check` after backup or maintenance');
+  }
+  if (of('backup').length > 0 && forgets.length === 0) {
+    add('no-retention', 'backups with no forget rule grow forever');
+  }
+
+  if (/^\s*\[Timer\]/m.test(text)) {
+    if (!/^\s*OnCalendar=/m.test(text)) add('timer-no-calendar', 'the timer has no OnCalendar=');
+    if (!/^\s*Persistent=true\b/m.test(text))
+      add('timer-not-persistent', 'set Persistent=true so a missed run catches up');
+  }
+  return findings;
+}
+
+/**
+ * Runs the command line and returns the exit code.
+ * @param {string[]} argv Arguments after the script name.
+ * @returns {number} Exit code.
+ */
+export function main(argv) {
+  const json = argv.includes('--json');
+  const files = argv.filter((arg) => arg !== '--json');
+  if (files.length === 0) {
+    process.stderr.write('usage: check-restic.mjs <file>... [--json]\n');
+    return 2;
+  }
+  let text = '';
+  for (const file of files) {
+    try {
+      text += `${readFileSync(file, 'utf8')}\n`;
+    } catch (error) {
+      process.stderr.write(
+        `cannot read ${file}: ${error instanceof Error ? error.message : String(error)}\n`,
+      );
+      return 2;
+    }
+  }
+  const findings = checkRestic(text);
+  const ok = findings.length === 0;
+  if (json) process.stdout.write(`${JSON.stringify({ ok, files, findings })}\n`);
+  else if (ok) process.stdout.write(`PASS ${files.length} file(s)\n`);
+  else for (const f of findings) process.stdout.write(`FAIL ${f.code}: ${f.message}\n`);
+  return ok ? 0 : 1;
+}
+
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  process.exitCode = main(process.argv.slice(2));
+}

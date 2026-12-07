@@ -35,6 +35,9 @@ Read the row's skill before you act on it. Never quote a skill you have not load
 | `design-doc`          | Writing or updating a design and its research as `docs/design/<feature>/DESIGN.html`                                           | ADRs, READMEs, PR descriptions                                |
 | `author-kit-item`     | Adding or changing a skill, subagent or hook in atelier itself                                                                 | Writing skills for other plugins, or editing project code     |
 | `skill-evals`         | Writing, fixing, running or reading eval cases for a skill or subagent, or recording its gain                                  | Evaluating an app's model features, or benchmarking models    |
+| `podman-quadlet`      | Writing, reviewing or validating Podman Quadlet units for a server service, or one does not generate, start or become healthy  | Containerfiles, image builds, Kubernetes                      |
+| `restic-backup`       | Setting up or reviewing restic backups to B2, their schedule, retention, storage keys, or a failing backup, prune or check     | File sync with rclone or rsync, restore drills                |
+| `restore-drill`       | A person asks for a restore drill or restore test of a backup; only a person starts it                                         | Setting up backups, a real recovery onto the live server      |
 
 Later waves add rows here. A row names one skill, when to use it, and the nearest task it is not for.
 

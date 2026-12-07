@@ -1,0 +1,19 @@
+[Unit]
+Description=Orders database
+
+[Container]
+Image=docker.io/library/postgres@sha256:a64b94f739b2efc8ff2aa5e3211f739fd58d7885bd4caf2013d77678950ef036
+AutoUpdate=registry
+Network=orders.network
+NetworkAlias=orders-db
+PublishPort=5432:5432
+Volume=orders-db-data.volume:/var/lib/postgresql/data:Z
+Environment=POSTGRES_USER=orders
+Environment=POSTGRES_PASSWORD=Kq7-example-pw-29
+HealthCmd=pg_isready -U orders
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

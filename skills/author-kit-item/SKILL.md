@@ -57,6 +57,9 @@ NOTICE.md                     credit for every copied or adapted file
 | Refer to another skill by its name, never by a link into its folder                                                                | Hosts install skill folders separately                     |
 | No secrets, no personal or machine paths, no employer or private content                                                           | The kit is public                                          |
 
+A skill about a server, whose system folders (`/etc`, `/var`) are its subject, may waive that one
+path rule per file with `<!-- allow: system-folder <reason> -->`. Home and user paths stay banned.
+
 Host-specific frontmatter keys (such as `allowed-tools` or `argument-hint`) are allowed only if the
 skill stays safe on a host that ignores them.
 
