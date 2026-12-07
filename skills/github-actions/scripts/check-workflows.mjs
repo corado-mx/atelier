@@ -3,13 +3,14 @@
 // actionlint and zizmor do not enforce: who owns each `uses:`, a full commit SHA with a version
 // comment, a top-level `permissions: {}`, `persist-credentials: false` on every checkout, a
 // checksum check on every downloaded binary, no download piped to a shell, the aggregate gate job,
-// secrets only in jobs with an environment, image digests with tags, and gitleaks scoped to HEAD.
+// secrets only in jobs with an environment, image digests with tags, gitleaks scoped to HEAD, and a
+// `name:` on every step.
 // Usage: node check-workflows.mjs [<file-or-folder>...] [--allow-owner <owner>]... [--gate <job>] [--json]
 //   With no path it reads `.github`. A folder yields its `workflows/*.yml` files and every
 //   `action.yml`; a file is always read.
 // Exit codes: 0 every check passes, 1 at least one failure or nothing to check, 2 usage error.
 
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -28,6 +29,7 @@ export const RULES = {
   'permissions-not-empty': 'The top-level `permissions:` is `{}`; jobs grant what they need',
   'permissions-broad': 'No job asks for `write-all` or `read-all`',
   'checkout-credentials': 'Every checkout sets `persist-credentials: false`',
+  'step-unnamed': 'Every step has a `name:`, so logs and reviews can tell the steps apart',
   'download-unverified':
     'A downloaded file is checked with `sha256sum -c` against a committed SHA-256 before it is unpacked or run',
   'pipe-to-shell': 'Nothing downloaded is run by a shell through a pipe or a substitution',
@@ -179,6 +181,7 @@ function parseInline(text, comment, line) {
 /** YAML this reader does not follow; the file fails with `parse-error` instead of passing unread. */
 export class UnsupportedYaml extends Error {
   /**
+   * Builds a parse error for YAML this reader does not support.
    * @param {number} line One-based line number.
    * @param {string} message What is not supported.
    */
@@ -225,11 +228,13 @@ export function parseYaml(text) {
     while (i < lines.length && /^\s*(#.*)?$/.test(lines[i] ?? '')) i += 1;
   };
   /**
+   * Measures a line's indent.
    * @param {string} l A line.
    * @returns {number} Its indent.
    */
   const indentOf = (l) => (l.match(/^ */)?.[0] ?? '').length;
   /**
+   * Tells whether a line starts a sequence item.
    * @param {string} content Line text after the indent.
    * @returns {boolean} Whether it starts a sequence item.
    */
@@ -397,6 +402,7 @@ function keyMatch(content) {
 }
 
 /**
+ * Looks up one key of a map node.
  * @param {YamlNode | undefined | null} node A node.
  * @param {string} key A key.
  * @returns {Entry | undefined} The entry when the node is a map that has the key.
@@ -406,6 +412,7 @@ function entry(node, key) {
 }
 
 /**
+ * Reads the text of a scalar node.
  * @param {YamlNode | undefined | null} node A node.
  * @returns {string | null} Scalar text, or null for anything else.
  */
@@ -426,6 +433,7 @@ function scalars(node) {
 }
 
 /**
+ * Reads the items of a sequence node.
  * @param {YamlNode | undefined | null} node A node.
  * @returns {YamlNode[]} Items of a sequence, or none.
  */
@@ -681,6 +689,7 @@ export function checkDocument(file, root, options) {
   /** @type {Failure[]} */
   const failures = [];
   /**
+   * Records one failure.
    * @param {string} code Rule code.
    * @param {number} line Line number.
    * @param {string} message Message.
@@ -708,6 +717,9 @@ export function checkDocument(file, root, options) {
   }
 
   for (const { step, job } of stepsOf(root)) {
+    if (step.kind === 'map' && text(entry(step, 'name')?.value) === null) {
+      fail('step-unnamed', step.line, 'step without a `name:`');
+    }
     const uses = entry(step, 'uses')?.value;
     if (uses?.kind === 'scalar') {
       for (const p of checkUses(uses, options.owners)) fail(p.code, uses.line, p.message);
@@ -865,7 +877,10 @@ export function findFiles(path) {
   if (!statSync(path).isDirectory()) return [path];
   /** @type {string[]} */
   const found = [];
-  /** @param {string} dir Folder to walk. */
+  /**
+   * Collects the YAML files under a folder.
+   * @param {string} dir Folder to walk.
+   */
   const walk = (dir) => {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
       if (e.name === 'node_modules' || e.name === '.git') continue;
@@ -958,6 +973,22 @@ export function main(argv) {
   return ok ? 0 : 1;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+/**
+ * Tells whether this module is the script Node was asked to run, also when it was started through a
+ * symlink such as a package manager's bin link (Node resolves symlinks in `import.meta.url` but not
+ * in `process.argv[1]`).
+ * @returns {boolean} True when run as a command, false when imported.
+ */
+function isEntryPoint() {
+  const entry = process.argv[1];
+  if (entry === undefined) return false;
+  try {
+    return import.meta.url === pathToFileURL(realpathSync(entry)).href;
+  } catch {
+    return false;
+  }
+}
+
+if (isEntryPoint()) {
   process.exitCode = main(process.argv.slice(2));
 }

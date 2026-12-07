@@ -17,5 +17,10 @@
 /AGENTS.md @JavierCorado
 /CLAUDE.md @JavierCorado
 /tools/ @JavierCorado
+/packages/ @JavierCorado
+/eslint.config.js @JavierCorado
+/knip.config.js @JavierCorado
+/tsconfig.json @JavierCorado
+/.dependency-cruiser.mjs @JavierCorado
 /scripts/ @JavierCorado
 /evals/ @JavierCorado

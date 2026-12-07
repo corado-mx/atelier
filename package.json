@@ -9,12 +9,32 @@
   "scripts": {
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "lint": "eslint --max-warnings=0 .",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "knip": "knip",
+    "knip:production": "knip --production",
+    "depcruise": "depcruise --config .dependency-cruiser.mjs .",
+    "check:workflows": "corado-check-workflows .github",
     "check:skills": "node skills/author-kit-item/scripts/check-skills.mjs",
-    "test:scripts": "node scripts/run-tests.mjs 'scripts/tests/*.test.mjs'"
+    "test:scripts": "node scripts/run-tests.mjs 'scripts/tests/*.test.mjs'",
+    "test:integration": "node scripts/run-tests.mjs 'packages/*/test/integration/*.test.js'",
+    "test:functional": "node scripts/run-tests.mjs 'packages/*/test/functional/*.test.js'",
+    "test": "pnpm test:integration && pnpm test:functional"
   },
   "devDependencies": {
+    "@corado-mx/ci-template": "workspace:*",
+    "@corado-mx/dependency-cruiser-config": "workspace:*",
+    "@corado-mx/eslint-config": "workspace:*",
+    "@corado-mx/knip-config": "workspace:*",
+    "@corado-mx/prettier-config": "workspace:*",
+    "@corado-mx/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "dependency-cruiser": "catalog:",
+    "eslint": "catalog:",
     "highlight.js": "11.12.0",
+    "knip": "catalog:",
     "marked": "18.4.0",
-    "prettier": "3.10.2"
+    "prettier": "catalog:",
+    "typescript": "catalog:"
   }
 }

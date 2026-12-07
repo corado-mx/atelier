@@ -44,12 +44,12 @@ so run the check instead of trusting the text.
 
 Test code shared across packages comes from two platform packages, so backend tests never install Playwright: `@corado-mx/testkit` (fakes, builders, contract suites) and `@corado-mx/testkit-ui` (one component or page model per component).
 
-| Rule                                                                                                                    | Enforced by                                  |
-| ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| `src` never imports `test`; a test kind imports only `src` and `test/src`                                               | dependency-cruiser forbidden rules (planned) |
-| Vitest files end in `.test.ts`, Playwright files in `.spec.ts`, port contract suites in `.contract.ts` under `test/src` | Vitest and Playwright project globs          |
-| Each kind has its own script (`test:unit`, `test:integration`, ...), project and CI lane                                | the shared CI template; review               |
-| Other kinds (contract, performance, probes) get `test/<kind>/` only when needed                                         | review                                       |
+| Rule                                                                                                                    | Enforced by                            |
+| ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `src` never imports `test`; a test kind imports only `src` and `test/src`                                               | `@corado-mx/dependency-cruiser-config` |
+| Vitest files end in `.test.ts`, Playwright files in `.spec.ts`, port contract suites in `.contract.ts` under `test/src` | Vitest and Playwright project globs    |
+| Each kind has its own script (`test:unit`, `test:integration`, ...), project and CI lane                                | the shared CI template; review         |
+| Other kinds (contract, performance, probes) get `test/<kind>/` only when needed                                         | review                                 |
 
 Lanes: unit and integration on every PR, functional on every PR that touches the feature, e2e on
 previews, nightly and after each deploy.

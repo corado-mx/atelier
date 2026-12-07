@@ -4,27 +4,34 @@ Public MIT repository (`corado-mx/atelier`) for the shared agent kit used across
 
 ## Layout
 
-| Path                                | Purpose                                                   |
-| ----------------------------------- | --------------------------------------------------------- |
-| `.claude-plugin/plugin.json`        | Plugin manifest (the repository root is the plugin root)  |
-| `skills/<name>/SKILL.md`            | One folder per skill (`references/` and `scripts/` opt.)  |
-| `agents/<name>.md`                  | Subagent definitions                                      |
-| `evals/<skill>.<case>/`             | Eval cases (`prompt.md` and `graders/<check>.md`)         |
-| `docs/design/<feature>/DESIGN.html` | Self-contained design pages (generated, do not hand-edit) |
-| `docs/evidence.md`                  | Per-skill eval evidence ledger                            |
-| `NOTICE.md`                         | Credits for every copied or adapted third-party file      |
+| Path                                | Purpose                                                                                    |
+| ----------------------------------- | ------------------------------------------------------------------------------------------ |
+| `.claude-plugin/plugin.json`        | Plugin manifest (the repository root is the plugin root)                                   |
+| `skills/<name>/SKILL.md`            | One folder per skill (`references/` and `scripts/` opt.)                                   |
+| `agents/<name>.md`                  | Subagent definitions                                                                       |
+| `evals/<skill>.<case>/`             | Eval cases (`prompt.md` and `graders/<check>.md`)                                          |
+| `docs/design/<feature>/DESIGN.html` | Self-contained design pages (generated, do not hand-edit)                                  |
+| `docs/evidence.md`                  | Per-skill eval evidence ledger                                                             |
+| `NOTICE.md`                         | Credits for every copied or adapted third-party file                                       |
+| `packages/<name>/`                  | Shared configs published as `@corado-mx/<name>` ([packages/README.md](packages/README.md)) |
 
 ## Commands
 
-| Command                          | What it runs                                            |
-| -------------------------------- | ------------------------------------------------------- |
-| `pnpm install --frozen-lockfile` | Install dependencies with strict checks                 |
-| `pnpm format`                    | Format files with Prettier                              |
-| `pnpm format:check`              | Check formatting without writing                        |
-| `pnpm audit --audit-level=info`  | Fail on any security advisory                           |
-| `pnpm dedupe --check`            | Fail if the lockfile has duplicate resolutions          |
-| `pnpm check:skills`              | Check every `skills/*/SKILL.md` against the skill rules |
-| `pnpm test:scripts`              | Run the kit script tests                                |
+| Command                             | What it runs                                                                                   |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `pnpm install --frozen-lockfile`    | Install dependencies with strict checks                                                        |
+| `pnpm format`                       | Format files with Prettier                                                                     |
+| `pnpm format:check`                 | Check formatting without writing                                                               |
+| `pnpm audit --audit-level=info`     | Fail on any security advisory                                                                  |
+| `pnpm dedupe --check`               | Fail if the lockfile has duplicate resolutions                                                 |
+| `pnpm check:skills`                 | Check every `skills/*/SKILL.md` against the skill rules                                        |
+| `pnpm test:scripts`                 | Run the kit script tests                                                                       |
+| `pnpm lint`                         | ESLint with the shared config, zero warnings                                                   |
+| `pnpm typecheck`                    | Type-check the packages' JavaScript under the strict base                                      |
+| `pnpm knip`, `pnpm knip:production` | Find unused files, exports and dependencies                                                    |
+| `pnpm depcruise`                    | Check import rules (no cycles, `src` never imports `test`)                                     |
+| `pnpm check:workflows`              | Check `.github/` with the workflow checker the CI template ships                               |
+| `pnpm test`                         | Package tests: per-rule fixtures, then the scratch-repository install (needs the npm registry) |
 
 ## Pull requests
 
@@ -40,5 +47,7 @@ Shared coding, review, testing, and workflow rules live in the atelier kit.
 To move pnpm to a new version, change `packageManager` in `package.json` and, in `.github/actions/setup/action.yml`, `PNPM_VERSION` (the release tag, such as `v12.26.0`) and `PNPM_SHA256` (the sha256 digest of the release asset `pnpm-linux-x64.tar.gz`). CI fails when the two versions differ. Renovate raises the release binaries pinned in `.github/` (pnpm, actionlint, zizmor, gitleaks), version and SHA-256 together, through the `# renovate:` comment above each pin, and never auto-merges them. No such Renovate pull request has landed yet, so read the first one's diff before trusting the rule.
 
 `tools/eval-cli` pins the Claude Code CLI for the eval workflow with its own lockfile. It takes pnpm and Node from the same setup action, so it holds no copy of either pin. Keep its `pnpm-workspace.yaml` settings the same as the root's. Do not name any folder `evals` outside the eval cases: `claude plugin eval` treats it as an eval directory and refuses the symlinks in its `node_modules`.
+
+`packages/ci-template/src/template/` is the starter other repositories copy. Its `.github/` files, its `ci.yml` (triggers, job headers and steps) and its pnpm settings must stay equal to atelier's own, apart from the atelier-only jobs and steps listed in its sync test; `packages/ci-template/src/check-workflows.mjs` must equal the `github-actions` skill's script. `pnpm test` fails when they drift. Change both together.
 
 Required checks on `main`: `check` (the aggregate gate in `ci.yml`) and `PR title`.

@@ -1,0 +1,28 @@
+{
+  "name": "@corado-mx/ci-template",
+  "version": "0.1.0",
+  "description": "A repository starter for corado-mx: the zero-warning CI workflow and the files that wire up the shared configs.",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/corado-mx/atelier.git",
+    "directory": "packages/ci-template"
+  },
+  "exports": {
+    "./package-scripts.json": "./src/package-scripts.json",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "corado-check-workflows": "./src/check-workflows.mjs"
+  },
+  "files": [
+    "src"
+  ],
+  "engines": {
+    "node": "^26.14.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

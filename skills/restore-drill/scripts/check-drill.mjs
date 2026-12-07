@@ -7,7 +7,7 @@
 // Usage: node check-drill.mjs <record.md> [--json]
 // Exit codes: 0 pass, 1 the record fails a rule, 2 usage error or unreadable file.
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 import { codeBlocks } from './fences.mjs';
@@ -63,9 +63,6 @@ export function readFields(text) {
   }
   return fields;
 }
-
-/** The only scratch folder a drill may use: a literal path under this prefix. */
-const DRILL_ROOT = /^\/var\/tmp\/restore-drill-[A-Za-z0-9._-]+$/;
 
 /** The only container names a drill may start, exec into, stop or remove. */
 const DRILL_NAME = /^restore-drill-[A-Za-z0-9._-]+$/;
@@ -671,6 +668,22 @@ export function main(argv) {
   return ok ? 0 : 1;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+/**
+ * Tells whether this module is the script Node was asked to run, also when it was started through a
+ * symlink such as a package manager's bin link (Node resolves symlinks in `import.meta.url` but not
+ * in `process.argv[1]`).
+ * @returns {boolean} True when run as a command, false when imported.
+ */
+function isEntryPoint() {
+  const entry = process.argv[1];
+  if (entry === undefined) return false;
+  try {
+    return import.meta.url === pathToFileURL(realpathSync(entry)).href;
+  } catch {
+    return false;
+  }
+}
+
+if (isEntryPoint()) {
   process.exitCode = main(process.argv.slice(2));
 }

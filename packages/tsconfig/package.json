@@ -1,0 +1,30 @@
+{
+  "name": "@corado-mx/tsconfig",
+  "version": "0.1.0",
+  "description": "The strict TypeScript base config for corado-mx packages.",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/corado-mx/atelier.git",
+    "directory": "packages/tsconfig"
+  },
+  "exports": {
+    "./base.json": "./src/base.json"
+  },
+  "files": [
+    "src"
+  ],
+  "engines": {
+    "node": "^26.14.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "peerDependencies": {
+    "typescript": "^6.0.3"
+  },
+  "devDependencies": {
+    "typescript": "catalog:"
+  }
+}

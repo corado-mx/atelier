@@ -5,7 +5,8 @@ Export every value by name, at its declaration.
 **Why.** A default export can be imported under any name, so renames do not follow it, search finds
 nothing, and auto-import guesses. Named exports keep one name everywhere.
 
-**Enforced by** `import-x/no-default-export`. Tool config files that require a default export
+**Enforced by** ESLint `no-restricted-exports` with every `restrictDefaultExports` option, which also
+catches `export { x as default }`. Tool config files that require a default export
 (`vitest.config.ts`, `eslint.config.js`) are exempt by path.
 
 Wrong:

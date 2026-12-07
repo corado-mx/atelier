@@ -1,0 +1,31 @@
+{
+  "name": "@corado-mx/dependency-cruiser-config",
+  "version": "0.1.0",
+  "description": "dependency-cruiser rules for corado-mx packages: no cycles, and test code stays out of src.",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/corado-mx/atelier.git",
+    "directory": "packages/dependency-cruiser-config"
+  },
+  "exports": {
+    ".": "./src/depcruise.js"
+  },
+  "files": [
+    "src"
+  ],
+  "engines": {
+    "node": "^26.14.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "peerDependencies": {
+    "dependency-cruiser": "^18.9.0"
+  },
+  "devDependencies": {
+    "dependency-cruiser": "catalog:",
+    "typescript": "catalog:"
+  }
+}

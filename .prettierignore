@@ -2,3 +2,5 @@ docs/design/**/DESIGN.html
 docs/benchmarks/**/BENCHMARK.html
 pnpm-lock.yaml
 node_modules/
+packages/prettier-config/test/src/fixtures/*.bad.ts
+packages/eslint-config/test/src/fixtures/project/src/query-quoted-keys.bad.ts

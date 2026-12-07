@@ -7,7 +7,9 @@ description: Applies the corado-mx coding guidelines for TypeScript code, CLI co
 
 These rules hold in every corado-mx package. A machine enforces most of them; this skill says what
 the rule is, why, and which check fails when it is broken. When the check and this text disagree,
-the check wins: read the repo's lint config, not a copy of it.
+the check wins: read the repo's lint config, not a copy of it. The checks ship as
+`@corado-mx/eslint-config`, `@corado-mx/tsconfig`, `@corado-mx/dependency-cruiser-config`,
+`@corado-mx/knip-config` and `@corado-mx/prettier-config`, with a fixture test per rule.
 
 ## Before writing code
 
@@ -23,8 +25,8 @@ the check wins: read the repo's lint config, not a copy of it.
 | No `enum`; use an `as const` object and a union type                                                                                                                  | ESLint `no-restricted-syntax` (`TSEnumDeclaration`)                                                                         | [no-enum](references/no-enum.md)                       |
 | No `#private` fields or methods; use `private` or `protected`                                                                                                         | ESLint `no-restricted-syntax` (`PrivateIdentifier`)                                                                         | [no-private-fields](references/no-private-fields.md)   |
 | No runtime namespaces                                                                                                                                                 | `@typescript-eslint/no-namespace`                                                                                           |                                                        |
-| No default exports (tool config files exempt)                                                                                                                         | `import-x/no-default-export`                                                                                                | [no-default-exports](references/no-default-exports.md) |
-| No export lists or re-exports; export at the declaration                                                                                                              | ESLint `no-restricted-syntax` (`ExportNamedDeclaration[declaration=null]`)                                                  | [no-export-lists](references/no-export-lists.md)       |
+| No default exports (tool config files exempt)                                                                                                                         | ESLint `no-restricted-exports` (`restrictDefaultExports`)                                                                   | [no-default-exports](references/no-default-exports.md) |
+| No export lists or re-exports; export at the declaration                                                                                                              | ESLint `no-restricted-syntax` (`ExportNamedDeclaration[declaration=null]`, `ExportAllDeclaration`)                          | [no-export-lists](references/no-export-lists.md)       |
 | JSDoc with a description on every class, constructor, method (private too), function, named arrow function, class field, and exported type and its members, in `src/` | `jsdoc/require-jsdoc` (`exemptEmptyConstructors: false`, `contexts` for fields, arrows, types), `jsdoc/require-description` | [jsdoc-everywhere](references/jsdoc-everywhere.md)     |
 | No `any`, no unsafe casts (`as const` is fine)                                                                                                                        | typescript-eslint `strict-type-checked`; `consistent-type-assertions: never` in `src/`                                      | [no-any-or-casts](references/no-any-or-casts.md)       |
 | A disable or `@ts-` comment always gives a reason                                                                                                                     | `eslint-comments/require-description`, `ban-ts-comment`, unused disables reported as errors                                 | [disable-reasons](references/disable-reasons.md)       |
@@ -81,7 +83,7 @@ plain `expect` on a value read once. Enforced in review by the `pr-review` check
 Run the repo's lint and type gates (`pnpm check`, or `pnpm lint` and `pnpm typecheck`). They must
 exit 0 with zero warnings.
 
-If the repo does not have the shared lint config yet, also run this skill's scanner by its full path
+If the repo does not use `@corado-mx/eslint-config` yet, also run this skill's scanner by its full path
 on the files you changed:
 
 ```sh

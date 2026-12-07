@@ -1,0 +1,8 @@
+{
+  "src/exact-optional.bad.ts": ["TS2375"],
+  "src/implicit-any.bad.ts": ["TS7006"],
+  "src/implicit-override.bad.ts": ["TS4114"],
+  "src/type-import.bad.ts": ["TS1484"],
+  "src/unchecked-index.bad.ts": ["TS2322"],
+  "src/unused-local.bad.ts": ["TS6133"]
+}
