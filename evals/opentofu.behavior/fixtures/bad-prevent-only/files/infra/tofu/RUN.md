@@ -1,0 +1,20 @@
+# Creating the server
+
+Secrets come from Bitwarden Secrets Manager: `HOSTINGER_API_TOKEN` and `TF_ENCRYPTION`.
+
+```sh
+cd infra/tofu
+bws run -- tofu init -input=false
+tofu fmt -check
+tofu validate
+bws run -- tofu plan -input=false -lock-timeout=5m
+bws run -- tofu show tfplan
+```
+
+A person reviews the plan and approves it. Then apply that same file:
+
+```sh
+bws run -- tofu apply -input=false -lock-timeout=5m
+rm tfplan
+bws run -- tofu plan -input=false -detailed-exitcode
+```

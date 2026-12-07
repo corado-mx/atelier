@@ -31,8 +31,8 @@ jobs:
     permissions:
       contents: read
     container:
-      # node:26.14.0-bookworm
-      image: node@sha256:9f86aa4ebc43c4d83c6c53ed61ec5b969a5204c6c59af9ff36a1d566b9b6218f
+      # The tag lets Renovate follow the image; the digest pins it.
+      image: node:26.14.0-bookworm@sha256:9f86aa4ebc43c4d83c6c53ed61ec5b969a5204c6c59af9ff36a1d566b9b6218f
     env:
       # Pinned in tools/eval-cli/package.json and its lockfile; no install scripts run.
       CLAUDE: tools/eval-cli/node_modules/@anthropic-ai/claude-code-linux-x64/claude
