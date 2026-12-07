@@ -1,6 +1,7 @@
 ---
 name: opentofu
 description: Writes, reviews and runs OpenTofu for the platform's Hostinger VPS, DNS records and provider SSH keys, with an exact provider pin, encrypted state and plans, protected resources, and a saved plan that a person approves before it is applied. Use when editing .tf files under infra/, reading or fixing a tofu plan, a plan that says "must be replaced", a stuck state lock, a provider upgrade, or any OpenTofu or Terraform question about this server. Not for Ansible, host configuration, other clouds or Pulumi.
+# profiles: platform ops
 ---
 
 # OpenTofu

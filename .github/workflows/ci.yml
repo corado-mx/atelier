@@ -355,6 +355,35 @@ jobs:
       - name: Replay the corpus through the bundle, in both hosts' input formats
         run: pnpm --filter @corado-mx/guard test:functional
 
+  atelier:
+    name: Atelier CLI
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck the CLI
+        run: pnpm --filter @corado-mx/atelier typecheck
+
+      - name: Unit tests, with a fake for every port
+        run: pnpm --filter @corado-mx/atelier test:unit
+
+      - name: Integration tests of the real adapters
+        run: pnpm --filter @corado-mx/atelier test:integration
+
+      - name: Functional tests, installing into temporary repositories
+        run: pnpm --filter @corado-mx/atelier test:functional
+
   check:
     name: check
     if: ${{ !cancelled() }}
@@ -371,6 +400,7 @@ jobs:
       - gitleaks
       - skills
       - guard
+      - atelier
     runs-on: ubuntu-latest
     permissions:
       contents: read # check out the gate script

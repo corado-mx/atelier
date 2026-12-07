@@ -1,6 +1,7 @@
 ---
 name: tailscale-policy
 description: Writes and reviews the tailnet policy file for the platform's server and CI, with grants for every new access rule, Tailscale SSH rules in the top-level ssh section, owned tags, CI lanes that reach only their own targets, and tests and sshTests that prove each rule, then checks the file offline. Also covers the pinned Tailscale client version and safe client setting changes. Use when adding, removing or reviewing who or what can reach a host or port over the tailnet, adding a tag, giving CI or a person SSH, or editing policy.hujson. Not for debugging a connection that should already work, installing Tailscale, or Headscale.
+# profiles: platform ops
 ---
 
 # Tailscale policy

@@ -4,6 +4,7 @@ description: Runs or plans a restore drill that a person started, proving a rest
 disable-model-invocation: true
 argument-hint: '[host] [snapshot]'
 # allow: server-paths its drill commands name folders on the target server
+# profiles: platform ops
 ---
 
 # Restore drill

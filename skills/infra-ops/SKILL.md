@@ -1,6 +1,7 @@
 ---
 name: infra-ops
 description: Routes any change to the platform's single server (the infra/ folder of the platform repo) to the tool and skill that own it, in a safe order, and states the safety rules every infra skill shares. Covers the OpenTofu, Ansible, Podman Quadlet, Caddy, Tailscale, restic and Bitwarden Secrets Manager parts of one AlmaLinux VPS. Use when planning or reviewing an infrastructure change, when a change touches more than one of those tools, when someone wants to fix the server by hand, or when unsure which infra skill fits. Not for application code, local development containers, or CI workflow files.
+# profiles: platform ops
 ---
 
 # Infra ops

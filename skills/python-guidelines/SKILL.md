@@ -1,6 +1,7 @@
 ---
 name: python-guidelines
 description: 'Applies the corado-mx rules for Python packages and apps: the Python version policy, uv with a locked, 3-day-old dependency set, ruff lint and format, mypy strict, pytest with warnings as errors, pip-audit, the shared test layout, a docstring on every definition, no __all__ or re-exports, no Any, and each app shipped as a service, a typed client and a library. Use when creating, configuring, writing, reviewing or fixing Python code or a pyproject.toml in a corado-mx repo, or when uv, ruff, mypy or pytest reports a finding. Not for Jupyter notebooks, one-off scripts, or explaining how Python itself behaves.'
+# profiles: app-python
 ---
 
 # Python guidelines

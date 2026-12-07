@@ -31,13 +31,15 @@ const packagesDir = fileURLToPath(new URL('../../../', import.meta.url));
 const rootDir = join(packagesDir, '..');
 
 /**
- * Lists the package folders that publish to npm; a private package, such as the guard, does not.
+ * Lists the shared config packages that publish to npm. A private package, such as the guard, does
+ * not publish; the atelier CLI ships a bundle and the kit, and its own tests pack and check it.
  * @returns {string[]} Folder names under `packages/`.
  */
 function publishedPackages() {
   return readdirSync(packagesDir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
+    .filter((name) => name !== 'atelier')
     .filter((name) => {
       const manifest = JSON.parse(readFileSync(join(packagesDir, name, 'package.json'), 'utf8'));
       return manifest.private !== true;

@@ -11,8 +11,8 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const template = join(root, 'packages/ci-template/src/template');
 
-/** Jobs only atelier runs: the skill checks and the guard package's tests. */
-const atelierJobs = ['skills', 'guard'];
+/** Jobs only atelier runs: the skill checks, and the guard and CLI packages' tests. */
+const atelierJobs = ['skills', 'guard', 'atelier'];
 
 /** Steps only atelier runs, by job: linting the template itself. */
 const atelierSteps = { workflows: ['Lint the CI template'] };

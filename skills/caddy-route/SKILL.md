@@ -2,6 +2,7 @@
 name: caddy-route
 description: Adds or changes a Caddy route for one app in a project's infra/ folder - a public host with ACME certificates, or a tailnet-only host bound to the Tailscale address so it never listens on a public port - then validates, formats and reloads Caddy without a restart. Also covers installing Caddy from the upstream release with a checksum, and choosing TLS for tailnet names. Use when exposing an app through Caddy, moving an app between public and tailnet-only, fixing a certificate or proxy error, or installing or upgrading Caddy on the server. Not for web servers other than Caddy or for app code behind the proxy.
 # allow: server-paths its roles and examples name files on the target server
+# profiles: platform ops
 ---
 
 # Caddy route
