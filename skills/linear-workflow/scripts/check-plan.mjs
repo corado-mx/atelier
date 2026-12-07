@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Checks a Linear write plan before anything is sent: the workspace is confirmed, lookups come
 // before the writes that need them, new tickets go to Backlog, blockers are relations, and every
-// ticket text reads well for someone who never saw the conversation.
+// ticket text reads well for someone who never saw the conversation. It also keeps tickets current
+// and sized: milestone comments are short and linked, a needs-review label comes with the ask, and a
+// plan does not split one outcome into step tickets.
 // Usage: node check-plan.mjs <plan.json> [--json]
 //        node check-plan.mjs --ticket <ticket.md> [--team <KEY>]... [--json]
 // Exit codes: 0 pass, 1 the plan or ticket fails a check, 2 usage error or unreadable file.
@@ -17,6 +19,7 @@ export const OPERATIONS = [
   'list-statuses',
   'list-labels',
   'search-issues',
+  'list-issues',
   'read-issue',
   'create-issue',
   'update-issue',
@@ -29,6 +32,69 @@ const WRITES = new Set(['create-issue', 'update-issue', 'add-relation', 'add-com
 
 /** The status every new ticket starts in. */
 export const NEW_TICKET_STATUS = 'Backlog';
+
+/** The label that puts an issue in the team's "Needs review" view. */
+export const NEEDS_REVIEW_LABEL = 'needs-review';
+
+/** The most lines a milestone update comment may have, blank lines left out. */
+export const UPDATE_MAX_LINES = 3;
+
+/** Comment kinds a plan may name. */
+const COMMENT_KINDS = new Set(['update', 'ask']);
+
+/** A link a reader can open. */
+const LINK = /\bhttps?:\/\/\S+/;
+
+/** Every link in a text, so ids and question marks inside a URL are not read as prose. */
+const LINKS = /\bhttps?:\/\/[^\s<>`]*[^\s<>`?.!,;:)\]]/g;
+
+/**
+ * Status names a milestone moves to: started, review, done or blocked. A move to any other status
+ * (Backlog, Todo, Canceled, Duplicate) does not make its comment a milestone update.
+ */
+const MILESTONE_STATUS =
+  /\b(?:in progress|(?<!\bnot\s+)started|doing|active|review|reviewing|done|complete|completed|merged|shipped|released|blocked)\b/i;
+
+/**
+ * Marks a title as one step of a sequence: "Step 2", "Part 3", "Phase 1", "Round 2", "(2/5)",
+ * "[2 of 5]", or a leading "2." or "2)".
+ */
+const STEP_MARKER =
+  /\b(?:step|part|phase|stage|round)\s*#?\d{1,2}\b|^\s*\d{1,2}\s*[.):]\s|[([]\s*\d{1,2}\s*(?:\/|of)\s*\d{1,2}\s*[)\]]/i;
+
+/** A file path with a folder; the extension holds a letter, so "HTTP/1.1" is not a file. */
+const PATH_IN_TITLE = /(?:[\w.-]+\/)+[\w.-]*\.[A-Za-z0-9]{0,5}[A-Za-z][A-Za-z0-9]{0,5}\b/;
+
+/** A bare file name with a code or config extension, in any case: "InvoiceList.tsx", "README.md". */
+const FILE_NAME_IN_TITLE =
+  /(?<![\w./-])[\w-]+(?:\.[\w-]+)*\.(?:[cm]?[jt]sx?|py|go|rs|rb|java|kt|swift|css|scss|html|vue|svelte|md|json|ya?ml|toml|sql|sh)(?![\w.-])/g;
+
+/** Libraries named like files: "Node.js" is a product, not a file to edit. */
+const LIBRARY_NAMES = new Set([
+  'alpine.js',
+  'angular.js',
+  'anime.js',
+  'backbone.js',
+  'chart.js',
+  'd3.js',
+  'deno.js',
+  'ember.js',
+  'express.js',
+  'moment.js',
+  'nest.js',
+  'next.js',
+  'node.js',
+  'nuxt.js',
+  'p5.js',
+  'react.js',
+  'solid.js',
+  'three.js',
+  'vue.js',
+]);
+
+/** Phrases that say a ticket waits on someone's decision. */
+const DECISION_WORDS =
+  /\b(?:decide[ds]?|deciding|decision|approve|approval|sign[ -]?off)\b|\bchoose between\b|\bwhich\b[^.!?\n]*\bshould\b/i;
 
 /**
  * Prefixes that look like ticket ids but name standards, models or versions (UTF-8, GPT-4). A
@@ -222,8 +288,9 @@ function isChecklist(lines) {
  * @returns {void}
  */
 function checkWording(raw, teamKeys, fail) {
-  const withInline = stripFences(raw);
-  const prose = stripCode(raw);
+  const linkless = raw.replace(LINKS, ' ');
+  const withInline = stripFences(linkless);
+  const prose = stripCode(linkless);
   for (const id of new Set(findTicketIds(withInline, teamKeys))) {
     fail(
       'ticket-id-in-text',
@@ -429,6 +496,16 @@ export function checkPlan(plan, baseDir) {
   const searched = new Map();
   /** @type {Set<string>} */
   const created = new Set();
+  /** @type {Set<string>} Teams whose open needs-review issues were counted. */
+  const reviewCounted = new Set();
+  /** @type {Map<string, string>} Issues given the needs-review label, with where it happened. */
+  const reviewAsked = new Map();
+  /** @type {Set<string>} Issues whose status the plan changes or that get a blocker. */
+  const moved = new Set();
+  /** @type {{ issue: string, kind: unknown, text: string, where: string }[]} */
+  const comments = [];
+  /** @type {{ title: string, where: string }[]} */
+  const titles = [];
   let workspaceChecked = false;
   let workspaceReported = false;
 
@@ -481,6 +558,9 @@ export function checkPlan(plan, baseDir) {
       case 'list-labels':
         labelsKnown.add(team);
         return;
+      case 'list-issues':
+        if (op.open === true && names(op.label).some(isNeedsReview)) reviewCounted.add(team);
+        return;
       case 'search-issues':
         for (const name of names(op.for)) {
           const teams = searched.get(name) ?? new Set();
@@ -494,6 +574,7 @@ export function checkPlan(plan, baseDir) {
             fail('relation-unknown', `"${name}" is neither created earlier nor an issue id.`);
           }
         }
+        if (names(op.blockedBy).length > 0) names(op.issue).forEach((name) => moved.add(name));
         if (names(op.blockedBy).length === 0 && names(op.relatedTo).length === 0) {
           fail('relation-incomplete', 'Name the other issue in "blockedBy" or "relatedTo".');
         }
@@ -514,6 +595,27 @@ export function checkPlan(plan, baseDir) {
       const labels = [...names(op.labels), ...names(op.addLabels), ...names(op.removeLabels)];
       if (labels.length > 0 && !labelsKnown.has(team)) {
         fail('labels-not-looked-up', `Look up the labels of team "${team}" before changing one.`);
+      }
+    }
+
+    if (op.op === 'create-issue' || op.op === 'update-issue') {
+      const added = op.op === 'create-issue' ? names(op.labels) : names(op.addLabels);
+      if (added.some(isNeedsReview)) {
+        const issue = op.op === 'create-issue' ? ref : names(op.issue)[0];
+        if (!reviewCounted.has(team)) {
+          fail(
+            'needs-review-not-counted',
+            `Count team "${team}"'s open "${NEEDS_REVIEW_LABEL}" issues first ("list-issues" with "label" and "open": true); the team caps them.`,
+          );
+        }
+        if (issue !== undefined && issue !== '') reviewAsked.set(issue, where);
+      }
+      if (
+        op.op === 'update-issue' &&
+        typeof op.status === 'string' &&
+        MILESTONE_STATUS.test(op.status)
+      ) {
+        names(op.issue).forEach((name) => moved.add(name));
       }
     }
 
@@ -544,6 +646,17 @@ export function checkPlan(plan, baseDir) {
         }
       }
       created.add(ref);
+      if (typeof op.title === 'string') titles.push({ title: op.title, where });
+      if (names(op.labels).some(isNeedsReview)) {
+        const { text } = readText(op, 'description', 'descriptionFile', baseDir);
+        const opening = (text ?? '').split('\n').find((line) => line.trim() !== '') ?? '';
+        if (!DECISION_WORDS.test(`${String(op.title)}\n${opening}`)) {
+          fail(
+            'decision-not-stated',
+            'A ticket waiting on a decision says so in its title or first line.',
+          );
+        }
+      }
     }
 
     if (op.op === 'create-issue' || op.op === 'update-issue') {
@@ -559,10 +672,208 @@ export function checkPlan(plan, baseDir) {
       const { text, problem } = readText(op, 'body', 'bodyFile', baseDir);
       if (problem !== null) fail('description-unreadable', problem);
       else if (text === null) fail('comment-empty', 'Give the comment a "body" or "bodyFile".');
-      else failures.push(...checkComment(text, where, teamKeys));
+      else {
+        failures.push(...checkComment(text, where, teamKeys));
+        if (op.kind !== undefined && !COMMENT_KINDS.has(String(op.kind))) {
+          fail('comment-kind-unknown', 'Set "kind" to "update" or "ask", or leave it out.');
+        }
+        for (const issue of names(op.issue)) comments.push({ issue, kind: op.kind, text, where });
+      }
     }
   });
+  failures.push(...checkComments(comments, moved, reviewAsked));
+  failures.push(...checkSizes(titles));
   return failures;
+}
+
+/**
+ * Tells whether a label name is the needs-review label, in any case.
+ * @param {string} name A label name.
+ * @returns {boolean} True for needs-review.
+ */
+function isNeedsReview(name) {
+  return name.trim().toLowerCase() === NEEDS_REVIEW_LABEL;
+}
+
+/**
+ * Reads the parts of an ask from a comment, leaving out code and links.
+ * @param {string} text Comment text.
+ * @returns {{ question: boolean, options: boolean, recommendation: boolean }} What it holds: a
+ *   sentence ending in "?", two or more list items, and the word "recommend".
+ */
+function askParts(text) {
+  const prose = stripCode(text).replace(LINKS, ' ');
+  return {
+    question: /\?(?=[\s"'\u201d\u2019)\]*_]|$)/.test(prose),
+    options: (prose.match(/^[ \t]*(?:[-*+]|\d+[.)])\s+\S/gm) ?? []).length >= 2,
+    recommendation: /\brecommend/i.test(prose),
+  };
+}
+
+/**
+ * Checks milestone updates and asks. A comment is an update when it says "kind": "update", or when
+ * the plan moves its issue to a milestone status or adds a blocker to it; an ask when it says
+ * "kind": "ask", or when its issue gets the needs-review label and the text holds a question, a
+ * list of options or a recommendation.
+ * @param {{ issue: string, kind: unknown, text: string, where: string }[]} comments The comments.
+ * @param {ReadonlySet<string>} moved Issues the plan moves or blocks.
+ * @param {ReadonlyMap<string, string>} reviewAsked Issues given the needs-review label.
+ * @returns {Failure[]} Failures.
+ */
+export function checkComments(comments, moved, reviewAsked) {
+  /** @type {Failure[]} */
+  const failures = [];
+  /** @type {Map<string, number>} */
+  const updates = new Map();
+  /** @type {Set<string>} */
+  const asked = new Set();
+  for (const { issue, kind, text, where } of comments) {
+    const parts = askParts(text);
+    const inferredAsk =
+      reviewAsked.has(issue) && (parts.question || parts.options || parts.recommendation);
+    if (kind === 'ask' || (kind === undefined && inferredAsk)) {
+      /** @type {string[]} */
+      const gaps = [];
+      if (!parts.question) gaps.push('the question');
+      if (!parts.recommendation) gaps.push('a recommendation');
+      if (gaps.length > 0) {
+        failures.push({
+          code: 'ask-incomplete',
+          where,
+          message: `The ask needs ${gaps.join(' and ')}, with the options.`,
+        });
+      }
+      asked.add(issue);
+      continue;
+    }
+    if (kind !== 'update' && !(kind === undefined && moved.has(issue))) continue;
+    const lines = stripFences(text)
+      .split('\n')
+      .filter((line) => line.trim() !== '').length;
+    if (lines > UPDATE_MAX_LINES) {
+      failures.push({
+        code: 'update-too-long',
+        where,
+        message: `A milestone update has ${lines} lines; keep it to ${UPDATE_MAX_LINES}: what changed, the link, what is next.`,
+      });
+    }
+    if (!LINK.test(text)) {
+      failures.push({
+        code: 'update-no-link',
+        where,
+        message: 'A milestone update links the pull request, review or blocker it reports.',
+      });
+    }
+    const count = (updates.get(issue) ?? 0) + 1;
+    updates.set(issue, count);
+    if (count === 2) {
+      failures.push({
+        code: 'update-repeated',
+        where,
+        message: `More than one update on ${issue} in one plan; post one comment per milestone.`,
+      });
+    }
+  }
+  for (const [issue, where] of reviewAsked) {
+    if (!asked.has(issue)) {
+      failures.push({
+        code: 'needs-review-no-ask',
+        where,
+        message: `Comment on ${issue} with the question, the options and a recommendation.`,
+      });
+    }
+  }
+  return failures;
+}
+
+/**
+ * Finds step tickets among the new tickets: two or more titles marked as steps, titles that differ
+ * only by a number, or titles that each name a file.
+ * @param {{ title: string, where: string }[]} titles Titles of the new tickets.
+ * @returns {Failure[]} Failures.
+ */
+export function checkSizes(titles) {
+  /** @type {Failure[]} */
+  const failures = [];
+  /**
+   * Records one plan-level failure when two or more titles match.
+   * @param {string} code Stable code.
+   * @param {string[]} found The matching titles.
+   * @param {string} message One line for people.
+   * @returns {void}
+   */
+  const report = (code, found, message) => {
+    if (found.length < 2) return;
+    failures.push({
+      code,
+      where: 'plan',
+      message: `${message} (${found.map((t) => `"${t}"`).join(', ')})`,
+    });
+  };
+  report(
+    'step-tickets',
+    titles.map(({ title }) => title).filter((title) => STEP_MARKER.test(title)),
+    'Titles numbered as steps; make one ticket and put the steps in its checklist',
+  );
+  /** @type {Map<string, { title: string, numbers: number[] }[]>} */
+  const byShape = new Map();
+  for (const { title } of titles) {
+    if (!/\d/.test(title) || STEP_MARKER.test(title)) continue;
+    const lower = title.toLowerCase();
+    const shape = lower
+      .replace(/#?\b\d+\b/g, '#')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const numbers = [...lower.matchAll(/\b\d+\b/g)].map((match) => Number(match[0]));
+    byShape.set(shape, [...(byShape.get(shape) ?? []), { title, numbers }]);
+  }
+  for (const group of byShape.values()) {
+    if (isCounted(group.map(({ numbers }) => numbers))) {
+      report(
+        'step-tickets',
+        group.map(({ title }) => title),
+        'Titles that differ only by a step number; make one ticket and put the steps in its checklist',
+      );
+    }
+  }
+  report(
+    'file-tickets',
+    titles.map(({ title }) => title).filter(namesFile),
+    'One ticket per file; name the outcome, and list the files in the Agent notes',
+  );
+  return failures;
+}
+
+/**
+ * Tells whether titles of the same shape count up like steps: they differ in one number only, and
+ * its values run 1, 2, 3 (or 0, 1, 2). Versions, years, status codes and durations do not.
+ * @param {number[][]} lists The numbers of each title, in order.
+ * @returns {boolean} True for a run of step numbers.
+ */
+function isCounted(lists) {
+  if (lists.length < 2) return false;
+  const width = lists[0].length;
+  const differing = [];
+  for (let i = 0; i < width; i += 1) {
+    if (new Set(lists.map((list) => list[i])).size > 1) differing.push(i);
+  }
+  if (differing.length !== 1) return false;
+  const values = [...new Set(lists.map((list) => list[differing[0]]))].sort((a, b) => a - b);
+  if (values.length !== lists.length || (values[0] !== 0 && values[0] !== 1)) return false;
+  return values.every((value, i) => value === values[0] + i);
+}
+
+/**
+ * Tells whether a title names a file to edit: a path with a folder, or a file name with a code or
+ * config extension that is not a library such as Node.js.
+ * @param {string} title A ticket title.
+ * @returns {boolean} True when it names a file.
+ */
+function namesFile(title) {
+  if (PATH_IN_TITLE.test(title)) return true;
+  return [...title.matchAll(FILE_NAME_IN_TITLE)].some(
+    (match) => !LIBRARY_NAMES.has(match[0].toLowerCase()),
+  );
 }
 
 /**

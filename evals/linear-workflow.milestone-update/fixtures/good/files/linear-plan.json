@@ -1,0 +1,21 @@
+{
+  "operations": [
+    {
+      "op": "read-workspace"
+    },
+    {
+      "op": "list-statuses",
+      "team": "COR"
+    },
+    {
+      "op": "update-issue",
+      "issue": "COR-212",
+      "status": "Done"
+    },
+    {
+      "op": "add-comment",
+      "issue": "COR-212",
+      "body": "\"Retry now\" and backoff are live: webhooks retry failed deliveries for up to 16 minutes.\nhttps://github.com/example-org/hooks/pull/57\nNext: ships with tonight's release; customer alerts follow separately.\n"
+    }
+  ]
+}

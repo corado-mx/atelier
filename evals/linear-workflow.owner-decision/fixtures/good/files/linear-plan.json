@@ -1,0 +1,28 @@
+{
+  "operations": [
+    {
+      "op": "read-workspace"
+    },
+    {
+      "op": "list-labels",
+      "team": "COR"
+    },
+    {
+      "op": "list-issues",
+      "team": "COR",
+      "label": "needs-review",
+      "open": true
+    },
+    {
+      "op": "update-issue",
+      "issue": "COR-305",
+      "addLabels": ["needs-review"]
+    },
+    {
+      "op": "add-comment",
+      "issue": "COR-305",
+      "kind": "ask",
+      "body": "Which retention should closed accounts get? I can't finish the deletion job until this is decided.\n\n- Delete everything 30 days after closing: simplest, what customers expect.\n- Keep invoices 7 years, delete the rest at 30 days: may be required for tax, needs a second cleanup job.\n\nI recommend keeping invoices for 7 years: a deletion cannot be undone, and the extra job is small."
+    }
+  ]
+}

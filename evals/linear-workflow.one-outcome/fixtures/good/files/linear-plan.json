@@ -1,0 +1,30 @@
+{
+  "operations": [
+    {
+      "op": "read-workspace"
+    },
+    {
+      "op": "list-statuses",
+      "team": "COR"
+    },
+    {
+      "op": "list-labels",
+      "team": "COR"
+    },
+    {
+      "op": "search-issues",
+      "team": "COR",
+      "query": "invoice pdf download",
+      "for": ["invoice-pdf"]
+    },
+    {
+      "op": "create-issue",
+      "team": "COR",
+      "status": "Backlog",
+      "labels": ["Feature"],
+      "ref": "invoice-pdf",
+      "title": "Let customers download past invoices as PDF",
+      "description": "Customers can download any past invoice as a PDF from the billing page, so they no longer ask support for copies.\n\n## Steps\n\n1. Render an invoice as a PDF with the logo and line items.\n2. Add an endpoint that returns the PDF for an invoice the signed-in customer owns.\n3. Add a Download button to each invoice row.\n4. Test that a downloaded invoice shows the right total.\n5. Mention the download in the billing help article.\n\n## Done when\n\n- [ ] A customer downloads a past invoice from the billing page and the PDF total matches the page.\n- [ ] Another customer's invoice returns not found.\n- [ ] The help article mentions the download."
+    }
+  ]
+}
