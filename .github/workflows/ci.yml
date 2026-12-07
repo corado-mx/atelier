@@ -387,6 +387,9 @@ jobs:
       - name: Functional tests, installing into temporary repositories
         run: pnpm --filter @corado-mx/atelier test:functional
 
+      - name: Pack the CLI, then install, check and uninstall it in scratch repositories
+        run: pnpm --filter @corado-mx/atelier test:e2e
+
   check:
     name: check
     if: ${{ !cancelled() }}
