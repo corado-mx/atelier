@@ -6,7 +6,7 @@
 import { join } from 'node:path';
 import { MIN_CLAUDE_CODE_VERSION } from '../../../guard/src/registrations.ts';
 import type { Command, Context, Outcome } from '../cli/command.ts';
-import type { Notice } from '../cli/notice.ts';
+import { printable, type Notice } from '../cli/notice.ts';
 import { isObject } from '../json.ts';
 import { readCatalog } from '../kit/catalog.ts';
 import { resolveSelection, type Profile } from '../kit/profiles.ts';
@@ -171,13 +171,16 @@ function walk(ctx: Context, dir: string): string[] {
 
 /**
  * Lists the paths doctor reads, so a symbolic link among them is found before any read.
+ * @param ctx What the command can reach.
  * @param packages Workspace package folders.
  * @returns Paths relative to the root.
  */
-function readPaths(packages: readonly string[]): string[] {
+function readPaths(ctx: Context, packages: readonly string[]): string[] {
   return [
     LOCK_PATH,
     ...KIT_FOLDERS.map((folder) => `${folder}/x`),
+    // Every entry in the kit folders, so a file that is a link (such as the guard) is found too.
+    ...KIT_FOLDERS.flatMap((folder) => walk(ctx, folder)),
     ...Object.values(SHARED_FILES),
     LOCAL_SETTINGS,
     ...packages.flatMap((dir) => [
@@ -447,7 +450,7 @@ export const doctor: Command<NoInput, DoctorData> = {
       headless: HEADLESS,
     };
     const packages = workspacePackages(ctx.ports.files, ctx.cwd);
-    const linked = readPaths(packages).flatMap((path) => {
+    const linked = readPaths(ctx, packages).flatMap((path) => {
       const reason = ctx.ports.files.unsafe(join(ctx.cwd, path), ctx.cwd);
       return reason === undefined ? [] : [reason];
     });
@@ -521,6 +524,7 @@ export const doctor: Command<NoInput, DoctorData> = {
       ...data.checks.map((check) => `${mark[check.status]} ${check.id}: ${check.message}`),
       data.headless,
     ];
-    return `${lines.join('\n')}\n`;
+    // Messages carry paths from the repository: escape them so none can rewrite a line.
+    return `${lines.map(printable).join('\n')}\n`;
   },
 };

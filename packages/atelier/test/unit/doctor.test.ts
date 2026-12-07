@@ -3,6 +3,8 @@ import { COMMON_FLAGS, readCommandLine } from '../../src/cli/args.ts';
 import { runnable, type Runnable } from '../../src/cli/command.ts';
 import { doctor } from '../../src/commands/doctor.ts';
 import { install } from '../../src/commands/install.ts';
+import { runCli } from '../../src/cli/run.ts';
+import { COMMANDS } from '../../src/registry.ts';
 import type { Answer } from '../src/fakes/programs.ts';
 import { context, HOSTS, machine, REPO } from '../src/kit.ts';
 
@@ -320,6 +322,29 @@ describe('doctor', () => {
     const { envelope } = await run(doctorCmd, files);
     expect(envelope.refusals.map((r) => r.code)).toEqual(['hook-tampering']);
     expect(envelope.refusals[0]?.message).toContain('from mine too');
+  });
+
+  it('fails when a kit file is a symbolic link', async () => {
+    const files = await installed();
+    files.link(`${REPO}/.atelier/guard.mjs`);
+    const { envelope, exit } = await run(doctorCmd, files);
+    expect(exit).toBe(1);
+    expect(envelope.refusals.map((r) => r.code)).toEqual(['unsafe-path']);
+    expect(envelope.refusals[0]?.message).toContain('.atelier/guard.mjs is a symbolic link');
+  });
+
+  it('prints a file name with control characters escaped, so no line can be rewritten', async () => {
+    const files = await installed();
+    files.write(`${REPO}/.atelier/x\u001b[2K\rok  kit-folders.mjs`, '', REPO);
+    const result = await runCli(['doctor'], context(files), COMMANDS);
+    expect(result.exit).toBe(1);
+    for (const out of [result.stdout, result.stderr]) {
+      const controls = Array.from({ length: out.length }, (_, k) => out.charCodeAt(k)).filter(
+        (code) => code !== 0x0a && (code < 0x20 || code === 0x7f),
+      );
+      expect(controls).toEqual([]);
+      expect(out).toContain('x\\u001b[2K\\u000dok  kit-folders.mjs');
+    }
   });
 
   it('warns when the repository type differs from the installed profile', async () => {

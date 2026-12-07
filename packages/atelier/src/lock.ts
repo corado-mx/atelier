@@ -46,6 +46,9 @@ export const SHARED_FILES = {
 /** The Antigravity hook group the kit owns in `.agents/hooks.json`. */
 export const ANTIGRAVITY_GROUP = 'atelier-guard';
 
+/** The bundled guard, which every hook group the kit registers runs. */
+export const GUARD_FILE = '.atelier/guard.mjs';
+
 /** The guard path in a Claude Code hook: the session folder, any `../`, then the bundled guard. */
 const CLAUDE_GUARD_ARG = /^\$\{CLAUDE_PROJECT_DIR\}\/(?:\.\.\/)*\.atelier\/guard\.mjs$/;
 

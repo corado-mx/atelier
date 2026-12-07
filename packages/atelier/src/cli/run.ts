@@ -3,7 +3,7 @@
 
 import { FLAGS, readCommandLine, type FlagName } from './args.ts';
 import { EXIT, type Context, type Envelope, type ExitCode, type Runnable } from './command.ts';
-import type { Notice } from './notice.ts';
+import { printable, type Notice } from './notice.ts';
 
 /** What the CLI prints and how it exits. */
 export interface CliResult {
@@ -49,7 +49,9 @@ function help(commands: readonly Runnable[]): string {
  * @returns One line each.
  */
 function noticeLines(label: string, notices: readonly Notice[]): string {
-  return notices.map((notice) => `${label}: ${notice.message} [${notice.code}]\n`).join('');
+  return notices
+    .map((notice) => `${label}: ${printable(notice.message)} [${printable(notice.code)}]\n`)
+    .join('');
 }
 
 /**
