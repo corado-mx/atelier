@@ -94,6 +94,10 @@ describe('lock', () => {
       { kind: 'json-key', file: '.mcp.json', at: ['mcpServers'], key: 'linear', hash: 'h' },
     ],
     [
+      'a user atelier- MCP server',
+      { kind: 'json-key', file: '.mcp.json', at: ['mcpServers'], key: 'atelier-x', hash: 'h' },
+    ],
+    [
       'another Antigravity group',
       { kind: 'json-key', file: '.agents/hooks.json', at: [], key: 'mine', hash: 'h' },
     ],

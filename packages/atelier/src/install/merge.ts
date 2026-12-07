@@ -5,7 +5,7 @@
 
 import type { Notice } from '../cli/notice.ts';
 import { isObject } from '../json.ts';
-import { GUARD_FILE, sha256, type LockedEntry } from '../lock.ts';
+import { isGuardHookGroup, sha256, type LockedEntry } from '../lock.ts';
 
 /** A JSON value. */
 export type Json =
@@ -32,10 +32,8 @@ export type Entry =
       readonly file: string;
       /** Keys of the array that holds the entry. */
       readonly at: readonly string[];
-      /** The item. */
+      /** The item: a hook group that runs the guard. */
       readonly value: Json;
-      /** Text that marks an item as the kit's, such as the guard path, even after an edit. */
-      readonly identity: string;
     }
   | {
       /** A line in a text file, such as one `.gitignore` pattern. */
@@ -277,12 +275,12 @@ function mergeJson(
       const same = holder.findIndex((item) => !claimed.has(item) && hashOf(item) === base.hash);
       if (same !== -1) {
         claimed.add(holder[same]);
-        recorded.push(record(base, 0, old, !ownedBefore(old, base)));
+        // A guard group is always the kit's: one left behind would run a guard uninstall removed.
+        const preexisting = !ownedBefore(old, base) && !isGuardHookGroup(holder[same]);
+        recorded.push(record(base, 0, old, preexisting));
         continue;
       }
-      const edited = holder.findIndex(
-        (item) => !claimed.has(item) && canonical(item).includes(entry.identity),
-      );
+      const edited = holder.findIndex((item) => !claimed.has(item) && isGuardHookGroup(item));
       const value: unknown = structuredClone(entry.value);
       claimed.add(value);
       if (edited === -1) holder.push(value);
@@ -330,11 +328,14 @@ function mergeJson(
     if (Array.isArray(holder)) {
       // Only a group that runs the guard can be the kit's, whatever the lock says.
       const index = holder.findIndex(
-        (item) =>
-          !claimed.has(item) && hashOf(item) === entry.hash && canonical(item).includes(GUARD_FILE),
+        (item) => !claimed.has(item) && hashOf(item) === entry.hash && isGuardHookGroup(item),
       );
       if (index !== -1) holder.splice(index, 1);
-    } else if (entry.key !== undefined && hashOf(holder[entry.key]) === entry.hash) {
+    } else if (
+      entry.key !== undefined &&
+      entry.key in holder &&
+      hashOf(holder[entry.key]) === entry.hash
+    ) {
       Reflect.deleteProperty(holder, entry.key);
     }
   }
@@ -431,7 +432,7 @@ export function foreignClaims(text: string | undefined, entries: readonly Locked
       return [];
     }
     const foreign = reached.holder.some(
-      (item) => hashOf(item) === entry.hash && !canonical(item).includes(GUARD_FILE),
+      (item) => hashOf(item) === entry.hash && !isGuardHookGroup(item),
     );
     return foreign
       ? [

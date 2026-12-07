@@ -257,10 +257,13 @@ export function planInstall(ctx: Context, request: InstallRequest): InstallPlan 
   if (currentLock === undefined || new TextDecoder().decode(currentLock) !== lockText) {
     changes.push({ path: LOCK_PATH, data: lockText });
   } else unchanged += 1;
-  for (const change of changes) {
-    const reason = files.unsafe(join(root, change.path), root);
+  // Every path the kit owns or merges into, written or not: a kit file that is a symbolic link to
+  // an identical file outside would otherwise pass as unchanged.
+  const paths = new Set([...changes.map((c) => c.path), ...Object.keys(hashes), ...byFile.keys()]);
+  for (const path of paths) {
+    const reason = files.unsafe(join(root, path), root);
     if (reason !== undefined) {
-      refusals.push({ code: 'unsafe-path', message: `will not write ${change.path}: ${reason}` });
+      refusals.push({ code: 'unsafe-path', message: `will not write ${path}: ${reason}` });
     }
   }
   return { lock, changes, unchanged, merged, refusals, warnings };

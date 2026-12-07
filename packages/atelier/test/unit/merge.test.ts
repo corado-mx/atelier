@@ -3,13 +3,23 @@ import { describe, expect, it } from 'vitest';
 import { foreignClaims, mergeFile, type Entry, type Merged } from '../../src/install/merge.ts';
 import { sha256 } from '../../src/lock.ts';
 
+/**
+ * Builds a hook group in the kit's exact shape.
+ * @param matcher The tool matcher.
+ * @param timeout The timeout.
+ * @returns The group.
+ */
+function guardGroup(matcher: string, timeout = 30) {
+  const args = ['$' + '{CLAUDE_PROJECT_DIR}/.atelier/guard.mjs', '--host', 'claude'];
+  return { matcher, hooks: [{ type: 'command', command: 'node', args, timeout }] };
+}
+
 /** One hook group and one MCP server, as the kit adds them. */
 const HOOK: Entry = {
   kind: 'json-item',
   file: '.claude/settings.json',
   at: ['hooks', 'PreToolUse'],
-  value: { matcher: 'Bash', hooks: [{ type: 'command', args: ['.atelier/guard.mjs'] }] },
-  identity: '.atelier/guard.mjs',
+  value: guardGroup('Bash'),
 };
 const SERVER: Entry = {
   kind: 'json-key',
@@ -69,11 +79,9 @@ describe('mergeFile', () => {
   });
 
   it('never claims, so never removes, an entry the repository already had', () => {
-    const hooks = `${JSON.stringify({ hooks: { PreToolUse: [HOOK.value] } }, null, 2)}\n`;
     const servers = `${JSON.stringify({ mcpServers: { 'atelier-linear': SERVER.value } }, null, 2)}\n`;
     const ignore = 'node_modules/\n/.claude/skills/atelier/\n';
     for (const [text, entry] of [
-      [hooks, HOOK],
       [servers, SERVER],
       [ignore, LINE],
     ] as const) {
@@ -82,6 +90,43 @@ describe('mergeFile', () => {
       expect(added.recorded).toEqual([expect.objectContaining({ preexisting: true })]);
       expect(after).toBe(text);
     }
+  });
+
+  it('owns a guard group it finds already in place, so uninstall never leaves it behind', () => {
+    const user = `${JSON.stringify({ hooks: { PreToolUse: [HOOK.value] } }, null, 2)}\n`;
+    const added = ok(mergeFile(HOOK.file, user, [], [HOOK], false));
+    expect(added.recorded).toEqual([expect.not.objectContaining({ preexisting: true })]);
+    const removed = ok(mergeFile(HOOK.file, added.text, added.recorded, [], false));
+    expect(JSON.parse(removed.text ?? '')).toEqual({ hooks: { PreToolUse: [] } });
+  });
+
+  it('never removes a group that only names the guard path', () => {
+    const lookalike = {
+      matcher: 'Write',
+      hooks: [{ type: 'command', command: 'echo .atelier/guard.mjs' }],
+    };
+    const user = `${JSON.stringify({ hooks: { PreToolUse: [lookalike] } }, null, 2)}\n`;
+    const claim = {
+      kind: 'json-item' as const,
+      file: HOOK.file,
+      at: ['hooks', 'PreToolUse'],
+      hash: sha256(
+        JSON.stringify({
+          hooks: [{ command: 'echo .atelier/guard.mjs', type: 'command' }],
+          matcher: 'Write',
+        }),
+      ),
+    };
+    expect(foreignClaims(user, [claim])).toHaveLength(1);
+    expect(ok(mergeFile(HOOK.file, user, [claim], [], false)).text).toBe(user);
+  });
+
+  it('treats a locked key someone already removed as gone', () => {
+    const first = ok(mergeFile(SERVER.file, '{"mcpServers":{"mine":{}}}', [], [SERVER], false));
+    const removedByHand = '{"mcpServers":{"mine":{}}}';
+    expect(ok(mergeFile(SERVER.file, removedByHand, first.recorded, [], false)).text).toBe(
+      removedByHand,
+    );
   });
 
   it('puts back a changed value under a kit key, and says what it replaced', () => {
@@ -97,7 +142,7 @@ describe('mergeFile', () => {
   it('replaces an edited kit hook group in place, so the guard never runs twice', () => {
     const first = ok(mergeFile(HOOK.file, undefined, [], [HOOK], true));
     const edited = JSON.stringify({
-      hooks: { PreToolUse: [{ matcher: 'Bash|Read', hooks: [{ args: ['.atelier/guard.mjs'] }] }] },
+      hooks: { PreToolUse: [guardGroup('Bash|Read')] },
     });
     const again = ok(mergeFile(HOOK.file, edited, first.recorded, [HOOK], true));
     expect(JSON.parse(again.text ?? '')).toEqual({ hooks: { PreToolUse: [HOOK.value] } });
@@ -107,7 +152,7 @@ describe('mergeFile', () => {
   it('upgrades a kit group an older version wrote without calling it an edit', () => {
     const older: Entry = {
       ...HOOK,
-      value: { matcher: 'Bash', hooks: [{ args: ['.atelier/guard.mjs', 'v1'] }] },
+      value: guardGroup('Bash', 10),
     };
     const first = ok(mergeFile(HOOK.file, undefined, [], [older], true));
     const upgraded = ok(mergeFile(HOOK.file, first.text, first.recorded, [HOOK], true));
@@ -138,7 +183,7 @@ describe('mergeFile', () => {
   it('carries the containers it created over a run that changes the entry', () => {
     const older: Entry = {
       ...HOOK,
-      value: { matcher: 'Read', hooks: [{ args: ['.atelier/guard.mjs'] }] },
+      value: guardGroup('Read'),
     };
     const first = ok(mergeFile(HOOK.file, '{}\n', [], [older], false));
     expect(first.recorded[0]?.owns).toBe(2);

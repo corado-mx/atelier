@@ -6,7 +6,7 @@
 // dependency on it. The bundle inlines these builders, so a source import is enough.
 import { antigravityHooks, claudeHooks } from '../../../guard/src/registrations.ts';
 import type { Profile } from '../kit/profiles.ts';
-import { GUARD_FILE, KIT_IGNORE_LINES, SHARED_FILES } from '../lock.ts';
+import { KIT_IGNORE_LINES, KIT_MCP_KEYS, SHARED_FILES } from '../lock.ts';
 import type { Entry, Json } from './merge.ts';
 
 /** Guard profiles, in the guard's own names. */
@@ -24,7 +24,9 @@ const GUARD_PROFILES: Readonly<Record<Profile, GuardProfiles>> = {
  * MCP servers the kit ships: only servers safe to start unattended, with no secret in them. Keys
  * start with `atelier-`, so they never take over a server of the user's own.
  */
-const MCP_SERVERS: Readonly<Record<string, { claude: Json; antigravity: Json }>> = {
+const MCP_SERVERS: Readonly<
+  Record<(typeof KIT_MCP_KEYS)[number], { claude: Json; antigravity: Json }>
+> = {
   'atelier-linear': {
     claude: { type: 'http', url: 'https://mcp.linear.app/mcp' },
     antigravity: { serverUrl: 'https://mcp.linear.app/mcp' },
@@ -45,7 +47,6 @@ function claudeEntries(file: string, guardPath: string, profiles: GuardProfiles)
       file,
       at: ['hooks', event],
       value: asJson(group),
-      identity: GUARD_FILE,
     })),
   );
 }
