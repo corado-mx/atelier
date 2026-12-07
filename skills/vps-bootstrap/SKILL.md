@@ -44,10 +44,26 @@ Run each step, check it, and record the output before the next one.
    `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`, and compare it with the fingerprint the first
    `ssh root@<public-ip>` shows. Accept only on a match.
 3. **Create the admin user** with the `ansible-change` steps, over public SSH as root: a user in
-   `wheel` with the admin's key and sudo, then the `selinux` role from `server-hardening`. Log in as
-   that user from a new session before going on.
+   `wheel` with the admin's key, and a sudoers drop-in that lets that user run sudo without a
+   password (the user has none), then the `selinux` role from `server-hardening`:
+
+   ```yaml
+   - name: Let the admin use sudo without a password
+     ansible.builtin.copy:
+       content: "{{ admin_user_name }} ALL=(ALL:ALL) NOPASSWD: ALL\n"
+       dest: /etc/sudoers.d/90-admin
+       owner: root
+       group: root
+       mode: '0440'
+       validate: /usr/sbin/visudo -cf %s
+   ```
+
+   From a new session, `ssh <admin>@<public-ip> sudo -n true` must exit 0. If it does not, fix it
+   here: step 4 turns root login off, and then this user is the only way to become root.
+
 4. **Turn on key-only SSH** with the `ssh_hardening` role from `server-hardening` (no passwords, no
-   root), still over public SSH. Prove a new session as the admin with passwords off.
+   root), still over public SSH, only after step 3's `sudo -n true` passed. Prove a new session as
+   the admin with passwords off, and run `sudo -n true` in it again.
 5. **Join the tailnet** with the Tailscale role in
    [references/tailscale-join.md](references/tailscale-join.md): the pinned package from Tailscale's
    stable repository, then one `tailscale up` with the auth key from `bws run --`. Later changes

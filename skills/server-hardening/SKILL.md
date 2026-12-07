@@ -23,12 +23,12 @@ one control per run, with a way back into the server ready before it starts. Sta
 
 ## Required inputs
 
-| Input                                                                  | If absent                                       |
-| ---------------------------------------------------------------------- | ----------------------------------------------- |
-| The control and the finding it closes                                  | Write the plan and the role; do not run it      |
-| Recovery access: the provider's console, and a second open SSH session | Change nothing in SSH, firewalld or SELinux     |
-| Tailnet SSH proven (`vps-bootstrap`, step 7)                           | Keep `firewall_public_ssh: true`; close nothing |
-| A person's approval of the `--check --diff` output                     | Stop after the preview                          |
+| Input                                                                            | If absent                                       |
+| -------------------------------------------------------------------------------- | ----------------------------------------------- |
+| The control and the finding it closes                                            | Write the plan and the role; do not run it      |
+| Recovery access: provider recovery mode confirmed, and a second open SSH session | Change nothing in SSH, firewalld or SELinux     |
+| Tailnet SSH proven (`vps-bootstrap`, step 7)                                     | Keep `firewall_public_ssh: true`; close nothing |
+| A person's approval of the `--check --diff` output                               | Stop after the preview                          |
 
 Without these, write the role and the exact commands for an operator, and leave the finding open.
 Never call a control done before its check passes.
@@ -36,13 +36,18 @@ Never call a control done before its check passes.
 ## Steps
 
 1. **Read the host's state**, without changing it, through a check-mode run or read-only commands:
-   `getenforce`, `sshd -T`, `firewall-cmd --get-active-zones`, `firewall-cmd --zone=public
---list-all`, `ls /etc/ssh/sshd_config.d/`, `systemctl is-enabled dnf-automatic.timer`.
-2. **Confirm recovery access.** Name it in the change: the provider's browser console works, and a
-   second SSH session stays open until the new state is proven from a third, new session.
+   `getenforce`, `sshd -T`, `firewall-cmd --get-active-zones`,
+   `firewall-cmd --zone=public --list-all`, `ls /etc/ssh/sshd_config.d/`,
+   `systemctl is-enabled dnf-automatic.timer`.
+2. **Confirm recovery access.** Name it in the change: the provider's recovery mode (Hostinger boots
+   a rescue system with the server's disk, so it needs no SSH) was started and reached the disk for
+   this server, and a second SSH session stays open until the new state is proven from a third, new
+   session. A browser console may itself run over SSH; it does not count. See `vps-bootstrap`'s
+   lockout reference for the check and the way back in.
 3. **Write or change one role** (one control), from the references below.
-4. **Run it** through the `ansible-change` steps: syntax check, lint, `--check --diff`, approval, the
-   real run with `--tags <control>`, the second run with no changes.
+4. **Run it** through the `ansible-change` steps, passing the same `--tags <control>` to every
+   command: the syntax check, the `--check --diff` preview, the real run and the second run. Lint,
+   then approval of that preview, as usual.
 5. **Prove access and the control**, from a new session, before closing the old one (see Check).
 6. **Roll back on any failure**: revert the role, run again, and stop. Do not start the next control.
 
@@ -65,10 +70,11 @@ Tailscale does at boot.
   a boolean (`seboolean`) or a port type (`seport`), after reading `ausearch -m AVC` and
   `audit2why`. `audit2allow` modules need a person's review.
 - If `getenforce` prints `Disabled`, turning SELinux on needs a relabel and a reboot: its own change,
-  with the console open.
+  with recovery mode confirmed first.
 - SSH settings live in one drop-in, `00-hardening.conf`. Never define a keyword in two drop-ins.
-- The RHEL `sshd` unit reloads without testing the config, so a task runs `sshd -t` on the full
-  config before the reload handler fires.
+- The RHEL `sshd` unit reloads without testing the config, and a reload re-reads every file, so a bad
+  file stops sshd at the reload. The full `sshd -t` runs before the handler fires, and on failure a
+  `rescue` block puts the previous drop-in back.
 - Public SSH closes through one variable, `firewall_public_ssh: false`, set only after tailnet SSH
   is proven. Nothing else removes it.
 - Never `firewall-cmd --reload` while a runtime-only change is pending: it discards that change.

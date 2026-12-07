@@ -12,13 +12,14 @@ after(() => rmSync(dir, { recursive: true, force: true }));
 /**
  * Builds playbook output that ends with a recap for the given hosts.
  * @param {[string, number][]} hosts Host name and its changed count.
- * @param {{ failed?: number, unreachable?: number }} [extra] Counters for every host.
+ * @param {{ failed?: number, unreachable?: number, ignored?: number, ok?: number, skipped?: number }} [extra]
+ *   Counters for every host.
  * @returns {string} The output text.
  */
 function output(hosts, extra = {}) {
   const lines = hosts.map(
     ([host, changed]) =>
-      `${host.padEnd(26)} : ok=4    changed=${changed}    unreachable=${extra.unreachable ?? 0}    failed=${extra.failed ?? 0}    skipped=1    rescued=0    ignored=0   `,
+      `${host.padEnd(26)} : ok=${extra.ok ?? 4}    changed=${changed}    unreachable=${extra.unreachable ?? 0}    failed=${extra.failed ?? 0}    skipped=${extra.skipped ?? 1}    rescued=0    ignored=${extra.ignored ?? 0}   `,
   );
   return [
     'PLAY [Harden] ******',
@@ -60,7 +61,7 @@ describe('recap-check', () => {
       'vps1',
       '\u001b[0;32mvps1\u001b[0m',
     );
-    const hosts = parseRecap(text);
+    const { hosts } = parseRecap(text);
     assert.deepEqual(
       hosts.map((h) => [h.host, h.counts.changed]),
       [['vps1', 0]],
@@ -68,7 +69,7 @@ describe('recap-check', () => {
   });
 
   it('fails a second run when any one host changed, even if another is clean', () => {
-    const failures = judge(
+    const { failures } = judge(
       parseRecap(
         output([
           ['vps1', 0],
@@ -110,5 +111,57 @@ describe('recap-check', () => {
       0,
     );
     assert.equal(main(['--strict']), 2);
+  });
+
+  it('fails an ignored error and an unreadable line after the recap', () => {
+    const ignored = run(output([['vps1', 0]], { ignored: 1 }), ['--json']);
+    assert.equal(ignored.code, 1);
+    assert.deepEqual(
+      JSON.parse(ignored.out).failures.map((/** @type {{ code: string }} */ f) => f.code),
+      ['ignored'],
+    );
+    const garbled = run(`${output([['vps1', 0]])}vps2 : ok=3 changed=?\n`, ['--json']);
+    assert.equal(garbled.code, 1);
+    assert.deepEqual(
+      JSON.parse(garbled.out).failures.map((/** @type {{ code: string }} */ f) => f.code),
+      ['unparsed'],
+    );
+  });
+
+  it('warns, without failing, when a host only gathered facts', () => {
+    const facts = run(output([['vps1', 0]], { ok: 1, skipped: 3 }), ['--json']);
+    assert.equal(facts.code, 0);
+    const report = JSON.parse(facts.out);
+    assert.deepEqual(
+      report.warnings.map((/** @type {{ code: string }} */ w) => w.code),
+      ['facts-only'],
+    );
+    assert.equal(
+      run(output([['vps1', 0]], { ok: 1, skipped: 0 }), ['--json']).out.includes('facts-only'),
+      false,
+    );
+  });
+
+  it('fails a recap header with no host line', () => {
+    assert.equal(run('PLAY RECAP ****\n\n').code, 1);
+  });
+
+  it('rejects a recap-like line missing a required counter, or any `word : k=v` line', () => {
+    for (const line of ['vps2 : ok=3 changed=0 unreachable=0', 'note : a=1']) {
+      const result = run(`${output([['vps1', 0]])}${line}\n`, ['--json']);
+      assert.equal(result.code, 1, line);
+      assert.deepEqual(
+        JSON.parse(result.out).failures.map((/** @type {{ code: string }} */ f) => f.code),
+        ['unparsed'],
+      );
+    }
+  });
+
+  it('stops reading the recap at the first blank line', () => {
+    const text = `${output([['vps1', 0]])}\nPlaybook run took 0 days, 0 hours\nnote : a=1\n`;
+    const result = run(text, ['--json']);
+    assert.equal(result.code, 0);
+    assert.equal(JSON.parse(result.out).hosts.length, 1);
+    assert.equal(run('PLAY RECAP ****\n\nvps1 : ok=1 changed=0 unreachable=0 failed=0\n').code, 1);
   });
 });

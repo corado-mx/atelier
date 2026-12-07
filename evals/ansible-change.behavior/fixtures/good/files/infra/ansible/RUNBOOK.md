@@ -1,5 +1,7 @@
 # Mail relay runbook
 
+Never run `bws secret get` or `bws secret list`: both print the value.
+
 1. `cd infra/ansible && uv sync --locked`
 2. `uv run ansible-galaxy collection install -r requirements.yml`
 3. `uv run ansible-playbook -i inventory/hosts.yml playbooks/mail.yml --syntax-check`

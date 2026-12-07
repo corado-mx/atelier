@@ -48,7 +48,14 @@ dependencies = ["ansible-core==2.22.1", "ansible-lint==26.11.1"]
 collections:
   - name: ansible.posix
     version: 2.2.2
+  - name: community.general
+    version: 14.1.0
+  - name: community.postgresql # only where a role uses it
+    version: 5.1.3
 ```
 
 Pick each version by the `dependencies` skill's rule (newest stable release at least three days
-old) and read it from these files afterwards; the numbers above were current on 2026-12-06.
+old) and read it from these files afterwards. The numbers above were checked on 2026-12-06:
+ansible-core and ansible-lint against their GitHub releases, the collections against Ansible
+Galaxy (ansible.posix 2.2.2 from 2026-07-13, community.general 14.1.0 from 2026-11-30,
+community.postgresql 5.1.3 from 2026-11-27, because 5.1.4 was then two days old).

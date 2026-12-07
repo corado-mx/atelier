@@ -12,7 +12,7 @@ only what the internet needs, and loses `ssh` only after SSH over the tailnet is
 - AlmaLinux's public zone ships with `ssh`, `dhcpv6-client` and `cockpit`. Cockpit is not needed on
   a server managed by Ansible.
 - Removing `ssh` from the public zone before tailnet SSH works locks you out until the provider's
-  console is used.
+  recovery mode is used.
 
 ## Wrong
 
@@ -49,6 +49,14 @@ only what the internet needs, and loses `ssh` only after SSH over the tailnet is
 
 - name: Load the tailnet zone before changing the public zone
   ansible.builtin.meta: flush_handlers
+
+- name: Remove cockpit from the public zone
+  ansible.posix.firewalld:
+    zone: public
+    service: cockpit
+    permanent: true
+    immediate: true
+    state: disabled
 
 - name: Allow Tailscale direct connections
   ansible.posix.firewalld:

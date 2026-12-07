@@ -12,8 +12,9 @@ by a Caddy DNS module for an own-domain name.
   the DNS-01 challenge. The stock Caddy binary does this with no module and no token.
 - An own-domain tailnet name (`app.int.example.com`) needs DNS-01 against the domain's DNS host,
   which needs a `caddy-dns` module, so a custom Caddy build instead of the checked upstream binary.
-  On 2026-12-06 no module for Hostinger DNS lived in the `caddy-dns` organization; the ones on
-  GitHub were small third-party repositories. Adopting one is a person's decision.
+  Checked on 2026-12-06: none of the 108 repositories in the `caddy-dns` GitHub organization was
+  for Hostinger, and a GitHub search found two third-party modules, with 2 stars and 0 stars.
+  Adopting one is a person's decision.
 - Every issued certificate is published in Certificate Transparency logs, so a `.ts.net`
   certificate makes the tailnet's name public. Machine names in it should say nothing sensitive.
 

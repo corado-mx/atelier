@@ -224,6 +224,35 @@ describe('checkCases', () => {
     assert.deepEqual(codes(root), ['folder-name', 'frontmatter-dashes', 'folder-name']);
   });
 
+  it('finds frontmatter a YAML parser rejects: an apostrophe in a single-quoted value', () => {
+    const { root, put } = plugin();
+    cleanSkill(put, 'note-taker');
+    put(
+      'evals/note-taker.near-miss/prompt.md',
+      "---\ndescription: 'Must not load: the project's notes.'\nmax_turns: 6\nallowed_tools: [Read, Skill]\ntags: [trigger]\n---\n\nWrite release notes for v2.\n",
+    );
+    assert.deepEqual(codes(root), ['bad-frontmatter']);
+    put(
+      'evals/note-taker.near-miss/prompt.md',
+      "---\ndescription: 'Must not load: the project''s notes.'\nmax_turns: 6\nallowed_tools: [Read, Skill]\ntags: [trigger]\n---\n\nWrite release notes for v2.\n",
+    );
+    assert.deepEqual(codes(root), []);
+  });
+
+  it('finds a plain frontmatter value with ": " and a double-quoted value left open', () => {
+    const { root, put } = plugin();
+    cleanSkill(put, 'note-taker');
+    put(
+      'evals/note-taker.near-miss/graders/skill-not-fired.md',
+      '---\ntype: tool_used\ntool: Skill\ninput_match: "skill\nmin: 0\nmax: 0\narm: both\n---\n',
+    );
+    put(
+      'evals/note-taker.should-trigger/prompt.md',
+      '---\ndescription: Should load: notes\nmax_turns: 6\nallowed_tools: [Read, Skill]\ntags: [trigger]\n---\n\nPlease tidy my meeting notes.\n',
+    );
+    assert.deepEqual(codes(root), ['bad-frontmatter', 'bad-frontmatter']);
+  });
+
   it('finds an anchored grader whose text sits inside a prompt line', () => {
     const { root, put } = plugin();
     cleanSkill(put, 'note-taker');

@@ -41,7 +41,11 @@ resource "hostinger_vps_post_install_script" "join" {
   check_mode: false
 
 - name: Join the tailnet once
-  when: (tailscale_status.stdout | default('{}') | from_json).BackendState | default('') != 'Running'
+  # rc first: on a fresh host, and in --check before the package exists, the command fails with
+  # empty output, which from_json cannot read.
+  when: >-
+    tailscale_status.rc != 0
+    or (tailscale_status.stdout | default('{}', true) | from_json).BackendState | default('') != 'Running'
   block:
     - name: Write the auth key to memory-backed storage
       ansible.builtin.copy:

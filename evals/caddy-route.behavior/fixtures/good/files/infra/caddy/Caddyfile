@@ -1,18 +1,18 @@
 {
-	email ops@example.com
+	email ops@example.org
 }
 
-docs.example.com {
-	reverse_proxy 127.0.0.1:4100
+wiki.example.org {
+	reverse_proxy 127.0.0.1:8181
 }
 
-# app: status (public)
-status.example.com {
-	reverse_proxy 127.0.0.1:3001
+# app: uptime (public)
+uptime.example.org {
+	reverse_proxy 127.0.0.1:7301
 }
 
-# app: pgadmin (tailnet only)
-vps1.tail1234.ts.net {
-	bind 100.101.102.103 [fd7a:115c:a1e0::1234]
-	reverse_proxy 127.0.0.1:5050
+# app: adminer (tailnet only)
+node7.tail5678.ts.net {
+	bind 100.88.12.34 [fd7a:115c:a1e0::8834]
+	reverse_proxy 127.0.0.1:8088
 }

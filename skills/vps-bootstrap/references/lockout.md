@@ -37,5 +37,9 @@ and keep a working session open until the new path is proven.
 2. Undo the change that broke access, on the mounted disk. For a closed public zone, add
    `<service name="ssh"/>` back to `etc/firewalld/zones/public.xml`. For a bad SSH drop-in, move
    `etc/ssh/sshd_config.d/00-hardening.conf` aside.
-3. Stop recovery mode, boot normally, log in, and fix the cause with the `ansible-change` steps, so
+3. Relabel what you touched: a file created or replaced from the rescue system has no SELinux
+   label, and with SELinux enforcing, firewalld or sshd may be denied reading it at boot. Run
+   `touch <mnt>/.autorelabel` (where `<mnt>` is the mount point) so the next boot relabels the disk;
+   it takes a few extra minutes.
+4. Stop recovery mode, boot normally, log in, and fix the cause with the `ansible-change` steps, so
    the repository and the server agree again. Then repeat the bootstrap from the step that failed.

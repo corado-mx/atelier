@@ -22,6 +22,7 @@ SELinux roles, and `bws-secrets` covers secret injection in depth.
 | Restarting a service in a task                               | A handler, notified only when its file changed                   |
 | `dnf install ansible-core` (2.16 on AlmaLinux 10)            | ansible-core from PyPI, pinned and locked with `uv`              |
 | `grep changed=0` on the recap                                | `recap-check.mjs`: every host must report `changed=0`            |
+| `bws secret get` or `bws secret list` (prints the value)     | `bws run --`; check presence with `test -n`, never print it      |
 
 ## Steps
 
@@ -38,7 +39,10 @@ SELinux roles, and `bws-secrets` covers secret injection in depth.
 4. **Keep secrets out.** Variables hold secret _names_, never values. Values reach the run as
    environment variables from `bws run --` and are read with
    `lookup('ansible.builtin.env', 'NAME')`. Every task that touches one sets `no_log: true`; a
-   template that renders one sets `diff: false`. See [references/secrets.md](references/secrets.md).
+   template that renders one sets `diff: false`. Never run `bws secret get` or `bws secret list`:
+   they print values. To confirm a secret exists without seeing it, run
+   `bws run -- sh -c 'test -n "$NAME"'` (exit 0 means present). See
+   [references/secrets.md](references/secrets.md).
 5. **Check statically**, from `infra/ansible/`:
 
    ```sh
@@ -78,8 +82,9 @@ SELinux roles, and `bws-secrets` covers secret injection in depth.
 - One concern per change: do not mix a hardening control with an app deploy in one run.
 - Handlers restart or reload; tasks never `state: restarted`. Use `reload` where the service
   supports it.
-- Validate config files before they land: `validate:` on `template`/`copy` (for example
-  `sshd -t -f %s`, `caddy validate --config %s --adapter caddyfile`).
+- Validate config files before they land: `validate:` on `template`/`copy`, with the absolute
+  path of the binary, because sudo's `secure_path` may not include it (for example
+  `/usr/sbin/sshd -t -f %s`, `/usr/local/bin/caddy validate --config %s --adapter caddyfile`).
 - Never set `host_key_checking = False`; add the host key to `known_hosts` once, from a trusted path.
 - Never run ad-hoc `ansible -m shell` or `-m command` against a server; write a task.
 - Lint config: `profile: production`, `strict: true`, `offline: true`, and `no-log-password`
@@ -97,5 +102,7 @@ The change is done when all of these pass, in order:
 | Real run through `recap-check.mjs --changes-allowed`  | exit 0                                 |
 | Second run through `recap-check.mjs`                  | exit 0: every host `changed=0`         |
 
-`recap-check.mjs` exits 1 and names each host that changed, failed or was unreachable, or reports
-that no recap was printed; `--json` prints the same as JSON.
+`recap-check.mjs` exits 1 and names each host that changed, failed, ignored an error or was
+unreachable, and fails when no recap was printed or a line after `PLAY RECAP` does not parse. It
+warns, without failing, when a host only gathered facts (its tasks were probably skipped by tags or
+conditions). `--json` prints the same as JSON.

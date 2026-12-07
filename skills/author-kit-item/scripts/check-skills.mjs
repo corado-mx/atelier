@@ -13,27 +13,45 @@ export const LIMITS = { maxLines: 200, maxBytes: 20000, maxDescription: 1023, ma
 /** The hub skill whose routing table must list every other skill. */
 export const HUB_SKILL = 'using-atelier';
 
+/** Machine-wide top folders that a skill must not name, unless a waiver allows some of them. */
+export const SYSTEM_FOLDERS = ['tmp', 'etc', 'var', 'opt', 'usr', 'private', 'mnt', 'srv'];
+
+/**
+ * Builds the pattern that flags a path starting at one of the given top folders.
+ * @param {string[]} folders Top folder names.
+ * @returns {RegExp} The pattern.
+ */
+function systemFolderPattern(folders) {
+  return new RegExp(`(^|[\\s"'\`(=])\\/(?:${folders.join('|')})\\/`, 'm');
+}
+
 /** Text patterns that point at a personal, home or machine-wide path. */
 export const PATH_PATTERNS = [
   { name: 'home shorthand', pattern: /(^|[\s"'`(=])~[\\/]/m },
   { name: 'home variable', pattern: /\$\{?HOME\}?|%USERPROFILE%|%APPDATA%|%HOMEPATH%/ },
-  { name: 'user folder', pattern: /(^|[^\w.-])\/(?:home|Users|root)\//m },
-  { name: 'system folder', pattern: /(^|[\s"'`(=])\/(?:tmp|etc|var|opt|usr|private|mnt|srv)\//m },
+  {
+    // A home folder anywhere in a path: /home/x, /var/home/x, /mnt/c/Users/x; and /root/ at the start.
+    name: 'user folder',
+    pattern: /(^|[^\w.-])(?:\/[\w.-]+)*\/(?:home|Users)\/|(^|[^\w.-])\/root\//m,
+  },
+  { name: 'system folder', pattern: systemFolderPattern(SYSTEM_FOLDERS) },
   { name: 'Windows drive', pattern: /(^|[^\w])[A-Za-z]:\\/m },
 ];
 
 /**
- * Rules a skill may waive with a `# allow: <rule> <reason>` line in its SKILL.md frontmatter, and
- * the path pattern each one replaces. `server-paths` is for skills that configure a server, whose
- * text must name the target host's folders (`/etc/ssh/...`); temporary and private folders stay
- * flagged.
+ * Rules a skill may waive with a `# allow: <rule> <reason>` line in its SKILL.md frontmatter.
+ * `server-paths` is for skills that configure a server, whose text must name the target host's
+ * folders: it allows paths under `/etc/`, `/usr/`, `/var/` (including `/var/tmp/`), `/srv/` and
+ * `/run/`. `/tmp/`, `/private/`, `/opt/` and `/mnt/` stay flagged, and so do home folders.
  */
 export const SKILL_WAIVERS = new Map([
   [
     'server-paths',
     {
       replaces: 'system folder',
-      pattern: /(^|[\s"'`(=])\/(?:tmp|private)\//m,
+      pattern: systemFolderPattern(
+        SYSTEM_FOLDERS.filter((folder) => !['etc', 'usr', 'var', 'srv', 'run'].includes(folder)),
+      ),
     },
   ],
 ]);

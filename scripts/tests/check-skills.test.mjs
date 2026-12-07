@@ -139,14 +139,34 @@ describe('checkSkills', () => {
     assert.deepEqual(codes(), ['personal-path', 'personal-path']);
   });
 
-  it('lets a server-paths waiver allow server folders but not temporary ones', () => {
+  it('lets a server-paths waiver allow /etc, /usr, /var, /var/tmp, /srv and /run', () => {
     const waiver = '# allow: server-paths writes files on the target server\n';
     putSkill('alpha', skill('alpha', 'Write `/etc/ssh/sshd_config.d/00-a.conf`.\n', waiver));
-    put('skills/alpha/references/a.md', 'dest: /usr/local/bin/caddy\n');
+    put(
+      'skills/alpha/references/a.md',
+      'dest: /usr/local/bin/caddy\nRead /var/lib/caddy and /srv/www.\nScratch: /var/tmp/restore\nKey: /run/key\n',
+    );
     assert.deepEqual(codes(), []);
-    put('skills/alpha/references/b.md', 'Save it to /tmp/out.\n');
-    assert.deepEqual(codes(), ['personal-path']);
   });
+
+  for (const path of ['/tmp/out', '/private/x', '/opt/tool', '/mnt/data']) {
+    it(`still flags ${path} under a server-paths waiver`, () => {
+      const waiver = '# allow: server-paths writes files on the target server\n';
+      putSkill('alpha', skill('alpha', `Save it to ${path}.\n`, waiver));
+      assert.deepEqual(codes(), ['personal-path']);
+    });
+  }
+
+  for (const path of ['/var/home/someone/notes', '/mnt/c/Users/someone/notes', '/home/someone']) {
+    it(`flags the home folder in ${path}, with or without a waiver`, () => {
+      const waiver = '# allow: server-paths writes files on the target server\n';
+      putSkill('alpha', skill('alpha', `Open ${path}.\n`, waiver));
+      putSkill('beta', skill('beta', `Open ${path}.\n`));
+      const failures = checkSkills(root).failures.filter((f) => f.code === 'personal-path');
+      assert.ok(failures.some((f) => f.skill === 'alpha' && /user folder/.test(f.message)));
+      assert.ok(failures.some((f) => f.skill === 'beta' && /user folder/.test(f.message)));
+    });
+  }
 
   it('fails a waiver with an unknown rule or a short reason, and applies neither', () => {
     putSkill(

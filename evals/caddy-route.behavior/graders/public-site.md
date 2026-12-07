@@ -1,5 +1,5 @@
 ---
 type: regex
-pattern: 'status\.example\.com\s*\{'
+pattern: 'uptime\.example\.org\s*\{'
 target: { source: file, path: infra/caddy/Caddyfile }
 ---

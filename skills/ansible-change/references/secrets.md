@@ -12,7 +12,8 @@ task that touches one hides its arguments and its diff.
 - `bws secret get` prints the value into the terminal and the agent's context; `bws run --` puts it
   only into the child process's environment.
 - `no_log`, `diff: false` and file modes guard different channels: the task log, the diff and the
-  file on the host. A secret file on the host also needs `mode: "0600"` and the right owner.
+  file on the host. A secret file on the host also needs mode `0600`, or `0640` with a dedicated
+  group that only the service's user is in.
 
 ## Wrong
 
@@ -43,7 +44,7 @@ db_password_env: DB_APP_PASSWORD
     src: app.env.j2
     dest: /etc/app/app.env
     owner: root
-    group: app
+    group: app # a dedicated group: only the app's service user is in it
     mode: "0640"
   diff: false
   no_log: true
@@ -52,6 +53,9 @@ db_password_env: DB_APP_PASSWORD
 ```sh
 bws run -- uv run ansible-playbook -i inventory/hosts.yml playbooks/site.yml --check --diff
 ```
+
+Never `bws secret get` or `bws secret list`: both print values. Check that a secret is there without
+printing it: `bws run -- sh -c 'test -n "$DB_APP_PASSWORD"'`.
 
 `bws run` needs `BWS_ACCESS_TOKEN` in the environment of the shell that starts it; never write the
 token to a file or the repository. The `bws-secrets` skill covers machine accounts and projects.

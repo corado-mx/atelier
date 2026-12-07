@@ -12,14 +12,14 @@ from the `infra-ops` skill when the change spans more than Caddy.
 
 ## The mistakes this skill prevents
 
-| Mistake                                                                      | Instead                                                         |
-| ---------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| A tailnet-only host on `:443` of every address, behind a `remote_ip` matcher | `bind` to the tailnet addresses: nothing listens publicly       |
-| HTTP-01 or TLS-ALPN for a tailnet name (ports closed to the internet)        | The `.ts.net` name, whose certificate tailscaled supplies       |
-| `systemctl restart caddy`                                                    | `systemctl reload caddy`: graceful, and a bad config is refused |
-| Shipping a Caddyfile nobody validated                                        | `caddy validate` and `caddy fmt --diff` first                   |
-| `dnf install caddy` from EPEL (a minor version behind)                       | The pinned upstream release, checked against its SHA-512        |
-| The app published on `0.0.0.0`                                               | The app listens on `127.0.0.1:<port>`; only Caddy faces out     |
+| Mistake                                                                      | Instead                                                              |
+| ---------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| A tailnet-only host on `:443` of every address, behind a `remote_ip` matcher | `bind` to the tailnet addresses: nothing listens publicly            |
+| HTTP-01 or TLS-ALPN for a tailnet name (ports closed to the internet)        | The `.ts.net` name, whose certificate tailscaled supplies            |
+| `systemctl restart caddy`                                                    | `systemctl reload caddy`: graceful, and a bad config is refused      |
+| Shipping a Caddyfile nobody validated                                        | `caddy validate` and `caddy fmt --diff` first                        |
+| `dnf install caddy` from EPEL (a minor version behind)                       | The pinned upstream release: signed checksums file, then its SHA-512 |
+| The app published on `0.0.0.0`                                               | The app listens on `127.0.0.1:<port>`; only Caddy faces out          |
 
 ## Steps
 
@@ -45,7 +45,8 @@ from the `infra-ops` skill when the change spans more than Caddy.
    ```
 
    A tailnet-only block always has `bind` with the tailnet addresses. More tailnet apps share the
-   machine's `.ts.net` name by port (`vps1.tail0000.ts.net:8443`) or by path (`handle_path`).
+   machine's `.ts.net` name, each in its own block on its own port (`vps1.tail0000.ts.net:8443`),
+   never as a path inside another app's block.
    See [references/tailnet-hosts.md](references/tailnet-hosts.md).
 
 4. **Pick the certificate** by host kind, from [references/tls.md](references/tls.md): ACME for a
@@ -64,7 +65,8 @@ from the `infra-ops` skill when the change spans more than Caddy.
    `caddy fmt --overwrite`.
 
 7. **Deploy** through the `ansible-change` steps. The `caddy` role's template task carries
-   `validate: caddy validate --config %s --adapter caddyfile` and notifies a handler with
+   `validate: /usr/local/bin/caddy validate --config %s --adapter caddyfile` (the absolute path:
+   sudo's `secure_path` may not include `/usr/local/bin`) and notifies a handler with
    `state: reloaded`. Never restart Caddy for a config change.
 8. **Probe** the route (see Check).
 
@@ -72,7 +74,7 @@ Installing or upgrading Caddy itself: [references/install.md](references/install
 
 ## Rules
 
-- One site block per app; never two apps in one block.
+- One site block per app; never two apps in one block, so no `handle_path` split between apps.
 - Apps listen on `127.0.0.1` (Podman `PublishPort=127.0.0.1:<port>:<port>`), never on all addresses.
 - A tailnet-only host never appears without `bind`, and its name never resolves to the public IP.
 - Caddy starts after `tailscaled`, and `net.ipv4.ip_nonlocal_bind=1` plus
