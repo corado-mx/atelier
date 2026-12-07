@@ -7,8 +7,11 @@
 // changes an attribute that wipes or replaces it (for `hostinger_vps`: `template_id` reinstalls
 // the OS; `plan`, `data_center_id` and `password` force a new server); and when it is created,
 // unless `--allow-create <address>` names it (the first provisioning, after a person says yes).
-// `--protect` and `--allow-create` match a type, an address, an address without its instance key
-// (`addr` matches `addr[0]` and `addr["x"]`) and an address inside any module (`module.x.addr`).
+// `--protect` matches a type, an address, an address without its instance key (`addr` matches
+// `addr[0]` and `addr["x"]`) and an address inside any module (`module.x.addr`).
+// `--allow-create` takes one full instance address exactly as the plan prints it
+// (`hostinger_vps.web`, `hostinger_vps.web[0]`, `module.x.hostinger_vps.web`) and allows that one
+// create only; a type or any other partial form is a usage error, so no flag allows several servers.
 // Usage: node plan-summary.mjs <plan-file> [--protect <address-or-type>]...
 //          [--allow-create <address>]... [--tofu <bin>] [--json]
 //        node plan-summary.mjs --from-json <show-json-file> [same options]   (tests)
@@ -83,6 +86,18 @@ export function addressForms(address) {
 }
 
 /**
+ * Tells whether a value is a full resource instance address: an optional module path, a type and
+ * a name, and an optional instance key. A type alone, a wildcard or a module alone is not.
+ * @param {string} value The value.
+ * @returns {boolean} True for an instance address.
+ */
+export function isInstanceAddress(value) {
+  return /^(?:module\.[A-Za-z_][\w-]*(?:\[[^\]]+\])?\.)*(?!module\.)[a-z][a-z0-9_]*\.[A-Za-z_][\w-]*(?:\[[^\]]+\])?$/.test(
+    value,
+  );
+}
+
+/**
  * Tells whether a change matches any entry of a list of types and addresses.
  * @param {{ address: string, type: string }} change The change.
  * @param {Set<string>} list Types and addresses.
@@ -150,6 +165,8 @@ export function readChanges(plan) {
 export function summarize(changes, errored, protect, sha256, allowCreate = []) {
   const guarded = new Set([...DEFAULT_PROTECTED_TYPES, ...protect]);
   const creatable = new Set(allowCreate);
+  /** @type {Set<string>} */
+  const usedCreates = new Set();
   /** @type {Record<string, number>} */
   const counts = { create: 0, update: 0, replace: 0, delete: 0, forget: 0, read: 0, 'no-op': 0 };
   /** @type {Summary['removals']} */
@@ -169,8 +186,13 @@ export function summarize(changes, errored, protect, sha256, allowCreate = []) {
         kind: 'wiping update',
         attributes: change.wipes,
       });
-    } else if (kind === 'create' && isProtected && !matches(change, creatable)) {
-      protectedHits.push({ address: change.address, kind: 'create' });
+    } else if (kind === 'create' && isProtected) {
+      // Exact instance address only: one flag, one create.
+      if (creatable.has(change.address) && !usedCreates.has(change.address)) {
+        usedCreates.add(change.address);
+      } else {
+        protectedHits.push({ address: change.address, kind: 'create' });
+      }
     }
   }
   return {
@@ -228,9 +250,16 @@ export function main(argv) {
     const arg = argv[i];
     if (arg === '--json') json = true;
     else if (arg === '--protect' && argv[i + 1] !== undefined) protect.push(argv[++i] ?? '');
-    else if (arg === '--allow-create' && argv[i + 1] !== undefined)
-      allowCreate.push(argv[++i] ?? '');
-    else if (arg === '--tofu' && argv[i + 1] !== undefined) tofu = argv[++i] ?? 'tofu';
+    else if (arg === '--allow-create' && argv[i + 1] !== undefined) {
+      const address = argv[++i] ?? '';
+      if (!isInstanceAddress(address)) {
+        process.stderr.write(
+          `--allow-create needs one full resource instance address as the plan prints it, not ${JSON.stringify(address)}\n`,
+        );
+        return 2;
+      }
+      allowCreate.push(address);
+    } else if (arg === '--tofu' && argv[i + 1] !== undefined) tofu = argv[++i] ?? 'tofu';
     else if (arg === '--from-json' && argv[i + 1] !== undefined) fromJson = argv[++i];
     else if (!arg?.startsWith('--') && planFile === undefined) planFile = arg;
     else {

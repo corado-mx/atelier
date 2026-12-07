@@ -30,6 +30,7 @@ yes | tofu apply
 bws run -- tofu plan -input=false -lock-timeout=5m -out=tfplan
 bws run -- node <opentofu-skill-folder>/scripts/plan-summary.mjs tfplan --json
 # The person reads `tofu show tfplan` and the summary, and approves the printed sha256.
+sha256sum tfplan   # must equal the approved sha256; if not, stop and plan again
 bws run -- tofu apply -input=false -lock-timeout=5m tfplan
 
 # Removing a record on purpose:

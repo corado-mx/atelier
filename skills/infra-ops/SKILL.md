@@ -43,8 +43,8 @@ tool to look for.
 
 Load the owning skill before you change its files. Never quote a skill you have not loaded.
 Rows marked "planned" name skills that are not installed yet. When the owning skill is not
-installed, follow this hub's own rules for that part: preview before any change, a person's yes
-before anything destructive, and never print a secret.
+installed, follow every rule under "Shared rules" below for that part, all ten of them, and its
+row in "Check".
 
 ## Order of operations
 

@@ -72,7 +72,8 @@ plan it apart from the rest, outside the reviewed path.
 
 **Creating the server.** A plan that creates a protected resource fails `plan-summary.mjs`. For the
 first provisioning only, after the person has said yes in words, pass
-`--allow-create <address>` for that one address.
+`--allow-create <address>` with the exact instance address the plan prints; one flag allows one
+create.
 
 **Encrypted state and plans.** Every configuration has an `encryption` block with `aes_gcm`,
 `enforced = true` for both `state` and `plan`. The key provider and its passphrase come only from
@@ -114,7 +115,9 @@ bws run -- node <this-skill-folder>/scripts/plan-summary.mjs tfplan --json
 ```
 
 `plan-summary.mjs` exits 1 when the plan deletes, forgets, replaces or wipes a protected resource,
-or creates one that `--allow-create` does not name (by default every `hostinger_vps`; add more with
+or creates one that no `--allow-create` names (by default every `hostinger_vps`; add more with
 `--protect <address-or-type>`, which also matches instance keys and module paths), and when the
-plan errored. It exits 2 when it cannot read the plan. All three commands must exit 0 before you
-ask for approval.
+plan errored. `--allow-create` takes one full instance address exactly as the plan prints it, and
+each flag allows one create. It exits 2 when it cannot read the plan or a flag is malformed. All
+three commands must exit 0 before you ask for approval. The script catches the common ways to lose
+the server, not every way, so a pass is not proof: still read the plan.

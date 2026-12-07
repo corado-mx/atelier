@@ -21,13 +21,22 @@ import { pathToFileURL } from 'node:url';
 
 /**
  * Variable names that hold secrets, in any case. Names ending in _FILE, _PATH, _DIR, _ID or _NAME
- * point at a secret and are not one.
+ * point at a secret and are not one. A name ending in _KEY counts only after a word that makes it
+ * a credential (B2_APPLICATION_KEY, AWS_SECRET_ACCESS_KEY); `cache_key` or `sort_key` do not.
  */
 export const SECRET_NAME =
-  /^(?!\w*_(?:FILE|PATH|DIR|ID|NAME)$)(?:\w*(?:TOKEN|PASSWORD|PASSWD|SECRET|API_KEY|ACCESS_KEY|PRIVATE_KEY|PASSPHRASE|CREDENTIALS?)\w*|\w*_KEY|KEY|TF_ENCRYPTION|DATABASE_URL)$/i;
+  /^(?!\w*_(?:FILE|PATH|DIR|ID|NAME)$)(?:\w*(?:TOKEN|PASSWORD|PASSWD|SECRET|PASSPHRASE|CREDENTIALS?)\w*|\w*(?:API|ACCESS|PRIVATE|APPLICATION|APP|ENCRYPTION|MASTER|SIGNING|AUTH|CLIENT|DEPLOY|SERVICE_ACCOUNT|LICENSE)_?KEY|TF_ENCRYPTION|DATABASE_URL)$/i;
 
 /** Commands that print what is piped into them. */
 const PRINTING_SINKS = /^(?:tee|cat|less|more|logger|wall|xargs\s+echo)\b/;
+
+/** Commands that turn their input into output; at the end of a pipe they print the secret encoded. */
+const ENCODERS =
+  /^(?:base64|base32|basenc|xxd|od|hexdump|rev|tr|sed|awk|cut|head|tail|jq|gzip|openssl|sha\d*sum|md5sum)\b/;
+
+/** SSH public key values: public by design, never a secret. */
+const PUBLIC_KEY =
+  /^(?:ssh-(?:ed25519|rsa|dss)|ecdsa-sha2-\S+|sk-(?:ssh-ed25519|ecdsa-sha2-\S+)@openssh\.com)\s/;
 
 /** Line rules: a pattern, a code and the fix. */
 const RULES = [
@@ -56,13 +65,14 @@ const RULES = [
   {
     code: 'env-dump',
     pattern:
-      /(?:(?:^|[;&|(]|\s--)\s*|(?:\brun:|\s-c)\s*["']?\s*)(?:sudo\s+)?(?:env|set|export\s+-p)\s*(?:$|[|;&>)"'])|\bprintenv\b/,
-    message: 'env, printenv, set and export -p print every injected value; check with ${NAME:+set}',
+      /(?:(?:^|[;&|(]|\s--)\s*|(?:\brun:|\s-c)\s*["']?\s*)(?:sudo\s+)?(?:(?:\/usr)?\/bin\/)?(?:env|set|export(?:\s+-p)?)\s*(?:$|[|;&>)"'])|\bprintenv\b/,
+    message:
+      'env, printenv, set and a bare export print every injected value; check with ${NAME:+set}',
   },
   {
     code: 'xtrace',
     pattern:
-      /\bset\s+-[A-Za-z]*x[A-Za-z]*\b|\bset\s+-o\s+xtrace\b|\b(?:ba|z|k)?sh\s+-[A-Za-z]*x[A-Za-z]*\b/,
+      /\bset\b[^\n;&|]*\s-[A-Za-z]*x[A-Za-z]*\b|\bset\b[^\n;&|]*-o\s+xtrace\b|\b(?:ba|z|k)?sh\s+-[A-Za-z]*x[A-Za-z]*\b/,
     message: 'shell tracing prints expanded secrets; leave tracing off where secrets are set',
   },
   {
@@ -78,37 +88,37 @@ const RULES = [
     message:
       'a secret flag value sits in argv and history; let the tool read it from the environment',
   },
-  {
-    code: 'tf-var-literal',
-    pattern: /\bTF_VAR_\w+\s*=\s*["']?(?![$"'\s{<])\S/,
-    message:
-      'a value written into TF_VAR_*; inject it with bws run, or keep it in a reviewed .tf file',
-  },
 ];
 
 /**
  * Finds a secret-named variable assigned a literal value (`NAME=value`, `export NAME="value"`,
- * or a YAML key `NAME: value` at the start of a line). References (`$…`, `{{ … }}`), placeholders (`<…>`), empty values and
- * forms inside `${…}` are not literals.
+ * `TF_VAR_name=value`, or a YAML key `NAME: value` at the start of a line). For `TF_VAR_*` the
+ * part after the prefix is the name tested. References (`$…`, `{{ … }}`), placeholders (`<…>`),
+ * empty values, SSH public keys and forms inside `${…}` are not literals.
  * @param {string} line One line of code.
  * @returns {string | null} The variable name, or null.
  */
 export function literalSecret(line) {
   for (const match of line.matchAll(
-    /(?<!\$|\$\{|\$\{!)\b([A-Za-z_]\w*)\s*=\s*(["']?)([^\s"']?)|^\s*(?:-\s+)?([A-Za-z_]\w*):\s+(["']?)([^\s"']?)/g,
+    /(?<!\$|\$\{|\$\{!)\b([A-Za-z_]\w*)\s*=\s*(["']?)([^"'\n]*)|^\s*(?:-\s+)?([A-Za-z_]\w*):\s+(["']?)([^"'\n]*)/g,
   )) {
     const name = match[1] ?? match[4] ?? '';
-    const first = match[3] ?? match[6] ?? '';
-    if (name.startsWith('TF_VAR_') || !SECRET_NAME.test(name)) continue;
-    if (first === '' || first === '$' || first === '{' || first === '<') continue;
+    const value = match[3] ?? match[6] ?? '';
+    const tested = name.replace(/^TF_VAR_/i, '');
+    if (!SECRET_NAME.test(tested)) continue;
+    const first = value.charAt(0);
+    if (first === '' || /\s/.test(first) || first === '$' || first === '{' || first === '<')
+      continue;
+    if (PUBLIC_KEY.test(value)) continue;
     return name;
   }
   return null;
 }
 
 /**
- * Finds an echo or printf that prints a secret-named variable: to the output, or into a command
- * that prints it (`tee`, `cat`, `logger`). A pipe into any other command hands the value over.
+ * Finds an echo or printf that prints a secret-named variable: to the output, into a command that
+ * prints it (`tee`, `cat`, `logger`), or into a pipe that ends in an encoder (`base64`, `xxd`),
+ * which prints it encoded. A pipe that ends in any other command hands the value over.
  * @param {string} line One line of code.
  * @returns {string | null} The variable name, or null.
  */
@@ -117,7 +127,13 @@ export function echoedSecret(line) {
     const command = segment.match(/\b(?:echo|printf)\b([^|]*)(?:\|\s*(.*))?/);
     if (command === null) continue;
     const sink = command[2];
-    if (sink !== undefined && !PRINTING_SINKS.test(sink.trim())) continue;
+    if (sink !== undefined) {
+      const stages = sink.split('|').map((stage) => stage.trim());
+      const prints =
+        stages.some((stage) => PRINTING_SINKS.test(stage)) ||
+        ENCODERS.test(stages[stages.length - 1] ?? '');
+      if (!prints) continue;
+    }
     const args = command[1] ?? '';
     for (const ref of args.matchAll(
       /\$(?:\{([A-Za-z_][A-Za-z0-9_]*)(:?[+-]?)|([A-Za-z_][A-Za-z0-9_]*))/g,
@@ -173,10 +189,16 @@ export function scanText(path, text) {
     }
     const assigned = literalSecret(code);
     if (assigned !== null) {
+      const upper = assigned.toUpperCase();
       findings.push({
         file: path,
         line,
-        code: assigned.toUpperCase() === 'BWS_ACCESS_TOKEN' ? 'token-literal' : 'secret-literal',
+        code:
+          upper === 'BWS_ACCESS_TOKEN'
+            ? 'token-literal'
+            : upper.startsWith('TF_VAR_')
+              ? 'tf-var-literal'
+              : 'secret-literal',
         message: `${assigned} is written as a literal; inject it with bws run instead`,
       });
     }

@@ -97,7 +97,9 @@ old token.
 node <this-skill-folder>/scripts/check-secret-use.mjs <every file you wrote or changed> --json
 ```
 
-It exits 1 on `bws secret get` or `list`, an access token on the command line or assigned a
-literal, `env` or `printenv` dumps, `set -x` or `bash -x`, an `echo` or `printf` of a variable whose
-name looks like a secret (unless it is `${NAME:+…}`), and a secret passed with `-e`. Exit 0 means
-done.
+It exits 1 on `bws secret get` or `list`, an access token on the command line, in a file or
+assigned a literal, a secret-named variable or `TF_VAR_` assigned a literal, `env`, `printenv` or a
+bare `export` dump, shell tracing, an `echo` or `printf` of a secret-named variable (also into
+`tee`, `cat` or an encoder such as `base64`, but not `${NAME:+…}`), and a secret passed with `-e`
+or a `--password`-style flag. It catches common forms, not every form, so a pass is not proof.
+Exit 0 means done.

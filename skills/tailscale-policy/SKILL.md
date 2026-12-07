@@ -16,7 +16,7 @@ policy can lock everyone out. Every rule ships with a test that would fail witho
 | SSH access written as a grant capability                  | A rule in the top-level `ssh` section, tested in `sshTests`             |
 | A rule with no test, or tests that only `accept`          | A `tests` entry that accepts the target and denies its nearest neighbor |
 | A CI tag that reaches `*`, every port, or SSH as root     | One target and its ports per CI lane                                    |
-| Closing public SSH before tailnet SSH is proven           | `vps-bootstrap` order: prove the tailnet path first                     |
+| Closing public SSH before tailnet SSH is proven           | `vps-bootstrap` (planned) order: prove the tailnet path first           |
 | An auth key in OpenTofu state, user-data, a file or a log | OIDC or an ephemeral key injected with `bws run --`                     |
 | `tailscale up` to change one setting                      | `tailscale set --<flag>`; `up` resets the flags you leave out           |
 
@@ -121,4 +121,5 @@ It parses the HuJSON and exits 1 when:
   or SSH as root, in a grant or a legacy ACL;
 - `*` reaches a tag, or `autogroup:tagged` is a source.
 
-It warns while legacy `acls` remain. Exit 0, then the server-side validation, means done.
+It warns while legacy `acls` remain. It catches common mistakes, not every one, so a pass is not
+proof. Exit 0, then the server-side validation, means done.

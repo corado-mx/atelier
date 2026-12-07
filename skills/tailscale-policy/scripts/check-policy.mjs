@@ -3,10 +3,13 @@
 // has no tests entry, from one of the grant's sources (or a member of its group), that accepts it
 // (grants with only an `app` block are skipped); a tagged source has no test with a deny list; an
 // SSH rule's user on a destination has no sshTests entry from one of the rule's sources that lists
-// it under the rule's action; an SSH rule lets root in without `check` or lets `*` in; a CI lane (tag:ci-*) reaches more than one destination,
-// every port, a CIDR, an autogroup or `*`, or logs in as root; `*` reaches a tag; or
-// autogroup:tagged is a source. The CI and wide checks cover legacy acls too. It does not replace
-// Tailscale's own validation, which runs the tests against the real tailnet.
+// it under the rule's action; an SSH rule lets root in without `check` or lets `*` in; a CI lane
+// (tag:ci-*) reaches more than one destination across all its rules, every port, a CIDR, an
+// autogroup or `*`, or logs in as root; `*` reaches a tag; or autogroup:tagged is a source. The CI
+// and wide checks cover legacy acls too, including entries written with the oldest `users` and
+// `ports` keys, and a port range from 0 or 1 to 65535 counts as every port. It catches common forms,
+// not every form, and does not replace Tailscale's own validation, which runs the tests against
+// the real tailnet.
 // Usage: node check-policy.mjs <policy.hujson> [--json]
 // Exit codes: 0 pass (warnings allowed), 1 a check failed, 2 usage error, unreadable or unparsable file.
 
@@ -115,7 +118,19 @@ function portOf(value) {
 }
 
 /**
- * Reads grants and legacy acls into one rule shape.
+ * Returns a port as `*` when it opens every port: `*`, or a range from 0 or 1 up to 65535.
+ * @param {string} port A port, range or `*`.
+ * @returns {string} The port, or `*`.
+ */
+export function widenPort(port) {
+  const range = /^(\d+)-(\d+)$/.exec(port);
+  if (range !== null && Number(range[1]) <= 1 && Number(range[2]) >= 65535) return '*';
+  return port;
+}
+
+/**
+ * Reads grants and legacy acls into one rule shape. Legacy acls entries written with the oldest
+ * keys, `users` and `ports`, are read as `src` and `dst`, so every check applies to them.
  * @param {Record<string, unknown>[]} grants Grants.
  * @param {Record<string, unknown>[]} acls Legacy acls entries.
  * @returns {Rule[]} Rules.
@@ -127,17 +142,17 @@ function readRules(grants, acls) {
     legacy: false,
     src: strings(g.src),
     dst: strings(g.dst),
-    ports: strings(g.ip).map(portOf),
+    ports: strings(g.ip).map(portOf).map(widenPort),
     appOnly: g.ip === undefined && typeof g.app === 'object' && g.app !== null,
   }));
   acls.forEach((a, index) => {
-    const dst = strings(a.dst);
+    const dst = strings(a.dst ?? a.ports);
     rules.push({
       name: `acls entry ${index}`,
       legacy: true,
-      src: strings(a.src),
+      src: strings(a.src ?? a.users),
       dst: [...new Set(dst.map(hostOf))],
-      ports: dst.flatMap((d) => portOf(d).split(',')),
+      ports: dst.flatMap((d) => portOf(d).split(',')).map(widenPort),
       appOnly: false,
     });
   });
@@ -232,15 +247,29 @@ export function checkPolicy(policy) {
       }
       if (!CI_TAG.test(s)) continue;
       const wide =
-        rule.dst.length > 1 ||
         rule.dst.some((d) => d === '*' || d.startsWith('autogroup:') || ADDRESS.test(d)) ||
         rule.ports.some((p) => p === '*');
       if (wide) {
-        fail(
-          'ci-wide',
-          `${rule.name} gives CI lane ${s} more than one target, every port or a range`,
-        );
+        fail('ci-wide', `${rule.name} gives CI lane ${s} every port, a range or a wide target`);
       }
+    }
+  }
+  // A CI lane reaches one target, counted across every grant and acls entry that names it.
+  /** @type {Map<string, Set<string>>} */
+  const laneTargets = new Map();
+  for (const rule of rules) {
+    for (const s of rule.src.filter((x) => CI_TAG.test(x))) {
+      const targets = laneTargets.get(s) ?? new Set();
+      for (const d of rule.dst) targets.add(d);
+      laneTargets.set(s, targets);
+    }
+  }
+  for (const [lane, targets] of laneTargets) {
+    if (targets.size > 1) {
+      fail(
+        'ci-wide',
+        `CI lane ${lane} reaches ${[...targets].sort().join(', ')}; one target per lane`,
+      );
     }
   }
   if (acls.length > 0) {

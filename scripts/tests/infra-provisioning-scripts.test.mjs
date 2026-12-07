@@ -11,6 +11,7 @@ import {
 } from '../../skills/bws-secrets/scripts/check-secret-use.mjs';
 import {
   addressForms,
+  isInstanceAddress,
   kindOf,
   main as planSummary,
   readChanges,
@@ -187,6 +188,38 @@ describe('opentofu plan-summary', () => {
       quiet(planSummary, ['--from-json', plan, '--allow-create', 'hostinger_vps.other']),
       1,
     );
+  });
+
+  it('takes --allow-create as one exact instance address that allows one create (S2b)', () => {
+    const two = file(
+      'two-creates.json',
+      showJson([
+        { address: 'hostinger_vps.web[0]', type: 'hostinger_vps', actions: ['create'] },
+        { address: 'hostinger_vps.web[1]', type: 'hostinger_vps', actions: ['create'] },
+      ]),
+    );
+    assert.equal(quiet(planSummary, ['--from-json', two, '--allow-create', 'hostinger_vps']), 2);
+    assert.equal(quiet(planSummary, ['--from-json', two, '--allow-create', 'module.x']), 2);
+    assert.equal(
+      quiet(planSummary, ['--from-json', two, '--allow-create', 'hostinger_vps.web']),
+      1,
+    );
+    assert.equal(
+      quiet(planSummary, ['--from-json', two, '--allow-create', 'hostinger_vps.web[0]']),
+      1,
+    );
+    assert.equal(
+      quiet(planSummary, [
+        '--from-json',
+        two,
+        '--allow-create',
+        'hostinger_vps.web[0]',
+        '--allow-create',
+        'hostinger_vps.web[1]',
+      ]),
+      0,
+    );
+    assert.equal(isInstanceAddress('module.x[0].hostinger_vps.web["a"]'), true);
   });
 
   it('matches --protect across instance keys and module paths', () => {
@@ -406,7 +439,8 @@ describe('tailscale-policy check-policy', () => {
       '{ "src": ["tag:ci-pr"], "dst": ["tag:vps"], "ip": ["tcp:8443"] },',
       '{ "src": ["tag:ci-pr"], "dst": ["tag:vps"], "ip": ["tcp:8443"] },\n    { "src": ["tag:ci-pr"], "dst": ["10.0.0.0/8"], "ip": ["tcp:8443"] },',
     ).replace('"accept": ["tag:vps:8443"]', '"accept": ["tag:vps:8443", "10.0.0.0/8:8443"]');
-    assert.deepEqual(policyCodes(cidr), ['ci-wide']);
+    // Two problems: a CIDR target, and a second target for the same lane.
+    assert.deepEqual(policyCodes(cidr), ['ci-wide', 'ci-wide']);
     const twoTargets = GOOD_POLICY.replace(
       '{ "src": ["tag:ci-pr"], "dst": ["tag:vps"], "ip": ["tcp:8443"] },',
       '{ "src": ["tag:ci-pr"], "dst": ["tag:vps", "tag:monitor"], "ip": ["tcp:8443"] },',
@@ -466,6 +500,20 @@ describe('tailscale-policy check-policy', () => {
     assert.ok(policyCodes(allowAll).includes('allow-all'));
     const unowned = GOOD_POLICY.replace('"tag:monitor": ["group:admins"], ', '');
     assert.deepEqual(policyCodes(unowned), ['unowned-tag']);
+  });
+
+  it('checks legacy users and ports keys, full port ranges and each CI lane across rules (S5)', () => {
+    assert.deepEqual(
+      policyCodes('{ "acls": [{ "action": "accept", "users": ["*"], "ports": ["*:*"] }] }'),
+      ['allow-all'],
+    );
+    const fullRange = GOOD_POLICY.replace('"ip": ["tcp:8443"]', '"ip": ["tcp:1-65535"]');
+    assert.deepEqual(policyCodes(fullRange), ['ci-wide']);
+    const spread = GOOD_POLICY.replace(
+      '"grants": [',
+      '"grants": [{ "src": ["tag:ci-pr"], "dst": ["tag:monitor"], "ip": ["tcp:9100"] },',
+    ).replace('"accept": ["tag:vps:8443"]', '"accept": ["tag:vps:8443", "tag:monitor:9100"]');
+    assert.deepEqual(policyCodes(spread), ['ci-wide']);
   });
 
   it('exits 0, 1 and 2 from the command line', () => {
@@ -542,7 +590,7 @@ describe('bws-secrets check-secret-use', () => {
       'ansible-playbook site.yml -e "a=1 db_password=$P"': 'secret-extra-var',
       'BWS_ACCESS_TOKEN="$(cat ~/.bws-token)" bws run -- x': 'token-from-file',
       'BWS_ACCESS_TOKEN="$(< token.txt)" bws run -- x': 'token-from-file',
-      'export TF_VAR_x=literal': 'tf-var-literal',
+      'export TF_VAR_db_password=literal': 'tf-var-literal',
       'echo $B2_APPLICATION_KEY': 'echo-secret',
       'echo "$AWS_SECRET_ACCESS_KEY"': 'echo-secret',
       'echo $ACCESS_KEY': 'echo-secret',
@@ -602,6 +650,37 @@ describe('bws-secrets check-secret-use', () => {
     ]) {
       assert.deepEqual(scanText('x.sh', line), [], line);
     }
+  });
+
+  it('leaves public keys, names that only end in key and plain TF_VAR_ values alone (S3b)', () => {
+    const goodFixture = 'evals/opentofu.behavior/fixtures/good/files/infra/tofu/main.tf';
+    assert.equal(quiet(checkSecretUse, [goodFixture]), 0);
+    for (const line of [
+      '  key  = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEvalOnlyNotARealKey0000000000000000000000 ops"',
+      'cache_key=abc',
+      'TF_VAR_count=2',
+    ]) {
+      assert.deepEqual(scanText('x.sh', line), [], line);
+    }
+    assert.equal(scanText('x.sh', 'export TF_VAR_db_password=abc')[0]?.code, 'tf-var-literal');
+  });
+
+  it('catches encoders, a bare export or env, and xtrace after other options (S3)', () => {
+    const cases = {
+      'echo "$SECRET" | base64': 'echo-secret',
+      'echo "$SECRET" | gzip | base64': 'echo-secret',
+      export: 'env-dump',
+      '/usr/bin/env': 'env-dump',
+      'set -o errexit -o xtrace': 'xtrace',
+    };
+    for (const [line, code] of Object.entries(cases)) {
+      assert.ok(
+        scanText('x.sh', line).some((f) => f.code === code),
+        `${line} should give ${code}`,
+      );
+    }
+    assert.deepEqual(scanText('x.sh', 'echo "$SECRET" | base64 | podman secret create s -'), []);
+    assert.deepEqual(scanText('x.sh', 'set -o errexit -o pipefail'), []);
   });
 
   it('reads echo and printf arguments segment by segment', () => {
