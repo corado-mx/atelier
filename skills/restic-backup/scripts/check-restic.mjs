@@ -37,6 +37,8 @@ const SUBCOMMANDS = [
 
 /** Options, global or per command, whose next word is a value rather than the subcommand. */
 const VALUE_OPTIONS = new Set([
+  '--retry-lock',
+  '--stuck-request-timeout',
   '-r',
   '--repo',
   '--repository-file',
@@ -87,18 +89,67 @@ function joinContinuations(text) {
 }
 
 /**
+ * Removes shell comments: from an unquoted `#` that starts a word to the end of its line. A
+ * shebang line stays, since its flags (`bash -x`) take effect. Run it before joining
+ * continuations: a backslash inside a comment continues nothing.
+ * @param {string} text Shell code.
+ * @returns {string} The code without comments.
+ */
+export function stripComments(text) {
+  return text
+    .split('\n')
+    .map((line) => {
+      if (line.startsWith('#!')) return line;
+      /** @type {string | null} */
+      let quote = null;
+      for (let i = 0; i < line.length; i += 1) {
+        const c = line[i];
+        if (quote !== null) {
+          if (c === quote) quote = null;
+        } else if (c === "'" || c === '"') quote = c;
+        else if (c === '\\') i += 1;
+        else if (c === '#' && (i === 0 || /\s/.test(line[i - 1]))) return line.slice(0, i);
+      }
+      return line;
+    })
+    .join('\n');
+}
+
+/**
+ * Finds the first match of a step that a failure cannot be swallowed after: a step followed by
+ * `|| true`, `|| :` or any other `||` before the next `&&` does not count.
+ * @param {string} block Shell code, continuations joined.
+ * @param {RegExp} pattern The step; must be global.
+ * @returns {number} The step's index, or -1.
+ */
+function stepIndex(block, pattern) {
+  for (const m of block.matchAll(pattern)) {
+    const tail = block.slice(m.index).split('\n')[0];
+    const or = tail.indexOf('||');
+    const and = tail.indexOf('&&');
+    if (or === -1 || (and !== -1 && and < or)) return m.index;
+  }
+  return -1;
+}
+
+/**
  * Finds the subcommand among the words after `restic`, skipping options and their values.
  * @param {string[]} words Words after `restic`.
  * @returns {string | undefined} The subcommand, or undefined when the first plain word is not one.
  */
 function subcommand(words) {
+  let afterOption = false;
   for (let i = 0; i < words.length; i += 1) {
     const word = words[i];
     if (word.startsWith('-')) {
       if (VALUE_OPTIONS.has(word)) i += 1;
+      afterOption = !word.includes('=') && !VALUE_OPTIONS.has(word);
       continue;
     }
-    return SUBCOMMANDS.includes(word) ? word : undefined;
+    if (SUBCOMMANDS.includes(word)) return word;
+    // An option this list does not know may take a value: skip one word after it.
+    if (!afterOption) return undefined;
+    afterOption = false;
   }
   return undefined;
 }
@@ -155,7 +206,7 @@ export function resticCommands(lines) {
  * @returns {Finding[]} Findings; empty when the set passes.
  */
 export function checkRestic(source, blocks = [source]) {
-  const text = joinContinuations(source);
+  const text = joinContinuations(stripComments(source));
   /** @type {Finding[]} */
   const findings = [];
   /**
@@ -171,11 +222,11 @@ export function checkRestic(source, blocks = [source]) {
   if (lines.some((l) => /\b(?:dnf|yum|apt(?:-get)?)\s+install\b[^\n]*\brestic\b/.test(l))) {
     add('restic-from-distro', 'distro packages lag; install the pinned upstream release');
   }
-  for (const block of blocks.map(joinContinuations)) {
+  for (const block of blocks.map((b) => joinContinuations(stripComments(b)))) {
     if (!/releases\/download\/|\brestic_[\w.${}-]*_linux_[\w${}-]+\.bz2\b/.test(block)) continue;
     if (/\bchecksum:\s*["']?sha256:/.test(block)) continue;
-    const verify = block.search(/\bgpg\b[^\n]*--verify[^\n]*SHA256SUMS\.asc/);
-    const checksum = block.search(/\bsha256sum\b[^\n]*(?:\s-c\b|--check)/);
+    const verify = stepIndex(block, /\bgpg\b[^\n]*--verify[^\n]*SHA256SUMS\.asc/g);
+    const checksum = stepIndex(block, /\bsha256sum\b[^\n]*(?:\s-c\b|--check)/g);
     const install =
       [...block.matchAll(/(?:^|[\s;&|(])install\s[^\n]*\brestic/gm)].find(
         (m) => !/\b(?:dnf|yum|apt(?:-get)?|pip|npm)\s+$/.test(block.slice(0, m.index + 1)),
@@ -208,28 +259,26 @@ export function checkRestic(source, blocks = [source]) {
     add('password-on-command-line', 'a password is passed with --password');
   if (
     /--password-file\b|\bRESTIC_PASSWORD_FILE=/.test(text) ||
-    commands.some((c) => /\s-p\s/.test(c.line))
+    commands.some((c) => /\s-p/.test(c.line))
   ) {
     add('password-file', 'the password sits in a file; inject it with bws run instead');
   }
   if (/^\s*EnvironmentFile\s*=/m.test(text)) {
     add('environment-file', 'EnvironmentFile= keeps secrets on disk; inject them with bws run');
   }
-  if (/\bbws\b[^\n]*\s(?:--access-token|-t)[ =]+(?!["']?\$)["']?[^\s"'$]/.test(text)) {
+  if (/\bbws\b[^\n]*\s(?:--access-token|-t)(?:[ =]+|(?=\S))(?!["']?\$\{?\w)\S/.test(text)) {
     add('secret-literal', 'a bws access token is passed on the command line');
   }
-  if (/\bRESTIC_PASSWORD_COMMAND=|--password-command\b/.test(text)) {
+  if (/\bRESTIC_PASSWORD_COMMAND\+?=|--password-command\b/.test(text)) {
     add(
       'password-command',
       'a password command is not the taught form; inject the password with bws run',
     );
   }
   const literal =
-    /\b(RESTIC_PASSWORD|AWS_SECRET_ACCESS_KEY|B2_ACCOUNT_KEY|BWS_ACCESS_TOKEN)=(?!\$|["']\$)["']?[^\s"'$]/.exec(
-      text,
-    );
+    /\b(RESTIC_PASSWORD|AWS_SECRET_ACCESS_KEY|B2_ACCOUNT_KEY|BWS_ACCESS_TOKEN)\+?=/.exec(text);
   if (literal !== null)
-    add('secret-literal', `${literal[1]} is set to a value in the text; inject it with bws run`);
+    add('secret-literal', `${literal[1]} is assigned in the text; only bws run may set it`);
   if (/\bbws\s+secret\s+(?:get|list)\b/.test(text)) {
     add('secret-printed', '`bws secret get` or `list` prints values; use `bws run --`');
   }

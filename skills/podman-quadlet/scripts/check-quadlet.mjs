@@ -52,14 +52,30 @@ export function parseUnit(text) {
   /** @type {Unit} */
   const unit = { sections: new Map(), comments: [] };
   let current = '';
-  const lines = text.replace(/\\\r?\n/g, ' ').split(/\r?\n/);
+  // Comment lines are dropped first: a backslash at the end of a comment continues nothing, and a
+  // comment inside a continued value does not end it.
+  /** @type {string[]} */
+  const lines = [];
+  /** @type {string | null} */
+  let pending = null;
+  for (const raw of text.split(/\r?\n/)) {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('#') || trimmed.startsWith(';')) {
+      unit.comments.push(trimmed);
+      continue;
+    }
+    const continues = /\\$/.test(raw);
+    const part = continues ? raw.replace(/\\$/, '') : raw;
+    pending = pending === null ? part : `${pending} ${part.trim()}`;
+    if (!continues) {
+      lines.push(pending);
+      pending = null;
+    }
+  }
+  if (pending !== null) lines.push(pending);
   for (const raw of lines) {
     const line = raw.trim();
     if (line === '') continue;
-    if (line.startsWith('#') || line.startsWith(';')) {
-      unit.comments.push(line);
-      continue;
-    }
     const header = /^\[([^\]]+)\]$/.exec(line);
     if (header !== null) {
       current = header[1];
@@ -230,19 +246,21 @@ export function readWithDropIns(file) {
   return text;
 }
 
+/** Tailscale's IPv4 range, 100.64.0.0/10. */
+const TAILNET = /^100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}$/;
+
 /**
- * Tells whether a PublishPort= value binds every interface.
- * @param {string} value The value, such as `127.0.0.1:8080:8080` or `8080:8080`.
- * @returns {boolean} True when no specific host address is given.
+ * Tells whether a PublishPort= value binds only loopback or a tailnet address. No address, a
+ * wildcard such as `0.0.0.0` or `[::]`, any other address and every IPv6 form fail.
+ * @param {string} value The value, such as `127.0.0.1:8080:8080`.
+ * @returns {boolean} True for `127.0.0.1` or an address in 100.64.0.0/10.
  */
-export function publishesOnAllInterfaces(value) {
+export function publishAllowed(value) {
   const spec = value.replace(/\/(?:tcp|udp|sctp)$/i, '');
-  const bracketed = /^\[([^\]]*)\]:/.exec(spec);
-  if (bracketed !== null) return bracketed[1] === '' || bracketed[1] === '::';
+  if (spec.startsWith('[')) return false;
   const parts = spec.split(':');
-  if (parts.length < 3) return true;
-  const host = parts.slice(0, parts.length - 2).join(':');
-  return host === '' || host === '0.0.0.0' || host === '::';
+  if (parts.length !== 3) return false;
+  return parts[0] === '127.0.0.1' || TAILNET.test(parts[0]);
 }
 
 /**
@@ -304,10 +322,10 @@ export function checkUnit(file, text) {
     for (const problem of podmanArgsProblems(args)) add('podman-args-not-allowed', problem);
   }
   for (const port of values(unit, kind, 'PublishPort')) {
-    if (publishesOnAllInterfaces(port)) {
+    if (!publishAllowed(port)) {
       add(
-        'port-all-interfaces',
-        `PublishPort=${port} listens on every interface; bind 127.0.0.1 or a named address`,
+        'port-not-allowed',
+        `PublishPort=${port}: bind 127.0.0.1 or the host's tailnet address (100.64.0.0/10) only`,
       );
     }
   }

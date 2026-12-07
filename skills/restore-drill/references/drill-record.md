@@ -21,8 +21,8 @@ Restore drill: done, everything looks fine. Next one next quarter.
 
 ## Right
 
-```markdown
-# Restore drill <yyyy-mm>, <host>
+````markdown
+# Restore drill 2027-01, web1
 
 - Date: 2027-01-12
 - Operator: <person who ran it>
@@ -36,12 +36,20 @@ Restore drill: done, everything looks fine. Next one next quarter.
 
 ## Commands
 
-(every command as run, secrets through `bws run`)
+Every command as run, in the shapes the skill's Steps list:
+
+```sh
+T=/var/tmp/restore-drill-2027-01-12
+mkdir -m 0700 "$T"
+time bws run --project-id 0b7e5a52 -- 'restic restore 4f2a9c1e --target /var/tmp/restore-drill-2027-01-12 --verify'
+find "$T" -type f | wc -l
+rm -rf -- "$T"
+```
 
 ## Notes
 
 (errors, warnings, what to test differently next time, tracker issue for any gap)
-```
+````
 
 | Field         | Holds                                                                         |
 | ------------- | ----------------------------------------------------------------------------- |

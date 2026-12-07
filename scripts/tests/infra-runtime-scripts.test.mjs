@@ -10,7 +10,7 @@ import {
   checkUnit,
   listUnits,
   parseEnvironment,
-  publishesOnAllInterfaces,
+  publishAllowed,
   readWithDropIns,
 } from '../../skills/podman-quadlet/scripts/check-quadlet.mjs';
 import { checkRestic, codeOnly } from '../../skills/restic-backup/scripts/check-restic.mjs';
@@ -64,7 +64,7 @@ describe('check-quadlet', () => {
       .replace('127.0.0.1:8080:8080', '8080:8080')
       .replace('Notify=healthy', 'AutoUpdate=registry');
     assert.deepEqual(unitCodes('api.container', text), [
-      'port-all-interfaces',
+      'port-not-allowed',
       'image-not-pinned',
       'auto-update-on',
       'not-health-gated',
@@ -114,12 +114,19 @@ describe('check-quadlet', () => {
   });
 
   it('reads publish addresses', () => {
-    assert.equal(publishesOnAllInterfaces('8080:8080'), true);
-    assert.equal(publishesOnAllInterfaces('0.0.0.0:8080:8080'), true);
-    assert.equal(publishesOnAllInterfaces('[::]:8080:8080'), true);
-    assert.equal(publishesOnAllInterfaces('127.0.0.1:8080:8080/tcp'), false);
-    assert.equal(publishesOnAllInterfaces('[::1]:8080:8080'), false);
-    assert.equal(publishesOnAllInterfaces('100.101.102.103:5432:5432'), false);
+    for (const bad of [
+      '8080:8080',
+      '0.0.0.0:8080:8080',
+      '[::]:8080:8080',
+      '[::0]:8080:8080',
+      '[::1]:8080:8080',
+      '10.0.0.5:8080:8080',
+    ]) {
+      assert.equal(publishAllowed(bad), false, bad);
+    }
+    assert.equal(publishAllowed('127.0.0.1:8080:8080/tcp'), true);
+    assert.equal(publishAllowed('127.0.0.1::8080'), true);
+    assert.equal(publishAllowed('100.101.102.103:5432:5432'), true);
   });
 
   it('lists unit files in a folder and ignores other files', () => {
@@ -175,7 +182,11 @@ describe('check-restic', () => {
       'password-on-command-line',
     ]);
     assert.deepEqual(resticCodes(`${GOOD_RUNBOOK}RESTIC_PASSWORD=hunter22\n`), ['secret-literal']);
-    assert.deepEqual(resticCodes(`${GOOD_RUNBOOK}RESTIC_PASSWORD="$(cat /x)"\n`), []);
+    assert.deepEqual(
+      resticCodes(`${GOOD_RUNBOOK}RESTIC_PASSWORD="$(cat /x)"
+`),
+      ['secret-literal'],
+    );
     assert.deepEqual(resticCodes(`${GOOD_RUNBOOK}x=$(bws secret get 1234)\n`), ['secret-printed']);
     assert.deepEqual(resticCodes(`set -x\n${GOOD_RUNBOOK}`), ['secret-printed']);
   });
@@ -280,7 +291,7 @@ const GOOD_RECORD = `# Restore drill
 \`\`\`sh
 T=/var/tmp/restore-drill-2027-01-12
 mkdir -m 0700 "$T"
-time bws run --project-id 0b7e5a52 -- restic restore 4f2a9c1e --target "$T" --verify
+time bws run --project-id 0b7e5a52 -- 'restic restore 4f2a9c1e --target /var/tmp/restore-drill-2027-01-12 --verify'
 podman run -d --rm --name restore-drill-pg --network none -v "$T/x":/drill:ro,Z postgres@${DIGEST}
 podman exec restore-drill-pg psql -U postgres -Atc 'select count(*) from app.invoice'
 podman stop restore-drill-pg
@@ -414,10 +425,8 @@ describe('security and second review fixes (PR #20)', () => {
       '[Container]\nPublishPort=8081:8081\n',
     );
     const merged = readWithDropIns(join(units, 'api.container'));
-    assert.deepEqual(unitCodes('api.container', merged), ['port-all-interfaces']);
-    assert.deepEqual(unitCodes('app.pod', '[Pod]\nPublishPort=8080:8080\n'), [
-      'port-all-interfaces',
-    ]);
+    assert.deepEqual(unitCodes('api.container', merged), ['port-not-allowed']);
+    assert.deepEqual(unitCodes('app.pod', '[Pod]\nPublishPort=8080:8080\n'), ['port-not-allowed']);
     assert.deepEqual(unitCodes('app.pod', '[Pod]\nPublishPort=127.0.0.1:8080:8080\n'), []);
     assert.deepEqual(unitCodes('app.pod', '[Pod]\nNetwork=host\n'), ['network-not-allowed']);
     assert.deepEqual(
@@ -543,7 +552,7 @@ describe('Fable re-check of 2aad658', () => {
       JSON.parse(run.stdout)
         .findings.map((/** @type {{ code: string }} */ f) => f.code)
         .sort(),
-      ['auto-update-on', 'network-not-allowed', 'port-all-interfaces'],
+      ['auto-update-on', 'network-not-allowed', 'port-not-allowed'],
     );
   });
 
@@ -603,7 +612,7 @@ describe('check-drill: allowlist of command shapes (Fable re-check of c9fa1f8)',
     const steps = codeBlocks(skill).find((b) => b.body.startsWith('T=/var/tmp/restore-drill-'));
     assert.ok(steps !== undefined);
     const filled = steps.body
-      .replace('<yyyy-mm-dd>', '2027-01-12')
+      .replace(/<yyyy-mm-dd>/g, '2027-01-12')
       .replace(/<project>/g, '0b7e5a52')
       .replace(/<host>/g, 'web1')
       .replace(/<tag>/g, 'nightly')
@@ -697,7 +706,7 @@ describe('check-drill: allowlist of command shapes (Fable re-check of c9fa1f8)',
     }
     assert.deepEqual(drillCodes(withCommand('find "$T" -type f | wc -l')), []);
     assert.deepEqual(
-      drillCodes(withCommand('bws run -- restic dump 4f2a9c1e /srv/a | sha256sum')),
+      drillCodes(withCommand("bws run -- 'restic dump 4f2a9c1e /srv/a' | sha256sum")),
       [],
     );
   });
@@ -887,5 +896,148 @@ describe('check-restic and check-quadlet allowlists (Fable re-check of c9fa1f8)'
       JSON.parse(run.stdout).findings.map((/** @type {{ code: string }} */ f) => f.code),
       ['network-not-allowed'],
     );
+  });
+});
+
+describe('Fable third re-check of 91cbe1a', () => {
+  it('1: exactly one unquoted T= before any $T, and $T fails when T is unset', () => {
+    const quoted = checkDrill(GOOD_RECORD.replace('T=/var/tmp/', '"T"=/var/tmp/'));
+    assert.equal(quoted[0]?.code, 'target-unsafe');
+    assert.match(quoted[0]?.message ?? '', /unquoted/);
+    const unset = GOOD_RECORD.replace(/^T=.*\n/m, '');
+    assert.ok(drillCodes(unset).includes('target-unsafe'));
+    assert.match(
+      checkDrill(unset).find((f) => f.code === 'target-unsafe')?.message ?? '',
+      /before T is set/,
+    );
+  });
+
+  it('2: bws run takes one single-quoted command with no shell metacharacters', () => {
+    for (const cmd of [
+      'bws run -- restic snapshots',
+      "bws run -- 'restic snapshots' extra",
+      'bws run -- "restic snapshots"',
+      "bws run -- 'restic snapshots; podman stop app-db'",
+      "bws run -- 'restic snapshots $(id)'",
+      "bws run -- 'restic restore latest --target /srv --verify'",
+      "bws run -- 'restic restore latest --target /var/tmp/restore-drill-2027-01-12/../x --verify'",
+    ]) {
+      assert.ok(drillCodes(withCommand(cmd)).length > 0, cmd);
+    }
+    assert.deepEqual(
+      drillCodes(withCommand("bws run -- 'restic snapshots --host web1 --latest 1'")),
+      [],
+    );
+  });
+
+  it('3: a backslash at the end of a comment does not hide the next line', () => {
+    const hidden = GOOD_RECORD.replace(
+      'rm -rf -- "$T"\n',
+      'rm -rf -- "$T"\n# cleanup \\\npodman stop app-db\n',
+    );
+    assert.deepEqual(drillCodes(hidden), ['unknown-command']);
+    const unit = `${GOOD_CONTAINER}\n[Container]\n# note \\\nNetwork=host\n`;
+    assert.deepEqual(unitCodes('api.container', unit), ['network-not-allowed']);
+    const continued = GOOD_CONTAINER.replace(
+      'PublishPort=127.0.0.1:8080:8080',
+      'PublishPort=\\\n  127.0.0.1:8080:8080',
+    );
+    assert.deepEqual(unitCodes('api.container', continued), []);
+  });
+
+  it('4: a line that ends a quoted fence can open the next fence', () => {
+    const md = '> ```sh\n> a\n```sh\nb\n```\n';
+    assert.deepEqual(
+      codeBlocks(md).map((b) => b.body),
+      ['a', 'b'],
+    );
+    const record = `${GOOD_RECORD}\n> \`\`\`sh\n> du -sb "$T"\n\`\`\`sh\npodman stop app-db\n\`\`\`\n`;
+    assert.deepEqual(drillCodes(record), ['unknown-command']);
+  });
+
+  it('5: PublishPort allows only 127.0.0.1 or a tailnet address', () => {
+    for (const port of [
+      '[::]:80:80',
+      '[::0]:80:80',
+      '0.0.0.0:80:80',
+      '80:80',
+      '192.168.1.5:80:80',
+    ]) {
+      assert.deepEqual(
+        unitCodes('api.container', GOOD_CONTAINER.replace('127.0.0.1:8080:8080', port)),
+        ['port-not-allowed'],
+        port,
+      );
+    }
+    assert.deepEqual(
+      unitCodes(
+        'api.container',
+        GOOD_CONTAINER.replace('127.0.0.1:8080:8080', '100.88.1.2:8080:8080'),
+      ),
+      [],
+    );
+  });
+
+  it('6: password command +=, an attached -p, and any secret assignment fail', () => {
+    assert.ok(
+      resticCodes(`${GOOD_RUNBOOK}RESTIC_PASSWORD_COMMAND+=x\n`).includes('password-command'),
+    );
+    assert.ok(resticCodes(`${GOOD_RUNBOOK}restic -p/etc/pw snapshots\n`).includes('password-file'));
+    assert.ok(
+      resticCodes(`${GOOD_RUNBOOK}RESTIC_PASSWORD="$(pass show restic)"\n`).includes(
+        'secret-literal',
+      ),
+    );
+    assert.ok(
+      resticCodes(`${GOOD_RUNBOOK}bws run --access-token "$(cat /root/t)" -- x\n`).includes(
+        'secret-literal',
+      ),
+    );
+  });
+
+  it('7: a step followed by || true, || : or || echo, or commented out, does not count', () => {
+    const chain = (/** @type {string} */ verify, /** @type {string} */ sum) =>
+      checkRestic(
+        [
+          'set -euo pipefail',
+          'curl -fsSLO "https://github.com/restic/restic/releases/download/v0.20.0/restic_0.20.0_linux_amd64.bz2"',
+          verify,
+          sum,
+          'install -m 0755 restic_0.20.0_linux_amd64 /usr/local/bin/restic',
+        ].join('\n'),
+      ).map((f) => f.code);
+    const v = 'gpg --batch --verify SHA256SUMS.asc SHA256SUMS';
+    const c = 'sha256sum --ignore-missing -c SHA256SUMS';
+    assert.deepEqual(chain(v, c), []);
+    assert.deepEqual(chain(`${v} || true`, c), ['download-unsigned']);
+    assert.deepEqual(chain(v, `${c} || :`), ['download-unchecked']);
+    assert.deepEqual(chain(v, `${c} || echo skipped`), ['download-unchecked']);
+    assert.deepEqual(chain(`# ${v}`, c), ['download-unsigned']);
+  });
+
+  it('8: the record template and the checker agree', () => {
+    const template = readFileSync(
+      fileURLToPath(
+        new URL('../../skills/restore-drill/references/drill-record.md', import.meta.url),
+      ),
+      'utf8',
+    );
+    const example = codeBlocks(template).find((b) => b.body.includes('Result: PASSED'));
+    assert.ok(example !== undefined);
+    assert.deepEqual(drillCodes(example.body), []);
+    assert.deepEqual(
+      drillCodes(`${GOOD_RECORD}\n(every command as run, secrets through \`bws run\`)\n`),
+      [],
+    );
+  });
+
+  it('9: global options before the subcommand do not hide forget', () => {
+    for (const cmd of [
+      'restic --retry-lock 5m forget --keep-daily 7 --prune',
+      'restic -r /srv/repo forget --keep-daily 7 --prune',
+      'restic --repo s3:x --some-new-option v forget --keep-daily 7 --prune',
+    ]) {
+      assert.ok(resticCodes(`${GOOD_RUNBOOK}${cmd}\n`).includes('forget-unscoped'), cmd);
+    }
   });
 });

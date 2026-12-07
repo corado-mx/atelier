@@ -32,17 +32,19 @@ Part of the infra skills (`infra-ops` is the hub where installed). Backups come 
 Put every command in the record's `sh` block, in this order, and run them from there. Replace each
 `<...>` with its literal value first; the checker accepts only these shapes. Every restic command
 runs through `bws run` so the password and keys stay out of the shell, files and the reply.
+`bws run` hands its command to `sh -c`, so give it one single-quoted command with every value
+written out: `$T` is not exported, so write the scratch folder's path itself.
 
 ```sh
 T=/var/tmp/restore-drill-<yyyy-mm-dd>
 mkdir -m 0700 "$T"
-bws run --project-id <project> -- restic snapshots --host <host> --tag <tag> --latest 1
-bws run --project-id <project> -- restic stats <snapshot> --mode restore-size
+bws run --project-id <project> -- 'restic snapshots --host <host> --tag <tag> --latest 1'
+bws run --project-id <project> -- 'restic stats <snapshot> --mode restore-size'
 df -h /var/tmp
-time bws run --project-id <project> -- restic restore <snapshot> --target "$T" --verify
+time bws run --project-id <project> -- 'restic restore <snapshot> --target /var/tmp/restore-drill-<yyyy-mm-dd> --verify'
 find "$T" -type f | wc -l
 du -sb "$T"
-bws run --project-id <project> -- restic dump <snapshot> <path> | sha256sum
+bws run --project-id <project> -- 'restic dump <snapshot> <path>' | sha256sum
 sha256sum "$T/<path>"
 podman run -d --rm --name restore-drill-pg --network none -e POSTGRES_HOST_AUTH_METHOD=trust -v "$T/<dump-folder>":/var/lib/drill:ro,Z <postgres-image>@sha256:<digest>
 podman exec restore-drill-pg pg_isready -U postgres
@@ -96,5 +98,6 @@ node <this-skill-folder>/scripts/check-drill.mjs <record.md> --json
 It exits 1 and names the rule for a missing field, an unknown result, PASSED without a snapshot ID
 and a timing, a `Next drill:` date that is not after `Date:`, or a value that looks like a secret.
 Every command in the record's shell code must match one of the shapes in the Steps block; anything
-else fails as `unknown-command`. The checker allows known-safe shapes only, and a pass is not a
-security proof. The drill is done when the checker passes and the person has the record.
+else fails as `unknown-command`. The checker catches the mistakes an honest author makes in a drill: a live target, a networked or
+live container, a command outside the shapes above. It does not stop an author who disguises a
+command on purpose; a person's review and the infrastructure guard are that boundary. The drill is done when the checker passes and the person has the record.

@@ -9,6 +9,7 @@
  * @property {string} info The info string after the opening fence, such as `sh` or `ini`.
  * @property {string} body The block's lines, with the quote markers and indentation removed.
  * @property {number} line The 1-based line number of the opening fence.
+ * @property {number} end The 1-based line number of the block's last line, closing fence included.
  */
 
 const OPEN = /^((?:[ \t]*>)*)([ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?[ \t]*)(`{3,}|~{3,})(.*)$/;
@@ -54,17 +55,23 @@ export function codeBlocks(text) {
     /** @type {string[]} */
     const body = [];
     let j = i + 1;
+    let quoteEnded = false;
     for (; j < lines.length; j += 1) {
       const inner = strip(lines[j], depth, indent);
-      if (inner === null) break;
+      if (inner === null) {
+        quoteEnded = true;
+        break;
+      }
       const close = /^[ \t]{0,3}(`{3,}|~{3,})[ \t]*$/.exec(inner);
       if (close !== null && close[1][0] === fence[0] && close[1].length >= fence.length) break;
       body.push(inner);
     }
     if (j >= lines.length)
       while (body.length > 0 && body[body.length - 1].trim() === '') body.pop();
-    blocks.push({ info: open[4].trim(), body: body.join('\n'), line: i + 1 });
-    i = j;
+    const end = quoteEnded || j >= lines.length ? j : j + 1;
+    blocks.push({ info: open[4].trim(), body: body.join('\n'), line: i + 1, end });
+    // A closing fence is used up; a line that ended the quote is not, and may open a block.
+    i = quoteEnded ? j - 1 : j;
   }
   return blocks;
 }
@@ -78,8 +85,7 @@ export function inlineCode(text) {
   const lines = text.split(/\r?\n/);
   const inBlock = new Set();
   for (const block of codeBlocks(text)) {
-    const count = block.body === '' ? 0 : block.body.split('\n').length;
-    for (let k = block.line - 1; k <= block.line + count; k += 1) inBlock.add(k);
+    for (let k = block.line - 1; k < block.end; k += 1) inBlock.add(k);
   }
   const prose = lines.filter((_, k) => !inBlock.has(k)).join('\n');
   return [...prose.matchAll(/(`+)(?!`)([\s\S]*?[^`])\1(?!`)/g)].map((m) =>

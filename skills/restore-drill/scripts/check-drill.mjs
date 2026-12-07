@@ -10,7 +10,7 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-import { codeBlocks, inlineCode } from './fences.mjs';
+import { codeBlocks } from './fences.mjs';
 
 /** Fields every record has, in the order the template lists them. */
 export const FIELDS = ['Date', 'Snapshot', 'Target', 'Duration', 'Compare', 'Result', 'Next drill'];
@@ -84,14 +84,11 @@ const DATA_LANGUAGES = new Set([
   'csv',
 ]);
 
-/** First words that make an inline code span with arguments a command to check. */
-const COMMAND_WORDS =
-  /^(?:time|T=|T\+=|mkdir|rm|bws|restic|podman|podman-compose|df|du|find|sha256sum|wc|sort|xargs|sudo|runuser|su|systemctl|pg_restore|psql|pg_dump|pg_isready|docker|cp|mv|rsync|dd|chmod|chown|for|while|until|eval|sh|bash)\b/;
-
 /**
  * @typedef {object} Word
  * @property {string} text The word with quotes removed.
  * @property {boolean} expands True when a `$` appears outside single quotes.
+ * @property {string} raw The word as written, quotes included.
  */
 
 /**
@@ -108,7 +105,7 @@ const COMMAND_WORDS =
  * @returns {ParsedShell} The pipelines and any refused syntax.
  */
 export function parseShell(source) {
-  const text = source.replace(/\\\r?\n/g, '');
+  const text = source;
   /** @type {Word[][][]} */
   const pipelines = [];
   /** @type {string[]} */
@@ -121,12 +118,20 @@ export function parseShell(source) {
   let word = null;
   /** @type {string | null} */
   let quote = null;
+  let i = 0;
+  let start = 0;
   const ensure = () => {
-    word ??= { text: '', expands: false };
+    if (word === null) {
+      word = { text: '', expands: false, raw: '' };
+      start = i;
+    }
     return word;
   };
   const endWord = () => {
-    if (word !== null) command.push(word);
+    if (word !== null) {
+      word.raw = text.slice(start, i).replace(/\\\r?\n/g, '');
+      command.push(word);
+    }
     word = null;
   };
   const endCommand = () => {
@@ -139,7 +144,7 @@ export function parseShell(source) {
     if (pipeline.length > 0) pipelines.push(pipeline);
     pipeline = [];
   };
-  for (let i = 0; i < text.length; i += 1) {
+  for (; i < text.length; i += 1) {
     const c = text[i];
     const next = text[i + 1] ?? '';
     if (quote === "'") {
@@ -149,6 +154,7 @@ export function parseShell(source) {
     }
     if (quote === '"') {
       if (c === '"') quote = null;
+      else if (c === '\\' && next === '\n') i += 1;
       else if (c === '\\' && '$`"\\'.includes(next)) {
         ensure().text += next;
         i += 1;
@@ -161,13 +167,17 @@ export function parseShell(source) {
       }
       continue;
     }
-    if (c === '\\') {
+    if (c === '\\' && (next === '\n' || (next === '\r' && text[i + 2] === '\n'))) {
+      // A continuation outside a comment joins the next line, as bash does.
+      i += next === '\r' ? 2 : 1;
+    } else if (c === '\\') {
       ensure().text += next;
       i += 1;
     } else if (c === "'" || c === '"') {
       ensure();
       quote = c;
     } else if (c === '#' && word === null) {
+      // A comment runs to the end of the line; a backslash inside it continues nothing.
       while (i + 1 < text.length && text[i + 1] !== '\n') i += 1;
     } else if (c === ' ' || c === '\t' || c === '\r') {
       endWord();
@@ -193,7 +203,7 @@ export function parseShell(source) {
       const w = ensure();
       w.expands = true;
       w.text += close === -1 ? text.slice(i) : text.slice(i, close + 1);
-      i = close === -1 ? text.length : close;
+      i = close === -1 ? text.length - 1 : close;
     } else {
       if (c === '$') ensure().expands = true;
       ensure().text += c;
@@ -244,11 +254,25 @@ const RESTIC_VALUE = new Set([
 const RESTIC_FLAGS = new Set(['--json', '--verify', '--long', '-q', '--quiet', '--no-lock']);
 
 /**
+ * Tells whether a literal path is the scratch folder T was set to, or a folder inside it.
+ * @param {string} path A literal path.
+ * @param {DrillState} state What the record has set up so far.
+ * @returns {boolean} True when inside T's folder.
+ */
+function underT(path, state) {
+  const [t] = state.assignments;
+  if (t === undefined) return false;
+  if (path.split('/').some((part) => part === '..' || part === '.')) return false;
+  return path === t || path.startsWith(`${t}/`);
+}
+
+/**
  * Checks a restic command.
  * @param {Word[]} words Words after `restic`.
+ * @param {DrillState} state What the record has set up so far.
  * @returns {{ code: string, reason: string } | null} Why it fails, or null.
  */
-function checkRestic(words) {
+function checkRestic(words, state) {
   let sub = '';
   let targets = 0;
   let verify = false;
@@ -259,15 +283,15 @@ function checkRestic(words) {
         ? [w.text.slice(0, w.text.indexOf('=')), w.text.slice(w.text.indexOf('=') + 1)]
         : [w.text, null];
     if (RESTIC_VALUE.has(flag)) {
-      const value = glued === null ? words[i + 1] : { text: glued, expands: w.expands };
+      const value = glued === null ? words[i + 1] : { text: glued, expands: w.expands, raw: glued };
       if (glued === null) i += 1;
       if (value === undefined) return { code: 'unknown-command', reason: `${flag} needs a value` };
       if (flag === '--target') {
         targets += 1;
-        if (!isT(value))
+        if (!isT(value) && !(!value.expands && underT(value.text, state)))
           return {
             code: 'restore-target-unsafe',
-            reason: `--target must be "$T" or a folder inside it, not ${value.text}`,
+            reason: `--target must be T's folder or a folder inside it, not ${value.text}`,
           };
       } else if (value.expands)
         return { code: 'unknown-command', reason: `${flag} takes a literal value` };
@@ -322,7 +346,7 @@ function checkRun(words, state) {
     const flag = eq === -1 ? w.text : w.text.slice(0, eq);
     /** @returns {Word | undefined} The option's value. */
     const value = () => {
-      if (eq !== -1) return { text: w.text.slice(eq + 1), expands: w.expands };
+      if (eq !== -1) return { text: w.text.slice(eq + 1), expands: w.expands, raw: '' };
       i += 1;
       return words[i];
     };
@@ -348,7 +372,11 @@ function checkRun(words, state) {
       const v = eq !== -1 || flag === '-v' ? value() : value();
       if (v === undefined) return '-v needs a value';
       const colon = v.text.indexOf(':');
-      const source = { text: colon === -1 ? v.text : v.text.slice(0, colon), expands: v.expands };
+      const source = {
+        text: colon === -1 ? v.text : v.text.slice(0, colon),
+        expands: v.expands,
+        raw: '',
+      };
       const rest = colon === -1 ? '' : v.text.slice(colon + 1);
       if (!isT(source)) return `-v must mount "$T" or a folder inside it, not ${source.text}`;
       if (!/^\/[\w./-]*:(?:ro,Z|Z,ro|Z)$/.test(rest) || rest.includes('$'))
@@ -393,22 +421,20 @@ function checkCommand(input, state, filter) {
     if (first.text === 'sort' && rest.every((w) => w.text === '-z')) return null;
     return fail(`${first.text} may not read from a pipe here`);
   }
-  if (/^T\+?=/.test(first.text)) {
-    if (
-      words.length !== 1 ||
-      first.expands ||
-      !first.text.startsWith('T=') ||
-      !DRILL_ROOT.test(first.text.slice(2))
-    ) {
+  if (/^\W*T\W*\+?=/.test(first.raw) || /^T\+?=/.test(first.text)) {
+    if (words.length !== 1 || !/^T=\/var\/tmp\/restore-drill-[A-Za-z0-9._-]+$/.test(first.raw)) {
       return {
         code: 'target-unsafe',
-        reason: 'T must be set once to a literal /var/tmp/restore-drill-<x> folder',
+        reason: 'T must be set as T=/var/tmp/restore-drill-<x>, unquoted, with nothing else',
       };
     }
     state.assignments.push(first.text.slice(2));
     return state.assignments.length > 1
       ? { code: 'target-unsafe', reason: 'T is set more than once' }
       : null;
+  }
+  if (words.some((w) => w.expands) && state.assignments.length === 0) {
+    return { code: 'target-unsafe', reason: '$T is used before T is set' };
   }
   if (/^\w+=/.test(first.text)) return fail(`only T may be assigned (${first.text})`);
   switch (first.text) {
@@ -427,18 +453,31 @@ function checkCommand(input, state, filter) {
         ? null
         : fail('rm must be exactly: rm -rf -- "$T"');
     case 'bws': {
+      // bws run joins the words after -- and runs them with sh -c, so they are parsed again.
+      // Only one single-quoted command with no shell metacharacters is safe to hand over.
       let i = 0;
       if (rest[i]?.text !== 'run') return fail('only bws run may wrap a drill command');
       i += 1;
       if (rest[i]?.text === '--project-id' && rest[i + 1] !== undefined && !rest[i + 1].expands)
         i += 2;
-      if (rest[i]?.text !== '--' || rest[i + 1]?.text !== 'restic')
-        return fail('bws run [--project-id <id>] -- restic ... only');
-      const why = checkRestic(rest.slice(i + 2));
-      return why;
+      if (rest[i]?.text !== '--') return fail("bws run [--project-id <id>] -- 'restic ...' only");
+      const handed = rest.slice(i + 1);
+      const [only] = handed;
+      if (handed.length !== 1 || !/^'[^']*'$/.test(only.raw)) {
+        return fail("after bws run --, pass one single-quoted command: 'restic ...'");
+      }
+      if (/[;&|<>$`\\(){}*?[\]!~#'"\n]/.test(only.text)) {
+        return fail('the command bws run hands to sh -c may hold no shell metacharacters');
+      }
+      const inner = only.text
+        .split(/\s+/)
+        .filter((t) => t !== '')
+        .map((t) => ({ text: t, expands: false, raw: t }));
+      if (inner[0]?.text !== 'restic') return fail('bws run may only run restic here');
+      return checkRestic(inner.slice(1), state);
     }
     case 'restic':
-      return checkRestic(rest);
+      return checkRestic(rest, state);
     case 'podman': {
       const sub = rest[0]?.text;
       const args = rest.slice(1);
@@ -520,7 +559,6 @@ export function checkCommands(text) {
     ...codeBlocks(text)
       .filter((b) => !DATA_LANGUAGES.has(b.info.split(/\s/)[0].toLowerCase()))
       .map((b) => b.body),
-    ...inlineCode(text).filter((code) => /\s/.test(code.trim()) && COMMAND_WORDS.test(code.trim())),
   ];
   for (const source of sources) {
     const { pipelines, problems } = parseShell(source);
