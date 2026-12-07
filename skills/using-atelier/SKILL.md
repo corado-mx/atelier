@@ -45,6 +45,9 @@ Read the row's skill before you act on it. Never quote a skill you have not load
 | `caddy-route`         | Adding or changing a Caddy route for an app, public or tailnet-only, its TLS, or installing Caddy                                | Other web servers, or the app behind the proxy                |
 | `tailscale-policy`    | Adding, removing or reviewing tailnet access: grants, the `ssh` section, tags, CI lanes and policy tests                         | Debugging a connection, installing Tailscale                  |
 | `bws-secrets`         | A command, script, playbook or service needs a token, password or key, or a secret needs rotating                                | The Bitwarden password manager or browser logins              |
+| `podman-quadlet`      | Writing, reviewing or validating Podman Quadlet units for a server service, or one does not generate, start or become healthy    | Containerfiles, image builds, Kubernetes                      |
+| `restic-backup`       | Setting up or reviewing restic backups to B2, their schedule, retention, storage keys, or a failing backup, prune or check       | File sync with rclone or rsync, restore drills                |
+| `restore-drill`       | A person asks for a restore drill or restore test of a backup; only a person starts it                                           | Setting up backups, a real recovery onto the live server      |
 
 Later waves add rows here. A row names one skill, when to use it, and the nearest task it is not for.
 

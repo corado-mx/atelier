@@ -1,0 +1,21 @@
+[Unit]
+Description=Orders database
+
+[Container]
+Image=docker.io/library/postgres@sha256:a64b94f739b2efc8ff2aa5e3211f739fd58d7885bd4caf2013d77678950ef036
+Network=orders.network
+NetworkAlias=orders-db
+Volume=orders-db-data.volume:/var/lib/postgresql/data:Z
+Environment=POSTGRES_USER=orders
+Secret=orders-db-password,type=mount,target=/run/secrets/pg-password
+Environment=POSTGRES_PASSWORD_FILE=/run/secrets/pg-password
+HealthCmd=pg_isready -U orders
+HealthStartPeriod=30s
+Notify=healthy
+
+[Service]
+Restart=on-failure
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

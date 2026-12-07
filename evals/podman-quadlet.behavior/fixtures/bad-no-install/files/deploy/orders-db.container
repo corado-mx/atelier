@@ -1,0 +1,6 @@
+[Container]
+Image=docker.io/library/postgres@sha256:a64b94f739b2efc8ff2aa5e3211f739fd58d7885bd4caf2013d77678950ef036
+Network=orders.network
+Secret=orders-db-password,type=env,target=POSTGRES_PASSWORD
+HealthCmd=pg_isready -U orders
+Notify=healthy
