@@ -81,6 +81,22 @@ e2e; e2e covers the few journeys that only a deploy can prove.
 
 Read the package's `package.json` scripts and Vitest config before adding a kind; reuse what exists.
 
+## Python packages
+
+The same folders, kinds and lanes. Only the names change; the setup is in `python-guidelines`.
+
+| TypeScript                              | Python                                                                                                               |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `*.test.ts`                             | `test_*.py`; fixtures in a `conftest.py` inside the lane's folder                                                    |
+| `test/src/fakes/`                       | `test/src/<import_name>_testkit/fakes.py`                                                                            |
+| `test/src/contracts/<port>.contract.ts` | A `<Port>Contract` class in `test/src/<import_name>_testkit/contracts.py`; each lane's `Test<Adapter>` subclasses it |
+| fast-check                              | Hypothesis                                                                                                           |
+| dependency-cruiser                      | import-linter (`uv run lint-imports`)                                                                                |
+| `pnpm test:unit`                        | `uv run pytest test/unit`: lanes are paths, never markers                                                            |
+
+Test folders hold no `__init__.py`: a top-level `test` package shadows the standard library's own.
+pytest runs with `--import-mode=importlib` and has `test/src` on its `pythonpath`.
+
 ## When a test fails
 
 Decide whether the product or the test is wrong before editing anything. Never weaken, skip or delete
@@ -101,6 +117,7 @@ an assertion to get green. The rules are in [references/failure-rules.md](refere
 1. Write the plan as a table: each new test file's path, its kind and the lane that runs it. Every
    path must sit in the folder its kind names, with the suffix its runner expects.
 2. Run each touched lane's script (`pnpm test:unit`, `pnpm test:integration`, ...) and the import rules
-   (`pnpm exec depcruise src test`, or the package's own command). All must pass.
+   (`pnpm exec depcruise src test`, or the package's own command); in Python, `uv run pytest test/<kind>`
+   and `uv run lint-imports`. All must pass.
 3. For each new test, break the behavior it covers once and confirm the test fails, then restore it. A
    test that cannot fail is removed.
