@@ -78,9 +78,7 @@ and its check.
 
 ### 6. Print
 
-Print the review; do not post it. When the user asks what a reviewer returned, print its reply word
-for word, starting with its `Verdict:` line. A summary drops the verdict, and the verdict is what
-the user acts on. Keep each concern under its own heading and never rerank across
+Print the review; do not post it. Keep each concern under its own heading and never rerank across
 concerns ([references/separate-axes.md](references/separate-axes.md)).
 
 ```md
