@@ -9,7 +9,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
 /** Folders never searched. */
@@ -25,6 +25,14 @@ const SKIP_DIRS = new Set([
 
 /** Top-level folders where Python files belong. */
 const SOURCE_DIRS = new Set(['src', 'test', 'tests']);
+
+/**
+ * The Python lines in bugfix status, from a table in the skill that people update by hand when a
+ * line changes status (each October).
+ */
+export const PYTHON_LINES = JSON.parse(
+  readFileSync(fileURLToPath(new URL('../references/python-lines.json', import.meta.url)), 'utf8'),
+);
 
 /** Shortest days of `exclude-newer` the rules accept. */
 const MIN_COOLDOWN_DAYS = 3;
@@ -51,6 +59,7 @@ export const RULES = {
   'docstring-missing': 'Every module, class and def has a docstring, private ones too',
   'dunder-all': 'No __all__: a module is public unless its name starts with an underscore',
   'init-import': 'An __init__.py holds its docstring only: no imports, no re-exports',
+  'init-code': 'An __init__.py holds its docstring only: no other code',
   'no-any': 'No typing.Any: give the value a real type, or object and narrow it',
   'no-cast': 'No typing.cast: narrow with isinstance or a TypeGuard',
   'name-mangling': 'Private is one leading underscore, never a name-mangled __name',
@@ -62,9 +71,10 @@ export const RULES = {
   'pyproject-missing': 'The project has a pyproject.toml',
   'pyproject-unreadable': 'pyproject.toml is valid TOML',
   'lockfile-missing': 'uv.lock is committed; run uv lock',
-  'requires-python': '[project] requires-python names the supported bugfix lines',
+  'requires-python': '[project] requires-python starts at a bugfix line and accepts the newest',
   'uv-cooldown': '[tool.uv] exclude-newer is a rolling window of at least 3 days',
-  'uv-required-version': '[tool.uv] required-version pins the uv version CI uses',
+  'uv-required-version': '[tool.uv] required-version pins the uv CI uses: ==X.Y.Z',
+  'uv-prerelease': '[tool.uv] prerelease = "disallow" (uv\'s default is if-necessary-or-explicit)',
   'uv-preview': 'No uv preview features',
   'ruff-select-all': '[tool.ruff.lint] select = ["ALL"]',
   'ruff-preview': 'No ruff preview mode',
@@ -92,16 +102,50 @@ export const RULES = {
 // ---------------------------------------------------------------------------------------------
 
 /**
+ * @typedef {object} TomlMeta
+ * @property {Map<number, boolean>} comments 1-based lines that hold a comment, mapped to whether the
+ *   comment is the whole line.
+ * @property {WeakMap<unknown[], number[]>} items Each array, mapped to the 1-based line of each item.
+ */
+
+/**
  * Parses TOML text into plain objects. Dates and times are kept as strings.
  * @param {string} text TOML source.
+ * @param {TomlMeta} [meta] When given, filled with comment lines and array item lines.
  * @returns {Record<string, unknown>} The document.
  * @throws {Error} With the line number when the text is not valid TOML.
  */
-export function parseToml(text) {
+export function parseToml(text, meta) {
   /** @type {Record<string, unknown>} */
   const root = {};
   let current = root;
   let i = 0;
+  /** @type {number[]} */
+  const lineStarts = [0];
+  for (let k = 0; k < text.length; k += 1) if (text[k] === '\n') lineStarts.push(k + 1);
+
+  /**
+   * Finds the 1-based line of a position.
+   * @param {number} at Index in the text.
+   * @returns {number} The line.
+   */
+  const lineAt = (at) => {
+    let low = 0;
+    let high = lineStarts.length - 1;
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      if (lineStarts[mid] <= at) low = mid;
+      else high = mid - 1;
+    }
+    return low + 1;
+  };
+
+  /** Skips a comment that starts at the current position, recording its line. */
+  const skipComment = () => {
+    const line = lineAt(i);
+    meta?.comments.set(line, text.slice(lineStarts[line - 1], i).trim() === '');
+    while (i < text.length && text[i] !== '\n') i += 1;
+  };
 
   /**
    * Throws a parse error at the current position.
@@ -122,7 +166,7 @@ export function parseToml(text) {
   const skipBlank = () => {
     for (;;) {
       skipSpaces();
-      if (text[i] === '#') while (i < text.length && text[i] !== '\n') i += 1;
+      if (text[i] === '#') skipComment();
       else if (text[i] === '\n' || text[i] === '\r') i += 1;
       else return;
     }
@@ -219,12 +263,16 @@ export function parseToml(text) {
       i += 1;
       /** @type {unknown[]} */
       const items = [];
+      /** @type {number[]} */
+      const lines = [];
+      meta?.items.set(items, lines);
       for (;;) {
         skipBlank();
         if (text[i] === ']') {
           i += 1;
           return items;
         }
+        lines.push(lineAt(i));
         items.push(readValue());
         skipBlank();
         if (text[i] === ',') i += 1;
@@ -330,7 +378,7 @@ export function parseToml(text) {
       assign(current, key, readValue());
     }
     skipSpaces();
-    if (text[i] === '#') while (i < text.length && text[i] !== '\n') i += 1;
+    if (text[i] === '#') skipComment();
     if (i < text.length && text[i] !== '\n' && text[i] !== '\r') fail('expected a new line');
   }
 }
@@ -402,6 +450,85 @@ export function cooldownDays(value) {
 }
 
 /**
+ * Splits a version into numbers.
+ * @param {string} version Such as "3.15.2".
+ * @returns {number[]} Its parts.
+ */
+function versionParts(version) {
+  return version.split('.').map(Number);
+}
+
+/**
+ * Compares two versions part by part, missing parts read as 0.
+ * @param {number[]} a First version.
+ * @param {number[]} b Second version.
+ * @returns {number} Negative, zero or positive.
+ */
+function compareVersions(a, b) {
+  for (let k = 0; k < Math.max(a.length, b.length); k += 1) {
+    const diff = (a[k] ?? 0) - (b[k] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+/**
+ * Tells whether a version satisfies one specifier clause such as ">=3.14" or "==3.15.*".
+ * @param {number[]} version The version.
+ * @param {string} op The operator.
+ * @param {string} target The clause's version, maybe ending in ".*".
+ * @returns {boolean} True when it matches.
+ */
+function satisfies(version, op, target) {
+  const wildcard = target.endsWith('.*');
+  const parts = versionParts(wildcard ? target.slice(0, -2) : target);
+  const prefix = (/** @type {number[]} */ p) => p.every((n, k) => version[k] === n);
+  const cmp = compareVersions(version, parts);
+  if (op === '==' || op === '===') return wildcard ? prefix(parts) : cmp === 0;
+  if (op === '!=') return wildcard ? !prefix(parts) : cmp !== 0;
+  if (op === '~=') return cmp >= 0 && prefix(parts.slice(0, -1));
+  if (op === '>=') return cmp >= 0;
+  if (op === '>') return cmp > 0;
+  if (op === '<=') return cmp <= 0;
+  return cmp < 0;
+}
+
+/**
+ * Checks `requires-python`: its lower bound is a line in bugfix status, and it accepts the newest
+ * bugfix line.
+ * @param {string} spec The specifier, such as ">=3.14".
+ * @param {string[]} bugfix The bugfix lines, such as ["3.14", "3.15"].
+ * @returns {string | null} The problem, or null.
+ */
+export function checkRequiresPython(spec, bugfix) {
+  const clauses = spec.split(',').map((clause) => clause.trim());
+  /** @type {Array<{ op: string, target: string }>} */
+  const parsed = [];
+  for (const clause of clauses) {
+    const match = /^(===|~=|==|!=|<=|>=|<|>)\s*(\d+(?:\.\d+)*(?:\.\*)?)$/.exec(clause);
+    if (match === null) return `requires-python "${spec}" has a clause this check cannot read`;
+    parsed.push({ op: match[1], target: match[2] });
+  }
+  const lower = parsed
+    .filter(({ op }) => ['>=', '>', '~=', '==', '==='].includes(op))
+    .map(({ target }) => versionParts(target.replace(/\.\*$/, '')).slice(0, 2).join('.'));
+  const newest = [...bugfix]
+    .sort((a, b) => compareVersions(versionParts(a), versionParts(b)))
+    .at(-1);
+  const lines = bugfix.join(' and ');
+  if (lower.length === 0) return `requires-python "${spec}" has no lower bound; start at ${lines}`;
+  const start = lower.sort((a, b) => compareVersions(versionParts(a), versionParts(b))).at(-1);
+  if (start === undefined || !bugfix.includes(start)) {
+    return `requires-python "${spec}" starts at ${start}, not a bugfix line (${lines})`;
+  }
+  const latest = [...versionParts(newest ?? '0'), 999];
+  if (!parsed.every(({ op, target }) => satisfies(latest, op, target))) {
+    return `requires-python "${spec}" excludes ${newest}, the newest bugfix line`;
+  }
+  return null;
+}
+
+/**
  * Lists the mypy settings in a table that switch a check off.
  * @param {Record<string, unknown>} table `[tool.mypy]` or one override.
  * @param {boolean} override Whether the table is an override, where `ignore_missing_imports` and
@@ -426,41 +553,33 @@ function weakenedMypy(table, override) {
 }
 
 /**
- * Finds ruff ignore lines whose rule codes have no `#` reason on the same line or a full-line
- * comment right above.
+ * Finds ruff ignore entries with no `#` reason on their line or a full-line comment right above,
+ * however the ignore list is written: a table, a dotted key, quoted keys or an inline table.
  * @param {string} text pyproject.toml source.
- * @returns {number[]} 1-based line numbers.
+ * @returns {number[]} 1-based line numbers, sorted.
  */
 export function ignoresWithoutReason(text) {
-  const lines = text.split('\n');
-  /** @type {number[]} */
-  const found = [];
-  let table = '';
-  let depth = 0;
-  lines.forEach((line, index) => {
-    const header = /^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*(?:#.*)?$/.exec(line);
-    if (header !== null && depth === 0) {
-      table = header[1].replace(/["'\s]/g, '');
-      return;
+  /** @type {TomlMeta} */
+  const meta = { comments: new Map(), items: new WeakMap() };
+  const doc = parseToml(text, meta);
+  /** @type {unknown[]} */
+  const lists = [];
+  for (const table of [at(doc, 'tool.ruff'), at(doc, 'tool.ruff.lint')]) {
+    for (const key of ['ignore', 'extend-ignore']) lists.push(at(table, key));
+    for (const key of ['per-file-ignores', 'extend-per-file-ignores']) {
+      const perFile = at(table, key);
+      if (isTable(perFile)) lists.push(...Object.values(perFile));
     }
-    const inIgnoreTable = /^tool\.ruff(?:\.lint)?\.(?:extend-)?per-file-ignores$/.test(table);
-    const startsIgnore =
-      /^tool\.ruff(?:\.lint)?$/.test(table) &&
-      /^\s*(?:lint\.)?(?:extend-)?(?:ignore|per-file-ignores)\s*=/.test(line);
-    if (!(depth > 0 || startsIgnore || inIgnoreTable)) return;
-    const code = line.replace(/#.*$/, '');
-    const quoted = [...code.matchAll(/["']([A-Z]+[0-9]*)["']/g)];
-    if (quoted.length > 0) {
-      const after = line.slice(code.length);
-      const above = index > 0 && /^\s*#\s*\S/.test(lines[index - 1]);
-      if (!/#\s*\S/.test(after) && !above) found.push(index + 1);
+  }
+  /** @type {Set<number>} */
+  const found = new Set();
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue;
+    for (const line of meta.items.get(list) ?? []) {
+      if (!meta.comments.has(line) && meta.comments.get(line - 1) !== true) found.add(line);
     }
-    for (const ch of code) {
-      if (ch === '[' || ch === '{') depth += 1;
-      else if (ch === ']' || ch === '}') depth = Math.max(depth - 1, 0);
-    }
-  });
-  return found;
+  }
+  return [...found].sort((a, b) => a - b);
 }
 
 /**
@@ -496,8 +615,12 @@ export function checkConfig(text) {
     findings.push({ line: near === undefined ? 0 : lineOf(near), code, message });
   };
 
-  if (typeof at(doc, 'project.requires-python') !== 'string') {
+  const requires = at(doc, 'project.requires-python');
+  if (typeof requires !== 'string') {
     add('requires-python', '[project] has no requires-python', /^\s*\[project\]/);
+  } else {
+    const problem = checkRequiresPython(requires, PYTHON_LINES.bugfix);
+    if (problem !== null) add('requires-python', problem, /^\s*requires-python\s*=/);
   }
 
   const uv = at(doc, 'tool.uv');
@@ -527,8 +650,22 @@ export function checkConfig(text) {
       );
     }
   }
-  if (!isTable(uv) || typeof uv['required-version'] !== 'string') {
+  const pinned = isTable(uv) ? uv['required-version'] : undefined;
+  if (typeof pinned !== 'string') {
     add('uv-required-version', '[tool.uv] has no required-version', /^\s*\[tool\.uv\]/);
+  } else if (!/^\s*==\s*\d+\.\d+\.\d+\s*$/.test(pinned)) {
+    add(
+      'uv-required-version',
+      `required-version "${pinned}" is not one exact version (==X.Y.Z)`,
+      /required-version\s*=/,
+    );
+  }
+  if (!isTable(uv) || uv.prerelease !== 'disallow') {
+    add(
+      'uv-prerelease',
+      '[tool.uv] has no prerelease = "disallow"; uv\'s default lets a dependency pull in a pre-release',
+      /^\s*\[tool\.uv\]/,
+    );
   }
   if (isTable(uv) && uv.preview === true)
     add('uv-preview', '[tool.uv] turns preview on', /^\s*preview\s*=/);
@@ -711,29 +848,53 @@ export function blankNonCode(source) {
   return { code: out, comments };
 }
 
-/** A string literal at the start of a line: a docstring candidate. */
-const STRING_START = /^\s*[rRuU]?["']/;
+/**
+ * Finds where a docstring statement ends: a non-empty string literal standing alone, not part of
+ * a longer expression such as `"x".upper()`.
+ * @param {string} code Blanked source.
+ * @param {string} source Original source.
+ * @param {number} start Index of the statement's first character.
+ * @returns {number} Index just after the literal, or -1 when the statement is no docstring.
+ */
+function docstringEnd(code, source, start) {
+  const prefix = /^[rRuU]?/.exec(source.slice(start))?.[0] ?? '';
+  const open = start + prefix.length;
+  const quote = source[open];
+  if (quote !== '"' && quote !== "'") return -1;
+  const delimiter = source.startsWith(quote.repeat(3), open) ? quote.repeat(3) : quote;
+  const close = code.indexOf(delimiter, open + delimiter.length);
+  if (close === -1) return -1;
+  const body = source.slice(open + delimiter.length, close);
+  if (delimiter.length === 1 && body.includes('\n')) return -1;
+  if (!/\S/.test(body)) return -1;
+  const end = close + delimiter.length;
+  const lineEnd = code.indexOf('\n', end);
+  const rest = code.slice(end, lineEnd === -1 ? code.length : lineEnd);
+  return rest.trim() === '' ? end : -1;
+}
+
+/**
+ * Finds the first character of the next statement at or after an index, skipping blank and
+ * comment-only lines.
+ * @param {string} code Blanked source.
+ * @param {number} from Index to start at.
+ * @returns {number} Index of the statement, or -1.
+ */
+function nextStatement(code, from) {
+  const at = code.slice(from).search(/\S/);
+  return at === -1 ? -1 : from + at;
+}
 
 /**
  * Tells whether a def or class header that ends at `colon` is followed by a docstring.
  * @param {string} code Blanked source.
  * @param {string} source Original source.
  * @param {number} colon Index of the header's closing colon.
- * @returns {boolean} True when the first statement of the body is a string.
+ * @returns {boolean} True when the first statement of the body is a docstring.
  */
 function bodyHasDocstring(code, source, colon) {
-  const lineEnd = code.indexOf('\n', colon);
-  const rest = code.slice(colon + 1, lineEnd === -1 ? code.length : lineEnd);
-  if (rest.trim() !== '') return STRING_START.test(source.slice(colon + 1));
-  let start = lineEnd + 1;
-  while (lineEnd !== -1 && start < code.length) {
-    const end = code.indexOf('\n', start);
-    const stop = end === -1 ? code.length : end;
-    if (code.slice(start, stop).trim() !== '') return STRING_START.test(source.slice(start, stop));
-    if (end === -1) break;
-    start = end + 1;
-  }
-  return false;
+  const start = nextStatement(code, colon + 1);
+  return start !== -1 && docstringEnd(code, source, start) !== -1;
 }
 
 /**
@@ -814,7 +975,9 @@ export function checkSuppression(text) {
     if (match === null) return;
     last = index;
     const named = match[1] === undefined ? match[4] : match[2];
-    if (named === undefined || named.trim() === '') missing.push(match[1] ?? match[3]);
+    if (named === undefined || named.replace(/[[\]\s,:]/g, '') === '') {
+      missing.push(match[1] ?? match[3]);
+    }
   });
   if (last === -1) return null;
   if (missing.length > 0) {
@@ -857,9 +1020,25 @@ export function scanPython(source, options = {}) {
   }
   const overloads = overloadLines(codeLines, typingNames);
 
-  const first = codeLines.findIndex((text) => text.trim() !== '');
-  if (first === -1 || !STRING_START.test(source.split('\n')[first])) {
-    add(first === -1 ? 1 : first + 1, 'docstring-missing', 'module has no docstring');
+  const first = nextStatement(code, 0);
+  const moduleDocEnd = first === -1 ? -1 : docstringEnd(code, source, first);
+  if (moduleDocEnd === -1) {
+    const line = first === -1 ? 1 : code.slice(0, first).split('\n').length;
+    add(line, 'docstring-missing', 'module has no docstring');
+  }
+  if (options.init === true) {
+    const afterDoc = moduleDocEnd === -1 ? 0 : moduleDocEnd;
+    const firstLine = code.slice(0, afterDoc).split('\n').length;
+    code
+      .slice(afterDoc)
+      .split('\n')
+      .forEach((text, index) => {
+        if (text.trim() === '') return;
+        const line = firstLine + index;
+        if (/^\s*(?:import\s|from\s+\S+\s+import\b)/.test(text)) {
+          add(line, 'init-import', '__init__.py imports or re-exports names');
+        } else add(line, 'init-code', '__init__.py holds code besides its docstring');
+      });
   }
 
   for (const match of code.matchAll(/^[ \t]*(?:async[ \t]+)?(def|class)[ \t]+([A-Za-z_]\w*)/gm)) {
@@ -873,9 +1052,12 @@ export function scanPython(source, options = {}) {
   }
 
   for (const match of code.matchAll(
-    /^[ \t]*from[ \t]+(typing|typing_extensions)[ \t]+import[ \t]+(\([^)]*\)|[^\n]*)/gm,
+    /^[ \t]*from[ \t]+(typing|typing_extensions)[ \t]+import[ \t]+(\([^)]*\)|(?:[^\n\\]|\\\r?\n)*)/gm,
   )) {
     const line = code.slice(0, match.index).split('\n').length;
+    if (/^\s*\*/.test(match[2])) {
+      add(line, 'no-any', `star import from ${match[1]} brings in Any and cast`);
+    }
     if (/\bAny\b/.test(match[2])) add(line, 'no-any', `imports Any from ${match[1]}`);
     if (/\bcast\b/.test(match[2])) add(line, 'no-cast', `imports cast from ${match[1]}`);
   }
@@ -883,9 +1065,6 @@ export function scanPython(source, options = {}) {
   codeLines.forEach((text, index) => {
     const line = index + 1;
     if (/\b__all__\b/.test(text)) add(line, 'dunder-all', '__all__ lists the public names');
-    if (options.init === true && /^\s*(?:import\s|from\s+\S+\s+import\b)/.test(text)) {
-      add(line, 'init-import', '__init__.py imports or re-exports names');
-    }
     /**
      * Tells whether the line reads a name through a typing module or its alias.
      * @param {string} name Attribute name.
@@ -1002,6 +1181,15 @@ export function checkProject(root) {
     })) {
       findings.push({ file: path, ...f });
     }
+  }
+  const inSrc = files.some((file) => relative(root, file).split('\\').join('/').startsWith('src/'));
+  if (!inSrc) {
+    findings.push({
+      file: 'src',
+      line: 0,
+      code: 'src-layout',
+      message: 'no Python files under src/; package code lives in src/<import_name>/',
+    });
   }
   return { files: files.length, findings };
 }

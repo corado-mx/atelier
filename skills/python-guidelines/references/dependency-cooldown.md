@@ -26,10 +26,10 @@ exclude-newer = "2026-12-01T00:00:00Z" # a fixed date freezes every package fore
 [tool.uv]
 required-version = "==0.13.12" # the uv version CI installs; read it with uv --version
 exclude-newer = "3 days"
-prerelease = "disallow"
+prerelease = "disallow" # uv's default, if-necessary-or-explicit, lets a dependency pull in a pre-release
 ```
 
-uv also accepts ISO 8601 durations (`"P3D"`) and longer windows.
+uv also accepts hours (`"72 hours"`), ISO 8601 durations (`"P3D"`) and longer windows.
 
 ## Installing uv in CI
 

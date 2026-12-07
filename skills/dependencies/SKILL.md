@@ -45,15 +45,15 @@ the wait.
 
 A Python project uses uv in place of pnpm. Everything above holds, with these changes:
 
-| pnpm                                               | uv                                                                                                             |
-| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `latest-version.mjs`, then `pnpm add -E`           | `uv add <name>`: it picks the newest release older than the window below (`latest-version.mjs` reads npm only) |
-| `minimumReleaseAge: 4320` in `pnpm-workspace.yaml` | `exclude-newer = "3 days"` in `[tool.uv]`; Renovate's `minimumReleaseAge` stays set too                        |
-| `packageManager` in `package.json`                 | `required-version` in `[tool.uv]`                                                                              |
-| `pnpm install --frozen-lockfile`                   | `uv sync --locked`; never `--frozen`, which skips the check that `uv.lock` matches `pyproject.toml`            |
-| `pnpm audit --audit-level=info`                    | `uv export --locked` to a temp file, then `pip-audit --require-hashes --disable-pip --strict` on it            |
-| `pnpm dedupe --check`                              | nothing: one environment holds one version of each package                                                     |
-| Security fix younger than 3 days                   | `exclude-newer-package = { <name> = false }` in `[tool.uv]` with a reason and a ticket to remove it            |
+| pnpm                                               | uv                                                                                                                    |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `latest-version.mjs`, then `pnpm add -E`           | `uv add <name>`: it picks the newest release older than the window below (`latest-version.mjs` reads npm only)        |
+| `minimumReleaseAge: 4320` in `pnpm-workspace.yaml` | `exclude-newer = "3 days"` in `[tool.uv]`; Renovate's `minimumReleaseAge` stays set too                               |
+| `packageManager` in `package.json`                 | `required-version` in `[tool.uv]`                                                                                     |
+| `pnpm install --frozen-lockfile`                   | `uv sync --locked`; never `--frozen`, which skips the check that `uv.lock` matches `pyproject.toml`                   |
+| `pnpm audit --audit-level=info`                    | `uv export --locked --no-emit-project` to a temp file, then `pip-audit --require-hashes --disable-pip --strict` on it |
+| `pnpm dedupe --check`                              | nothing: one environment holds one version of each package                                                            |
+| Security fix younger than 3 days                   | `exclude-newer-package = { <name> = false }` in `[tool.uv]` with a reason and a ticket to remove it                   |
 
 Never edit `uv.lock` by hand. Renovate's `pep621` manager updates `pyproject.toml` and `uv.lock`;
 packages that appear only in the lockfile move with lock file maintenance. The full setup is in the
@@ -101,7 +101,8 @@ and workflows (actionlint, zizmor, any warning annotation).
 
 ## Check
 
-For every version you wrote, run the script with `--check <version>`; each must exit 0, except:
+For every npm package and Node version you wrote, run the script with `--check <version>`; it reads
+npm and nodejs.org only. Each must exit 0, except:
 
 | Exception                                           | What `--check` says    | What to do instead                                               |
 | --------------------------------------------------- | ---------------------- | ---------------------------------------------------------------- |
@@ -117,6 +118,7 @@ pnpm audit --audit-level=info
 pnpm dedupe --check
 ```
 
-In a Python project, run `uv sync --locked` and the audit from the table above instead.
+In a Python project, the script does not apply: `uv add` picked the versions under the cooldown.
+Run `uv sync --locked` and the audit from the table above instead.
 
 If one fails, fix the cause and run all of them again.

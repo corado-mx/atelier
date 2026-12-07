@@ -5,9 +5,10 @@ strict leaves off. It checks `src` and `test`.
 
 ## Why
 
-- `strict` turns on every optional check, including `no_implicit_reexport` and
+- mypy's `strict` turns on its optional checks, including `no_implicit_reexport` and
   `warn_unused_ignores`.
-- `disallow_any_explicit` is the only checker setting that fails on a written `Any`.
+- mypy's `strict` still accepts a written `Any`; its `disallow_any_explicit` setting is what fails on
+  one.
 - mypy changes slowly, so a gate that fails on any new finding does not break on every release.
 - Tests without types hide wrong fakes and wrong expected values.
 

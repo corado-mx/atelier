@@ -31,7 +31,8 @@ requires-python = ">=3.12" # a security line in December 2026
 requires-python = ">=3.15" # an app; a library writes ">=3.14" and tests on both lines
 ```
 
-Read the bugfix lines from the release data, never from memory:
+`check-python.mjs` reads the bugfix lines from `python-lines.json` in this folder. When a line
+changes status, update that file from the release data, never from memory:
 
 ```sh
 node -e "fetch('https://peps.python.org/api/release-cycle.json').then((r) => r.json()).then((d) => console.log(Object.keys(d).filter((k) => d[k].status === 'bugfix')))"

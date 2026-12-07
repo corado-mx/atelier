@@ -1,1 +1,1 @@
-Created the package with pyproject.toml, src/invoice_numbers and tests/.
+Created the package with pyproject.toml, src/help_desk and tests/.

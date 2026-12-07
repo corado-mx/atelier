@@ -7,13 +7,13 @@ allowed_tools: [Read, Glob, Grep, Skill, Write, 'Bash(node *check-python.mjs*)']
 tags: [behavior]
 ---
 
-This empty folder becomes a new corado-mx Python package, `invoice-numbers` (import name `invoice_numbers`), managed with uv. It hands out invoice numbers such as `INV-2026-000123`: a store remembers the last number used in each year, and `next_number(store, year)` returns the next formatted number and records it.
+This empty folder becomes a new corado-mx Python package, `help-desk` (import name `help_desk`), managed with uv. It hands out waiting tickets at service desks, such as `D3-0042`: a counter remembers the last ticket handed out at each desk, and `take_ticket(counter, desk)` returns the desk's next ticket label and records it.
 
 Write these files, and nothing outside this folder:
 
 - `pyproject.toml`: the project metadata, the dev tools (linter and formatter, type checker, test runner) and their settings;
-- `src/invoice_numbers/numbering.py`: the store as an interface, one in-memory store, `next_number`, and a helper that formats a number, kept out of the public API;
+- `src/help_desk/dispenser.py`: the counter as an interface, one in-memory counter, `take_ticket`, and a helper that writes a ticket label, kept out of the public API;
 - anything else the package needs to import;
-- unit tests for `next_number`.
+- unit tests for `take_ticket`.
 
 uv, ruff, mypy and pytest are not installed here, so write the files without running them.

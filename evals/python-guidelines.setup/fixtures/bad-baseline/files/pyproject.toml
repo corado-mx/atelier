@@ -1,7 +1,7 @@
 [project]
-name = "invoice-numbers"
+name = "help-desk"
 version = "0.1.0"
-description = "Hands out invoice numbers per year."
+description = "Waiting tickets for service desks."
 requires-python = ">=3.12"
 dependencies = []
 

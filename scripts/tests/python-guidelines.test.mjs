@@ -8,6 +8,7 @@ import {
   blankNonCode,
   checkConfig,
   checkProject,
+  checkRequiresPython,
   checkSuppression,
   cooldownDays,
   ignoresWithoutReason,
@@ -185,6 +186,7 @@ describe('check-python: pyproject.toml settings', () => {
       'ruff-preview',
       'ruff-select-all',
       'uv-cooldown',
+      'uv-prerelease',
       'uv-preview',
       'uv-required-version',
     ]);
@@ -474,6 +476,7 @@ describe('review fixes: check-python', () => {
     assert.deepEqual(codes, [
       'invoice_numbers/__init__.py:src-layout',
       'invoice_numbers/numbering.py:src-layout',
+      'src:src-layout',
     ]);
     const flatInit = project({
       'pyproject.toml': example,
@@ -620,5 +623,85 @@ describe('review fixes: check-python', () => {
       '        self._ok = self.__dunder__',
     ].join('\n');
     assert.deepEqual(found(source), ['3:no-any', '3:no-cast', '8:name-mangling']);
+  });
+});
+
+describe('second review fixes: check-python', () => {
+  it('F2: finds Any and cast in backslash-continued and star imports', () => {
+    assert.deepEqual(found('"""M."""\nfrom typing import Protocol, \\\n    Any, cast\n'), [
+      '2:no-any',
+      '2:no-cast',
+    ]);
+    assert.deepEqual(found('"""M."""\nfrom typing import *\n'), ['2:no-any']);
+  });
+
+  it('F3: requires-python starts at a bugfix line and accepts the newest', () => {
+    const lines = ['3.14', '3.15'];
+    assert.equal(checkRequiresPython('>=3.15', lines), null);
+    assert.equal(checkRequiresPython('>=3.14,<4', lines), null);
+    assert.equal(checkRequiresPython('~=3.14', lines), null);
+    assert.match(checkRequiresPython('>=3.12', lines) ?? '', /not a bugfix line/);
+    assert.match(checkRequiresPython('>=3.16', lines) ?? '', /not a bugfix line/);
+    assert.match(checkRequiresPython('>=3.14,<3.15', lines) ?? '', /excludes 3\.15/);
+    assert.match(checkRequiresPython('<4', lines) ?? '', /no lower bound/);
+    assert.match(checkRequiresPython('>=three', lines) ?? '', /cannot read/);
+  });
+
+  it('F3: required-version is one exact version and prerelease is disallow', () => {
+    const loose = example.replace('required-version = "==0.13.12"', 'required-version = ">=0.13"');
+    assert.deepEqual(
+      checkConfig(loose).map((f) => f.code),
+      ['uv-required-version'],
+    );
+    const pre = example.replace('prerelease = "disallow"\n', '');
+    assert.deepEqual(
+      checkConfig(pre).map((f) => f.code),
+      ['uv-prerelease'],
+    );
+  });
+
+  it('F4: needs reasons for ignores written inline, dotted or quoted', () => {
+    const base = example.replace(/\[tool\.ruff\.lint\][\s\S]*?(?=\[tool\.mypy\])/, '');
+    const inline = base.replace(
+      '[tool.ruff]\n',
+      '[tool.ruff]\nlint = { select = ["ALL"], ignore = ["CPY001"] }\n',
+    );
+    assert.deepEqual(ignoresWithoutReason(inline), [
+      inline.split('\n').findIndex((line) => line.startsWith('lint = {')) + 1,
+    ]);
+    const dotted = base.replace(
+      '[tool.ruff]\n',
+      '[tool.ruff]\nlint.select = ["ALL"]\n"lint"."ignore" = ["CPY001"]\n',
+    );
+    assert.equal(ignoresWithoutReason(dotted).length, 1);
+    const reasoned = dotted.replace(
+      '"lint"."ignore" = ["CPY001"]',
+      '"lint"."ignore" = ["CPY001"] # LICENSE covers it',
+    );
+    assert.deepEqual(ignoresWithoutReason(reasoned), []);
+  });
+
+  it('F5: a docstring is a non-empty string standing alone', () => {
+    assert.deepEqual(found('"x".upper()\n'), ['1:docstring-missing']);
+    assert.deepEqual(found('""""""\n'), ['1:docstring-missing']);
+    assert.deepEqual(found('"""M."""\ndef f():\n    "".join([])\n'), ['2:docstring-missing']);
+    assert.deepEqual(found('"""M."""\ndef f():\n    """F."""\n'), []);
+  });
+
+  it('F5: an __init__.py holds nothing but its docstring', () => {
+    assert.deepEqual(found('"""P."""\nVERSION = "1"\n', { init: true }), ['2:init-code']);
+    assert.deepEqual(found('"""P.\n\nLong.\n"""\n', { init: true }), []);
+  });
+
+  it('F5: empty codes in type: ignore[] and noqa: count as no code', () => {
+    assert.equal(checkSuppression('# type: ignore[]  # why')?.code, 'suppression-without-code');
+    assert.equal(checkSuppression('# noqa:  # why')?.code, 'suppression-without-code');
+    assert.equal(checkSuppression('#noqa')?.code, 'suppression-without-code');
+  });
+
+  it('F5: a project needs at least one Python file under src/', () => {
+    const root = project({ 'pyproject.toml': example, 'uv.lock': 'version = 1\n' });
+    const codes = checkProject(root).findings.map((f) => `${f.file}:${f.code}`);
+    assert.deepEqual(codes, ['src:src-layout']);
   });
 });

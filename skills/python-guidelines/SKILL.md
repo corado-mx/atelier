@@ -30,7 +30,8 @@ disagree, the tool's output wins: read the project's `pyproject.toml`, not a cop
 | uv itself              | `required-version` in `[tool.uv]`; CI installs that release by SHA-256                                           | [dependency-cooldown](references/dependency-cooldown.md) |
 | CI install             | `uv sync --locked`: fails when `uv.lock` is out of date. Never `--frozen`, which skips that check                | [uv-only](references/uv-only.md)                         |
 
-On 2026-12-06 the bugfix lines are 3.15 and 3.14; read the current ones from
+The bugfix lines live in [python-lines.json](references/python-lines.json) (3.14 and 3.15, checked
+2026-12-06), which the check reads. Update it by hand when a line changes status, from
 `https://peps.python.org/api/release-cycle.json`. Version picks, Renovate and audits follow the
 `dependencies` skill.
 
@@ -101,9 +102,10 @@ node <this-skill-folder>/scripts/check-python.mjs . --json
 
 Run each other test lane the change touches, and the audit from [pip-audit](references/pip-audit.md).
 
-`check-python.mjs` exits 1 and names the rule for: a module, class or def with no docstring;
-`__all__`; an import in a `src` `__init__.py`; `Any` or `cast` imported from `typing`; a
+`check-python.mjs` exits 1 and names the rule for: a module, class or def with no docstring (a
+non-empty string standing alone); `__all__`; anything but a docstring in a package `__init__.py`; `Any` or `cast` imported from `typing`; a
 name-mangled `__name`; a `type: ignore` or `noqa` without a code or a `#` reason; `__init__.py` in a
-test folder or a `tests/` folder; a Python file outside `src/` and `test/`; a missing `uv.lock`; and
-every `pyproject.toml` setting above that is missing or weakened, mypy overrides included. Fix each finding at its cause. Before the first `uv lock`, `lockfile-missing`
+test folder or a `tests/` folder; a Python file outside `src/` and `test/`, or none under `src/`; a missing `uv.lock`;
+a `requires-python` that does not start at a bugfix line; and every `pyproject.toml` setting above
+that is missing or weakened, mypy overrides included. Fix each finding at its cause. Before the first `uv lock`, `lockfile-missing`
 is expected; it must be gone before the change is done.
