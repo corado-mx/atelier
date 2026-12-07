@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 export const REQUIRED_ROLES = ['writer', 'reviewer', 'security-reviewer'];
 
 /** Hosts a role may run on. */
-export const HOSTS = ['claude-code', 'antigravity'];
+export const HOSTS = ['claude-code', 'antigravity', 'codex'];
 
 /**
  * @typedef {object} Verdict

@@ -1,7 +1,7 @@
 # atelier
 
-The agent kit for the corado-mx repositories: skills, subagents and hooks shared by Claude Code and
-Google Antigravity, installed per project at a pinned version. The repository root is the plugin root.
+The agent kit for the corado-mx repositories: skills, subagents and hooks shared by Claude Code,
+Google Antigravity and Codex, installed per project at a pinned version. The repository root is the plugin root.
 
 ## Skills
 
@@ -26,7 +26,7 @@ tools/            pinned tool installs with their own lockfiles; eval-cli/ pins 
 docs/             design/<feature>/DESIGN.html, benchmarks/<date>/BENCHMARK.html, evidence.md
 LICENSES/         full texts of third-party licenses we ship (Apache-2.0)
 .github/          CI workflows, the shared setup action, PR template, CODEOWNERS
-packages/cli/     planned: the @corado-mx/atelier CLI (install, doctor, sync, new, eval); not created yet
+packages/atelier/ the @corado-mx/atelier CLI (install, doctor, uninstall); not published yet
 ```
 
 Root files: `AGENTS.md` (rules for agents working here), `CLAUDE.md` (imports `AGENTS.md`), `NOTICE.md` (credit for every copied or adapted file), `package.json` and `pnpm-workspace.yaml` (dev tooling only).

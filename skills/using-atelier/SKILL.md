@@ -5,7 +5,7 @@ description: Routes a task to the atelier skill that fits it, and explains how t
 
 # Using atelier
 
-atelier is one agent kit for Claude Code and Google Antigravity. Every skill is also a slash command
+atelier is one agent kit for Claude Code, Google Antigravity and Codex. Every skill is also a slash command
 (Claude Code namespaces them as `/atelier:<skill>`). This skill is the index: it picks a skill, then
 gets out of the way.
 
@@ -66,22 +66,24 @@ Later waves add rows here. A row names one skill, when to use it, and the neares
 
 The kit installs per project, never into a user's global folders, and always at a pinned version.
 
-**Today.** The `@corado-mx/atelier` CLI and `atelier.lock.json` do not exist yet. Load the kit as a
+**Today.** The `@corado-mx/atelier` CLI is built but not on npm yet. Until it is, load the kit as a
 plugin from a checkout of the atelier repository at a pinned commit: start Claude Code with
 `--plugin-dir <atelier-checkout>`, or set `CLAUDE_CODE_PLUGIN_DIRS` to that folder. Check it loaded by
 running `claude plugin validate <atelier-checkout>` and confirming the skills appear as
 `/atelier:<skill>`. Antigravity has no supported way to load the kit yet; say so rather than guess.
 
-**Planned.** Once the CLI ships, these replace the manual step:
+**Planned.** Once the CLI is on npm, these replace the manual step. Install names the providers to
+set up: `--claude`, `--antigravity`, `--codex`, one or more.
 
-| Action  | Command                                          | What it does                                                                         |
-| ------- | ------------------------------------------------ | ------------------------------------------------------------------------------------ |
-| Install | `npx @corado-mx/atelier@<version> install`       | Puts skills, agents and hooks in place for both hosts and writes `atelier.lock.json` |
-| Check   | `npx @corado-mx/atelier@<version> doctor --json` | Reports missing files, host versions and drift from the lock                         |
-| Update  | `npx @corado-mx/atelier@<version> sync`          | Brings installed files in line with the version in the lock                          |
+| Action  | Command                                             | What it does                                                                          |
+| ------- | --------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Install | `npx @corado-mx/atelier@<version> install --claude` | Puts skills and hooks in place for the named providers and writes `atelier.lock.json` |
+| Check   | `npx @corado-mx/atelier@<version> doctor --json`    | Reports missing files, host versions and drift from the lock                          |
+| Update  | `npx @corado-mx/atelier@<version> sync`             | Brings installed files in line with the version in the lock                           |
 
 With the CLI, the version comes from `atelier.lock.json`, and an unpinned `npx @corado-mx/atelier` is
-never run. A lock with missing skill files means the kit is "not installed" in this clone.
+never run. Plain `npx atelier` is right only in a repository that has `@corado-mx/atelier` as a
+devDependency: the unscoped `atelier` package on npm belongs to someone else. A lock with missing skill files means the kit is "not installed" in this clone.
 
 Claude Code loads a kit installed in the project (`.claude/skills/atelier/`) only after someone
 accepts the folder's trust prompt, and only in a session started at the repository root. Running with

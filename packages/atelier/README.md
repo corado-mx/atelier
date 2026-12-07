@@ -1,39 +1,75 @@
 # @corado-mx/atelier
 
-Installs the atelier agent kit into one repository for Claude Code and Google Antigravity, and
-writes `atelier.lock.json`. Hook registrations and MCP entries land in the next change. It never writes to a user folder such as `~/.claude`.
+Installs the atelier agent kit into one repository, for the AI providers you pick, and writes
+`atelier.lock.json`. It never writes to a user folder such as `~/.claude` or `~/.codex`, and nothing
+is installed for a provider nobody asked for.
 
 ```sh
-npx @corado-mx/atelier@<version> install            # detects the repository type
-npx @corado-mx/atelier@<version> install --profile app-python --add author-kit-item
-npx @corado-mx/atelier@<version> install --dry-run --json
+npx @corado-mx/atelier@<version> install --claude                    # detects the repository type
+npx @corado-mx/atelier@<version> install --claude --codex --profile app-python
+npx @corado-mx/atelier@<version> install --claude --codex --add author-kit-item --remove codex:tdd
+npx @corado-mx/atelier@<version> install --dry-run --json --antigravity
 ```
+
+Use the scoped name with a pinned version for one-off runs. Plain `npx atelier` is right only inside
+a repository that has `@corado-mx/atelier` as a devDependency: the unscoped `atelier` package on npm
+belongs to someone else, so outside such a repository `npx atelier` would run their package.
+
+## Providers
+
+| Flag            | Skills                                | Hooks                                                         |
+| --------------- | ------------------------------------- | ------------------------------------------------------------- |
+| `--claude`      | `.claude/skills/atelier/` (a plugin)  | `.claude/settings.json`, and in every workspace package       |
+| `--antigravity` | `.agents/plugins/atelier/` (a plugin) | `.agents/hooks.json`                                          |
+| `--codex`       | `.codex/skills/atelier/<skill>/`      | `.codex/hooks.json` (Codex reads it from every package below) |
+
+Name at least one provider; the flags may be combined. A later run with no provider flag keeps the
+providers in the lock. A run that names providers installs exactly those, and removes the kit from a
+provider it no longer names.
+
+- Claude Code: headless runs (`claude -p`, CI, evals) and untrusted clones do not load
+  `.claude/skills/atelier`. Pass `--plugin-dir .claude/skills/atelier` or set
+  `CLAUDE_CODE_PLUGIN_DIRS`. The guards run either way.
+- Codex: trust the project, then review and trust the hooks with `/hooks`. Codex runs no project
+  hook before that, and asks again when a hook changes. Codex gets the skills, not the agents: it has
+  no agent file format. The kit uses `.codex/skills/` because Antigravity also reads
+  `.agents/skills/`.
+- Antigravity: a session started in a workspace package is not tested yet.
 
 ## What install writes
 
-| Path                                       | What                                                      |
-| ------------------------------------------ | --------------------------------------------------------- |
-| `.claude/skills/atelier/`                  | the kit as a Claude Code plugin                           |
-| `.agents/plugins/atelier/`                 | the kit as an Antigravity plugin, in Antigravity's format |
-| `.atelier/guard.mjs`, `.atelier/NOTICE.md` | the bundled guard every hook runs                         |
-| `atelier.lock.json`                        | the version, the skill selection and a hash of everything |
+| Path                                       | What                                                         |
+| ------------------------------------------ | ------------------------------------------------------------ |
+| each selected provider's skills folder     | the kit, in that provider's format; git-ignored              |
+| `.atelier/guard.mjs`, `.atelier/NOTICE.md` | the bundled guard every hook runs                            |
+| each selected provider's hook settings     | the guard's hook registrations, merged                       |
+| `.gitignore`                               | one line per selected provider's skills folder               |
+| `atelier.lock.json`                        | the version, each provider's skills and a hash of everything |
+
+No MCP server entries: which MCP servers a repository uses is up to its engineers.
 
 Install writes only inside the repository, and refuses a path below a symbolic link. It trusts no
-path in a committed lock: every file the lock names must sit inside one of the folders above.
+path in a committed lock: every file the lock names must sit inside the folders of a provider the
+lock selects, and every merged entry must be one the kit itself would write for such a provider.
 
-A kit file someone edited stops the install until the change is moved out of it.
+Merges add only the kit's entries and record each one's hash in the lock; your own entries stay as
+they are. An entry your repository already had is recorded too, but never removed. The kit owns hook
+groups in exactly the shape it writes them: install puts back one that someone changed and reports
+it. A kit file someone edited stops the install until the change is moved out of it.
 
-Each plugin folder carries `NOTICE.md` rows and licence texts (`LICENSES/Apache-2.0.txt`) for the
-adapted files it holds.
+A merged file keeps its indentation, line endings and final new line. JSON is laid out the way
+`JSON.stringify` writes it, so `uninstall` gives back the same bytes only for a file already in that
+layout; your own keys and values always come back unchanged.
 
-Headless runs (`claude -p`, CI, evals) and untrusted clones do not load `.claude/skills/atelier`.
-Pass `--plugin-dir .claude/skills/atelier` or set `CLAUDE_CODE_PLUGIN_DIRS`.
+Each provider's folder carries `NOTICE.md` rows and licence texts (`LICENSES/Apache-2.0.txt`) for
+the adapted files it holds.
 
 ## Skills
 
-The core is always installed. `--profile` adds one repository type: `platform`, `app-ts`,
-`app-python` or `ops`; without it, install keeps the lock's profile or detects one. `--add` installs
-an optional skill and `--remove` leaves out a profile skill; removing a core skill is refused. A skill
+Core skills are offered to every provider. `--profile` adds one repository type's preset:
+`platform`, `app-ts`, `app-python` or `ops`; without it, install keeps the lock's profile or detects
+one. `--add <skill>` and `--remove <skill>` change every selected provider; `--add <provider>:<skill>`
+and `--remove <provider>:<skill>` change one. Any skill can be removed, core ones included. A skill
 names its profiles in its `SKILL.md` frontmatter with `# profiles: <names>`.
 
 ## Output and exit codes

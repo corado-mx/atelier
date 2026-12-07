@@ -134,7 +134,11 @@ export function runnable<Input, Data>(
       const parsed = command.parse(line);
       if (parsed.input === null) return refuse(parsed.refusals, EXIT.usage);
       const refusals = await command.preflight(parsed.input, ctx);
-      if (refusals.length > 0) return refuse(refusals, EXIT.refused);
+      if (refusals.length > 0) {
+        // A usage problem that needs the repository to see, such as no provider and no lock.
+        const usage = refusals.every((refusal) => refusal.code === 'usage');
+        return refuse(refusals, usage ? EXIT.usage : EXIT.refused);
+      }
       const outcome = await command.run(parsed.input, ctx, line.switches.has('dry-run'));
       return {
         envelope: {

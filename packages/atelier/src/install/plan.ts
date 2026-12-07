@@ -1,11 +1,13 @@
-// Plans an install without writing anything: which kit files change, and the new lock. Preflight turns the plan's problems into refusals; run applies
+// Plans an install without writing anything: which kit files change, which shared files get
+// which entries, and the new lock. Preflight turns the plan's problems into refusals; run applies
 // the same plan.
 
 import { join } from 'node:path';
 import type { Context } from '../cli/command.ts';
 import type { Notice } from '../cli/notice.ts';
 import { readCatalog } from '../kit/catalog.ts';
-import { resolveSelection, type Profile, type Selection } from '../kit/profiles.ts';
+import { resolveSelection, type Profile } from '../kit/profiles.ts';
+import { PROVIDER_NAMES, PROVIDERS, type Provider } from '../kit/providers.ts';
 import { detectRepoType } from '../kit/repo-type.ts';
 import {
   compareVersions,
@@ -15,18 +17,36 @@ import {
   renderLock,
   sha256,
   type Lock,
+  type LockedEntry,
+  type ProviderSelection,
 } from '../lock.ts';
+import { plannedEntries } from './entries.ts';
+import { foreignClaims, mergeFile, type Entry } from './merge.ts';
 import { ownedFiles } from './trees.ts';
+import { workspacePackages } from './workspace.ts';
+
+/** A skill named in `--add` or `--remove`, for every selected provider or one of them. */
+export interface SkillChoice {
+  /** The provider from `provider:skill`, or undefined for every selected provider. */
+  readonly provider: Provider | undefined;
+  /** The skill. */
+  readonly skill: string;
+}
 
 /** What the user asked for. */
 export interface InstallRequest {
+  /** Providers from `--claude`, `--antigravity` and `--codex`; empty to keep the lock's. */
+  readonly providers: readonly Provider[];
   /** The profile from `--profile`, or undefined to keep the lock's or detect one. */
   readonly profile: Profile | undefined;
   /** Skills from `--add`. */
-  readonly add: readonly string[];
+  readonly add: readonly SkillChoice[];
   /** Skills from `--remove`. */
-  readonly remove: readonly string[];
+  readonly remove: readonly SkillChoice[];
 }
+
+/** The provider flags, for messages. */
+export const PROVIDER_FLAGS = PROVIDERS.map((provider) => `--${provider}`).join(', ');
 
 /** One change to a file. */
 interface FileChange {
@@ -40,10 +60,12 @@ interface FileChange {
 export interface InstallPlan {
   /** The new lock. */
   readonly lock: Lock;
-  /** Kit files to write or remove, then the lock. */
+  /** Kit files to write or remove, then shared files, then the lock. */
   readonly changes: readonly FileChange[];
   /** Files already as planned. */
   readonly unchanged: number;
+  /** Shared files that get entries. */
+  readonly merged: readonly string[];
   /** Why the install cannot go on. */
   readonly refusals: readonly Notice[];
   /** Things worth knowing. */
@@ -80,26 +102,39 @@ function adjust(
   return [...new Set([...base, ...plus])].filter((name) => !minus.includes(name)).sort();
 }
 
+/** The selection for every provider, and what the run should say about it. */
+interface Choices {
+  /** The profile, or null for the core only. */
+  readonly profile: Profile | null;
+  /** Each selected provider's added and removed skills. */
+  readonly providers: ReadonlyMap<Provider, { added: string[]; removed: string[] }>;
+  /** Things worth knowing. */
+  readonly warnings: Notice[];
+  /** Why the install cannot go on. */
+  readonly refusals: Notice[];
+}
+
 /**
- * Decides the selection from the request, the old lock and the repository type.
+ * Decides the providers, the profile and each provider's skills from the request, the old lock
+ * and the repository type.
  * @param ctx What the command can reach.
  * @param request What the user asked for.
  * @param old The old lock.
  * @param known Skill names the kit has. Lock names it no longer has are dropped with a warning,
  *   so an upgrade that renames a skill does not get stuck; names from the flags stay and refuse.
- * @returns The selection and any warning.
+ * @returns The choices.
  */
-function chooseSelection(
+function choose(
   ctx: Context,
   request: InstallRequest,
   old: Lock | undefined,
   known: ReadonlySet<string>,
-): { selection: Selection; warnings: Notice[] } {
+): Choices {
   const warnings: Notice[] = [];
+  const refusals: Notice[] = [];
   /** Keeps the lock's names the kit still has. */
   const prune = (names: readonly string[]): string[] => {
-    const gone = names.filter((name) => !known.has(name));
-    for (const name of gone) {
+    for (const name of names.filter((n) => !known.has(n))) {
       warnings.push({
         code: 'skill-gone',
         message: `${LOCK_PATH} names "${name}", which this kit no longer has; it was dropped from the selection`,
@@ -107,6 +142,19 @@ function chooseSelection(
     }
     return names.filter((name) => known.has(name));
   };
+  const fromLock = PROVIDERS.filter((p) => old?.providers[p] !== undefined);
+  const providers = request.providers.length > 0 ? request.providers : fromLock;
+  if (providers.length === 0) {
+    refusals.push({ code: 'usage', message: `name at least one provider: ${PROVIDER_FLAGS}` });
+  }
+  for (const choice of [...request.add, ...request.remove]) {
+    if (choice.provider !== undefined && !providers.includes(choice.provider)) {
+      refusals.push({
+        code: 'usage',
+        message: `"${choice.provider}:${choice.skill}" names ${PROVIDER_NAMES[choice.provider]}, which this install does not select`,
+      });
+    }
+  }
   let profile: Profile | null;
   if (request.profile !== undefined) profile = request.profile;
   else if (old !== undefined) profile = old.profile;
@@ -116,16 +164,35 @@ function chooseSelection(
       warnings.push({
         code: 'no-repo-type',
         message:
-          'no repository type detected, so only the core is installed; pick one with --profile',
+          'no repository type detected, so only the core is offered; pick one with --profile',
       });
     }
   }
-  const selection: Selection = {
-    profile,
-    added: adjust(prune(old?.added ?? []), request.add, request.remove),
-    removed: adjust(prune(old?.removed ?? []), request.remove, request.add),
+  /**
+   * Lists the skills of some choices that apply to a provider. A choice scoped to the provider
+   * wins over a global one for the same skill, whichever comes first.
+   */
+  const named = (choices: readonly SkillChoice[], provider: Provider): string[] => {
+    const scoped = new Set(
+      [...request.add, ...request.remove]
+        .filter((c) => c.provider === provider)
+        .map((c) => c.skill),
+    );
+    return choices
+      .filter((c) => c.provider === provider || (c.provider === undefined && !scoped.has(c.skill)))
+      .map((c) => c.skill);
   };
-  return { selection, warnings };
+  const selections = new Map<Provider, { added: string[]; removed: string[] }>();
+  for (const provider of providers) {
+    const before = old?.providers[provider];
+    const plus = named(request.add, provider);
+    const minus = named(request.remove, provider);
+    selections.set(provider, {
+      added: adjust(prune(before?.added ?? []), plus, minus),
+      removed: adjust(prune(before?.removed ?? []), minus, plus),
+    });
+  }
+  return { profile, providers: selections, warnings, refusals };
 }
 
 /**
@@ -143,13 +210,14 @@ export function planInstall(ctx: Context, request: InstallRequest): InstallPlan 
     lock: makeLock({
       version: ctx.kit.version,
       profile: null,
-      added: [],
-      removed: [],
-      skills: [],
+      providers: {},
       files: {},
+      entries: [],
+      created: [],
     }),
     changes: [],
     unchanged: 0,
+    merged: [],
     refusals: problems,
     warnings: [],
   });
@@ -170,14 +238,24 @@ export function planInstall(ctx: Context, request: InstallRequest): InstallPlan 
   }
   const catalog = readCatalog(files, ctx.kit);
   const known = new Set(catalog.skills.map((skill) => skill.name));
-  const { selection, warnings } = chooseSelection(ctx, request, old, known);
-  const resolved = resolveSelection(catalog.skills, selection);
-  if (resolved.refusals.length > 0) return empty(resolved.refusals);
+  const choices = choose(ctx, request, old, known);
+  const warnings = choices.warnings;
+  if (choices.refusals.length > 0) return empty(choices.refusals);
+  const selected: Partial<Record<Provider, ProviderSelection>> = {};
+  const problems = new Map<string, Notice>();
+  for (const [provider, choice] of choices.providers) {
+    const resolved = resolveSelection(catalog.skills, { profile: choices.profile, ...choice });
+    for (const refusal of resolved.refusals) problems.set(refusal.message, refusal);
+    selected[provider] = { ...choice, skills: resolved.skills };
+  }
+  if (problems.size > 0) return empty([...problems.values()]);
+  const providers = PROVIDERS.filter((p) => selected[p] !== undefined);
 
   const changes: FileChange[] = [];
   let unchanged = 0;
   const hashes: Record<string, string> = {};
-  for (const file of ownedFiles(files, catalog, resolved.skills)) {
+  const skillsBy = Object.fromEntries(providers.map((p) => [p, selected[p]?.skills ?? []]));
+  for (const file of ownedFiles(files, catalog, skillsBy)) {
     const hash = sha256(file.data);
     hashes[file.path] = hash;
     const current = files.read(join(root, file.path));
@@ -195,26 +273,66 @@ export function planInstall(ctx: Context, request: InstallRequest): InstallPlan 
     else refusals.push(edited(path));
   }
 
+  const add = plannedEntries(choices.profile, workspacePackages(files, root), providers);
+  const byFile = new Map<string, { add: Entry[]; old: LockedEntry[] }>();
+  for (const entry of add) {
+    byFile.set(entry.file, { add: [...(byFile.get(entry.file)?.add ?? []), entry], old: [] });
+  }
+  for (const entry of old?.entries ?? []) {
+    const slot = byFile.get(entry.file) ?? { add: [], old: [] };
+    byFile.set(entry.file, { add: slot.add, old: [...slot.old, entry] });
+  }
+  const entries: LockedEntry[] = [];
+  const created: string[] = [];
+  const merged: string[] = [];
+  for (const [file, slot] of byFile) {
+    const data = files.read(join(root, file));
+    const text = data === undefined ? undefined : new TextDecoder().decode(data);
+    const wasCreated = text === undefined || (old?.created.includes(file) ?? false);
+    const claims = foreignClaims(text, slot.old);
+    if (claims.length > 0) {
+      refusals.push(...claims.map((message) => ({ code: 'lock-invalid', message })));
+      continue;
+    }
+    const result = mergeFile(file, text, slot.old, slot.add, wasCreated);
+    if (typeof result === 'string') {
+      refusals.push({
+        code: 'shared-file-unreadable',
+        message: `${file}: ${result}; fix it by hand, then run install again`,
+      });
+      continue;
+    }
+    warnings.push(...result.restored);
+    entries.push(...result.recorded);
+    if (result.recorded.length > 0) merged.push(file);
+    if (wasCreated && result.text !== undefined) created.push(file);
+    if (result.changed) changes.push({ path: file, data: result.text });
+    else unchanged += 1;
+  }
+
   const lock = makeLock({
     version: ctx.kit.version,
-    profile: selection.profile,
-    added: selection.added,
-    removed: selection.removed,
-    skills: resolved.skills,
+    profile: choices.profile,
+    providers: selected,
     files: hashes,
+    entries,
+    created: created.sort(),
   });
   const lockText = renderLock(lock);
   const currentLock = files.read(join(root, LOCK_PATH));
   if (currentLock === undefined || new TextDecoder().decode(currentLock) !== lockText) {
     changes.push({ path: LOCK_PATH, data: lockText });
   } else unchanged += 1;
-  for (const change of changes) {
-    const reason = files.unsafe(join(root, change.path), root);
+  // Every path the kit owns or merges into, written or not: a kit file that is a symbolic link to
+  // an identical file outside would otherwise pass as unchanged.
+  const paths = new Set([...changes.map((c) => c.path), ...Object.keys(hashes), ...byFile.keys()]);
+  for (const path of paths) {
+    const reason = files.unsafe(join(root, path), root);
     if (reason !== undefined) {
-      refusals.push({ code: 'unsafe-path', message: `will not write ${change.path}: ${reason}` });
+      refusals.push({ code: 'unsafe-path', message: `will not write ${path}: ${reason}` });
     }
   }
-  return { lock, changes, unchanged, refusals, warnings };
+  return { lock, changes, unchanged, merged, refusals, warnings };
 }
 
 /**
