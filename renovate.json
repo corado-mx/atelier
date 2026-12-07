@@ -47,6 +47,7 @@
       "description": "GitHub Actions updates always open a PR for review",
       "matchManagers": ["github-actions"],
       "groupName": "github actions",
+      "groupSlug": "github-actions",
       "automerge": false
     },
     {
@@ -55,18 +56,21 @@
       "versioning": "node",
       "ignoreUnstable": true,
       "groupName": "toolchain",
+      "groupSlug": "toolchain",
       "automerge": false
     },
     {
       "description": "Toolchain updates (Node, pnpm, TypeScript) always open a PR for review",
       "matchPackageNames": ["node", "@types/node", "pnpm", "typescript"],
       "groupName": "toolchain",
+      "groupSlug": "toolchain",
       "automerge": false
     },
     {
       "description": "@corado-mx/* packages always open a PR for review",
       "matchPackageNames": ["/^@corado-mx\\//"],
       "groupName": "@corado-mx packages",
+      "groupSlug": "corado-mx-packages",
       "automerge": false
     },
     {
@@ -79,19 +83,21 @@
       "description": "The Claude Code CLI receives the eval model key, so every update opens a PR for review",
       "matchPackageNames": ["/^@anthropic-ai\\/claude-code/"],
       "groupName": "claude code cli",
+      "groupSlug": "claude-code-cli",
       "automerge": false
     },
     {
       "description": "Release binaries pinned by tag and SHA-256 (actionlint, zizmor, gitleaks) always open a PR for review",
       "matchDatasources": ["github-release-attachments"],
       "groupName": "release binaries",
+      "groupSlug": "release-binaries",
       "automerge": false
     },
     {
-      "description": "The pnpm release binary moves with packageManager in the toolchain PR, never auto-merged",
-      "matchDatasources": ["github-release-attachments"],
-      "matchPackageNames": ["pnpm/pnpm"],
+      "description": "pnpm moves in one toolchain PR, majors included: packageManager in package.json and the release binary's tag and SHA-256 in the setup action must stay equal, never auto-merged",
+      "matchPackageNames": ["pnpm", "pnpm/pnpm"],
       "groupName": "toolchain",
+      "groupSlug": "toolchain",
       "automerge": false
     }
   ]

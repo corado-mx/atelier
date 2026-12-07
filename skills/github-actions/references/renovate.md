@@ -13,6 +13,9 @@ SHA-256 together. Every such update opens a pull request for review; none is aut
   release. It looks releases up by tag, so the version value must be the tag (`v1.7.12`), not
   `1.7.12`.
 - An updated action or binary runs with the job's token; a person reads its changelog first.
+- Two pins that must stay equal (pnpm's `packageManager` and its release binary) go in one group
+  with its own `groupSlug`, in a rule placed after any major-update rule, so majors land in one pull
+  request too. Otherwise each lands alone and both fail the equality check.
 - A container image written `node:26.14.0-bookworm@sha256:...` gives Renovate a tag to follow; a
   bare `node@sha256:...` does not.
 - Workflow lockfiles (`gh actions-lock`) cannot lock reusable workflows, composite actions or

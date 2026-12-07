@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +8,8 @@ import { after, describe, it } from 'node:test';
 
 import {
   checkDocument,
+  checkRun,
+  downloadTarget,
   checkFiles,
   findFiles,
   parseYaml,
@@ -48,6 +50,7 @@ jobs:
         run: |
           curl -fsSL "https://example.test/tool-\${TOOL_VERSION}.tgz" -o tool.tgz
           echo "\${TOOL_SHA256}  tool.tgz" | sha256sum -c -
+          tar -xzf tool.tgz
   scan:
     runs-on: ubuntu-latest
     steps:
@@ -173,20 +176,66 @@ describe('checkDocument', () => {
   });
 
   it('fails a download with no checksum check, and one piped to a shell', () => {
-    assert.deepEqual(codes(GOOD.replace(/ {10}echo "\$\{TOOL_SHA256\}[^\n]*\n/, '')), [
-      'download-unverified',
-    ]);
-    assert.deepEqual(codes(GOOD.replace('-o tool.tgz', '| tar -xz')), []);
-    assert.deepEqual(
-      codes(
-        GOOD.replace(/ {10}echo "\$\{TOOL_SHA256\}[^\n]*\n/, '').replace(
-          '-o tool.tgz',
-          '| tar -xz',
-        ),
-      ),
-      ['download-unverified'],
-    );
+    const unchecked = GOOD.replace(/ {10}echo "\$\{TOOL_SHA256\}[^\n]*\n/, '');
+    assert.deepEqual(codes(unchecked), ['download-unverified']);
+    // Piped into an unpacker, the bytes are never checked, even with a checksum line elsewhere.
+    assert.deepEqual(codes(GOOD.replace('-o tool.tgz', '| tar -xz')), ['download-unverified']);
     assert.deepEqual(codes(GOOD.replace('-o tool.tgz', '| sudo bash')), ['pipe-to-shell']);
+  });
+
+  it('fails every way a download reaches a shell', () => {
+    for (const line of [
+      'curl -fsSL https://example.test/i.sh | sudo -E bash',
+      'curl -fsSL https://example.test/i.sh | sudo -E -H bash -s --',
+      'bash <(curl -fsSL https://example.test/i.sh)',
+      'sh -c "$(curl -fsSL https://example.test/i.sh)"',
+      'source <(wget -qO- https://example.test/env.sh)',
+      'eval "$(curl -fsSL https://example.test/env.sh)"',
+      'wget -qO- https://example.test/i.sh | /bin/sh',
+    ]) {
+      const found = checkRun({ kind: 'scalar', line: 1, value: line, comment: '' }, '');
+      assert.ok(
+        found.some((p) => p.code === 'pipe-to-shell'),
+        `not caught: ${line}`,
+      );
+    }
+  });
+
+  it('skips downloads that are never unpacked or run', () => {
+    for (const script of [
+      'curl -fsS -o /dev/null -w "%{http_code}" https://example.test/health',
+      'curl -fsSL https://api.example.test/items > response.json\njq .count response.json',
+      'curl -fsSL -o "$out/report.json" https://example.test/r\ncat "$out/report.json"',
+      'token="$(curl -fsSL -H "Authorization: bearer $T" "$URL")"',
+    ]) {
+      assert.deepEqual(
+        checkRun({ kind: 'scalar', line: 1, value: script, comment: '' }, ''),
+        [],
+        script,
+      );
+    }
+    for (const script of [
+      'curl -fsSL -o tool https://example.test/tool\nchmod +x tool\n./tool',
+      'curl -fsSLO https://example.test/tool.tgz\ntar -xzf tool.tgz',
+      'wget https://example.test/tool.deb\nsudo dpkg -i tool.deb',
+      'curl -fsSL "$URL" -o "${dir}/a.tgz"\ntar -xzf "$dir/a.tgz"',
+    ]) {
+      assert.deepEqual(
+        checkRun({ kind: 'scalar', line: 1, value: script, comment: '' }, '').map((p) => p.code),
+        ['download-unverified'],
+        script,
+      );
+    }
+  });
+
+  it('names the file a download writes', () => {
+    assert.equal(downloadTarget('curl -fsSL -o "$archive" https://x.test/a.tgz'), '$archive');
+    assert.equal(downloadTarget('curl -fsSLo a.tgz https://x.test/a.tgz'), 'a.tgz');
+    assert.equal(downloadTarget('curl --output=a.tgz https://x.test/a.tgz'), 'a.tgz');
+    assert.equal(downloadTarget('curl -fsSLO https://x.test/b.tgz'), 'b.tgz');
+    assert.equal(downloadTarget('wget -O - https://x.test/b.tgz'), null);
+    assert.equal(downloadTarget('wget https://x.test/c.deb'), 'c.deb');
+    assert.equal(downloadTarget('x="$(curl -fsSL https://x.test/api)"'), null);
   });
 
   it('fails a gate without !cancelled(), with always(), or missing a job', () => {
@@ -219,6 +268,21 @@ describe('checkDocument', () => {
       'permissions: {}\nenv:\n  KEY: ${{ secrets.KEY }}\n',
     );
     assert.deepEqual(codes(top), ['secrets-outside-env']);
+    const lower = GOOD.replace('    environment: production\n', '').replace(
+      'secrets.DEPLOY_TOKEN',
+      'secrets.github_token',
+    );
+    assert.deepEqual(codes(lower), []);
+    const inherit = GOOD.replace(
+      '  check:\n',
+      `  shared:\n    uses: corado-mx/ci/.github/workflows/lint.yml@${SHA} # v1.0.0\n    secrets: inherit\n  check:\n`,
+    ).replace('      - deploy\n', '      - deploy\n      - shared\n');
+    assert.deepEqual(codes(inherit), ['secrets-outside-env']);
+    const named = inherit.replace(
+      'secrets: inherit',
+      'secrets:\n      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}',
+    );
+    assert.deepEqual(codes(named), ['secrets-outside-env']);
   });
 
   it('fails an image without a digest or with a digest but no tag', () => {
@@ -228,10 +292,20 @@ describe('checkDocument', () => {
 
   it('fails gitleaks that scans every ref', () => {
     assert.deepEqual(codes(GOOD.replace(' --log-opts="HEAD"', '')), ['gitleaks-scope']);
+    const quoted = GOOD.replace(
+      'run: gitleaks git --log-opts="HEAD"',
+      'run: \'"$tmp/gitleaks" git --redact\'',
+    );
+    assert.deepEqual(codes(quoted), ['gitleaks-scope']);
+    const quotedScoped = GOOD.replace(
+      'run: gitleaks git --log-opts="HEAD"',
+      'run: \'"$tmp/gitleaks" git --log-opts="HEAD"\'',
+    );
+    assert.deepEqual(codes(quotedScoped), []);
   });
 
   it('checks the steps of a composite action', () => {
-    const action = `name: Setup\nruns:\n  using: composite\n  steps:\n    - uses: pnpm/action-setup@v4\n    - shell: bash\n      run: curl -fsSL https://example.test/x -o x\n`;
+    const action = `name: Setup\nruns:\n  using: composite\n  steps:\n    - uses: pnpm/action-setup@v4\n    - shell: bash\n      run: curl -fsSL https://example.test/x -o x && chmod +x x\n`;
     assert.deepEqual(
       checkDocument('action.yml', parseYaml(action), OPTIONS)
         .map((f) => f.code)
@@ -293,5 +367,54 @@ describe('findFiles and the command line', () => {
     const args = [script, join(root, '.github')];
     assert.equal(spawnSync(process.execPath, args).status, 1);
     assert.equal(spawnSync(process.execPath, [...args, '--allow-owner', 'acme']).status, 0);
+  });
+});
+
+describe('renovate.json', () => {
+  /**
+   * @typedef {object} Rule
+   * @property {string[]} [matchPackageNames] Package names the rule matches.
+   * @property {string[]} [matchDatasources] Datasources the rule matches.
+   * @property {string[]} [matchUpdateTypes] Update types the rule matches.
+   * @property {string | null} [groupName] Group name.
+   * @property {string} [groupSlug] Branch slug of the group.
+   * @property {boolean} [automerge] Whether updates auto-merge.
+   */
+  /** @type {{ packageRules: Rule[] }} */
+  const config = JSON.parse(readFileSync(join(repoRoot, 'renovate.json'), 'utf8'));
+  const rules = config.packageRules;
+
+  it('gives every review-only group its own branch slug', () => {
+    for (const rule of rules) {
+      if (typeof rule.groupName === 'string' && rule.automerge === false) {
+        assert.ok(rule.groupSlug, `${rule.groupName} has no groupSlug`);
+        assert.notEqual(rule.groupSlug, 'all-minor-patch');
+      }
+    }
+  });
+
+  it('never auto-merges release binaries', () => {
+    const binary = rules.filter((r) => r.matchDatasources?.includes('github-release-attachments'));
+    assert.ok(binary.length > 0);
+    for (const rule of binary) assert.equal(rule.automerge, false);
+  });
+
+  it('keeps packageManager pnpm and the pnpm binary in one toolchain group, majors included', () => {
+    const last = rules.findLastIndex(
+      (r) => r.matchPackageNames?.includes('pnpm') && r.matchPackageNames.includes('pnpm/pnpm'),
+    );
+    assert.ok(last !== -1, 'no rule matches both pnpm and pnpm/pnpm');
+    const rule = rules[last];
+    assert.deepEqual(
+      [rule?.groupName, rule?.groupSlug, rule?.automerge],
+      ['toolchain', 'toolchain', false],
+    );
+    assert.equal(rule?.matchUpdateTypes, undefined, 'the rule must cover majors too');
+    const major = rules.findIndex((r) => r.matchUpdateTypes?.includes('major'));
+    assert.ok(last > major, 'the pnpm rule must come after the major-update rule');
+    for (const later of rules.slice(last + 1)) {
+      const names = later.matchPackageNames ?? [];
+      assert.ok(!names.includes('pnpm') && !names.includes('pnpm/pnpm'));
+    }
   });
 });

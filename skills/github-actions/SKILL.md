@@ -73,8 +73,8 @@ node <this-skill-folder>/scripts/check-workflows.mjs .github --json
 
 `check-workflows.mjs` covers what the linters do not: the owner and SHA of every `uses:` (reusable
 workflows too), a version comment, `permissions: {}` at the top, `persist-credentials: false`, a
-checksum check on every download, no download piped to a shell, the `check` gate, secrets only in
-jobs with an environment, image tags and digests, and gitleaks scoped to `HEAD`. It exits 1 and
+checksum check on every download that is unpacked or run, no download run by a shell, the `check`
+gate, secrets only in jobs with an environment (no `secrets: inherit`), image tags and digests, and gitleaks scoped to `HEAD`. It exits 1 and
 names the rule for each failure; `--allow-owner <owner>` adds an allowed action owner and
 `--gate <job>` names a gate job other than `check`.
 

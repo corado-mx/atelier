@@ -28,8 +28,8 @@ export const RULES = {
   'permissions-broad': 'No job asks for `write-all` or `read-all`',
   'checkout-credentials': 'Every checkout sets `persist-credentials: false`',
   'download-unverified':
-    'A downloaded file is checked with `sha256sum -c` against a committed SHA-256',
-  'pipe-to-shell': 'Nothing downloaded is piped straight into a shell',
+    'A downloaded file is checked with `sha256sum -c` against a committed SHA-256 before it is unpacked or run',
+  'pipe-to-shell': 'Nothing downloaded is run by a shell through a pipe or a substitution',
   'gate-missing': 'A pull request workflow with several jobs has one aggregate gate job',
   'gate-not-cancelled': 'The gate job runs with `if: ${{ !cancelled() }}`',
   'gate-needs': 'The gate job needs every other job in the workflow',
@@ -462,15 +462,77 @@ export function checkImage(image) {
   return [];
 }
 
-/** A command that writes a download to a file or unpacks it. */
-const DOWNLOAD =
-  /\bwget\b|\bcurl\b[^\n]*(\s-[A-Za-z]*[oO]\b|\s--output\b|\s--remote-name\b|\s>\s*\S|\|\s*(sudo\s+)?(tar|unzip|gunzip|bsdtar)\b)/;
+/** An optional `sudo` with its flags, such as `sudo -E `. */
+const SUDO = String.raw`(?:sudo(?:\s+-\S+)*\s+)?`;
 
-/** A command that pipes a download into a shell. */
-const PIPE_TO_SHELL = /\b(curl|wget)\b[^\n]*\|\s*(sudo\s+)?(\w+\/)*(ba|z|da|k)?sh\b/;
+/** A shell or `source` that runs what it is given. */
+const SHELL = String.raw`(?:\S*/)?(?:(?:ba|z|da|k)?sh|source|eval)`;
+
+/** Ways a download reaches a shell: a pipe, process substitution or command substitution. */
+const PIPE_TO_SHELL = [
+  new RegExp(String.raw`\b(?:curl|wget)\b[^\n]*\|\s*${SUDO}${SHELL}\b`),
+  new RegExp(String.raw`\b${SHELL}\s+(?:-\S+\s+)*<\(\s*${SUDO}(?:curl|wget)\b`),
+  new RegExp(String.raw`\b${SHELL}\s+(?:-\S+\s+)*["']?\$\(\s*${SUDO}(?:curl|wget)\b`),
+];
+
+/** A download piped straight into an unpacker, so its bytes are never checked. */
+const PIPE_TO_UNPACK = new RegExp(
+  String.raw`\b(?:curl|wget)\b[^\n]*\|\s*${SUDO}(?:tar|unzip|gunzip|bsdtar|7z)\b`,
+);
+
+/** A command that unpacks, installs, marks executable or runs a file named on its line. */
+const USES_FILE =
+  /\b(?:tar|unzip|gunzip|bsdtar|7z|chmod|install|dpkg|rpm|apt|apt-get|sh|bash|zsh|source|python3?|node|exec)\b/;
 
 /** A checksum check against a known value. */
 const CHECKSUM = /\bsha256sum\s+(-c|--check)\b|\bshasum\s+-a\s*256\s+(-c|--check)\b/;
+
+/**
+ * Normalizes shell text so `"${x}"`, `"$x"` and `$x` compare equal.
+ * @param {string} value Shell text.
+ * @returns {string} Text without quotes or variable braces.
+ */
+function plain(value) {
+  return value.replace(/\$\{(\w+)\}/g, '$$$1').replace(/["']/g, '');
+}
+
+/**
+ * Finds the file a curl or wget line writes, if any.
+ * @param {string} line One command line, continuations joined.
+ * @returns {string | null} The target, "" when it cannot be named, or null for no file.
+ */
+export function downloadTarget(line) {
+  const url = line.match(/https?:\/\/[^\s"')]+/)?.[0] ?? '';
+  const urlName = plain(url.split('/').pop() ?? '');
+  if (/\bwget\b/.test(line)) {
+    const out = line.match(/\s(?:-O\s*|--output-document[= ])(\S+)/)?.[1];
+    if (out === undefined) return urlName;
+    return out === '-' ? null : plain(out);
+  }
+  const out =
+    line.match(/\s-[A-Za-z]*o\s*(\S+)/)?.[1] ??
+    line.match(/\s--output[= ](\S+)/)?.[1] ??
+    line.match(/(?:^|\s)>\s*(\S+)/)?.[1];
+  if (out !== undefined) return plain(out);
+  if (/\s-[A-Za-z]*O\b|\s--remote-name\b/.test(line)) return urlName;
+  return null;
+}
+
+/**
+ * Tells whether a script unpacks, installs, marks executable or runs a file after downloading it.
+ * @param {string[]} later Normalized lines after the download.
+ * @param {string} target Normalized target; "" when unknown.
+ * @returns {boolean} True when the file is used that way, or the target is unknown.
+ */
+function fileIsUsed(later, target) {
+  if (target === '') return true;
+  if (target === '/dev/null') return false;
+  return later.some(
+    (line) =>
+      line.includes(target) &&
+      (USES_FILE.test(line) || line.trimStart().startsWith(target) || line.includes(`./${target}`)),
+  );
+}
 
 /**
  * Checks one step's `run:` script.
@@ -482,23 +544,38 @@ export function checkRun(run, envText) {
   const script = (run.value ?? '').replace(/\\\n\s*/g, ' ');
   /** @type {{ code: string, message: string }[]} */
   const problems = [];
-  if (PIPE_TO_SHELL.test(script)) {
+  if (PIPE_TO_SHELL.some((pattern) => pattern.test(script))) {
     problems.push({
       code: 'pipe-to-shell',
-      message: 'a download is piped into a shell; download it, check its SHA-256, then run it',
+      message: 'a download is run by a shell; download it, check its SHA-256, then run it',
     });
   }
-  if (DOWNLOAD.test(script)) {
-    const pinned = /_SHA256\b|\b[0-9a-f]{64}\b/.test(`${script}\n${envText}`);
-    if (!CHECKSUM.test(script) || !pinned) {
-      problems.push({
-        code: 'download-unverified',
-        message:
-          'a downloaded file is used without `sha256sum -c` against a committed *_SHA256 value',
-      });
+  // One command per entry, so `curl -o x URL && tar -xzf x` counts as a download, then a use.
+  const lines = script.split(/\n|&&|\|\||;/);
+  const checked =
+    CHECKSUM.test(script) && /_SHA256\b|\b[0-9a-f]{64}\b/.test(`${script}\n${envText}`);
+  let unverified = false;
+  for (const [index, line] of lines.entries()) {
+    if (!/\b(?:curl|wget)\b/.test(line)) continue;
+    if (PIPE_TO_UNPACK.test(line)) {
+      unverified = true;
+      continue;
     }
+    const target = downloadTarget(line);
+    if (target === null) continue;
+    if (!checked && fileIsUsed(lines.slice(index + 1).map(plain), target)) unverified = true;
   }
-  if (/\bgitleaks\s+(git|detect)\b/.test(script) && !/--log-opts[= ]["']?HEAD\b/.test(script)) {
+  if (unverified) {
+    problems.push({
+      code: 'download-unverified',
+      message:
+        'a downloaded file is unpacked or run without `sha256sum -c` against a committed *_SHA256 value; never pipe a download into an unpacker',
+    });
+  }
+  if (
+    /\bgitleaks["']?\s+(git|detect)\b/.test(script) &&
+    !/--log-opts[= ]["']?HEAD\b/.test(script)
+  ) {
     problems.push({
       code: 'gitleaks-scope',
       message: 'gitleaks scans every fetched ref; add --log-opts="HEAD"',
@@ -606,6 +683,14 @@ export function checkDocument(file, root, options) {
       );
     }
     const hasEnvironment = entry(job.value, 'environment') !== undefined;
+    const passed = entry(job.value, 'secrets');
+    if (text(passed?.value) === 'inherit' && !hasEnvironment) {
+      fail(
+        'secrets-outside-env',
+        passed?.line ?? job.line,
+        `job ${job.key} passes every secret to a reusable workflow with \`secrets: inherit\`; pass only what it needs from a job with an environment`,
+      );
+    }
     if (!hasEnvironment) {
       for (const s of scalars(job.value)) {
         for (const name of secretNames(s.value ?? '')) {
@@ -682,7 +767,7 @@ function secretNames(value) {
       /\bsecrets(?:\.([A-Za-z_][\w-]*)|\[\s*['"]([^'"]+)['"]\s*\])/g,
     )) {
       const name = m[1] ?? m[2] ?? '';
-      if (name !== 'GITHUB_TOKEN') names.push(name);
+      if (name.toUpperCase() !== 'GITHUB_TOKEN') names.push(name);
     }
   }
   return names;
