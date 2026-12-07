@@ -419,3 +419,32 @@ describe('check-fast-ui review round 1', () => {
     assert.match(run.stdout, /registry-missing: found 2 commands\.ts files/);
   });
 });
+
+describe('check-fast-ui review round 2', () => {
+  it('skips parameter, variable, intersection and generic type literals', () => {
+    assert.deepEqual(
+      codes('function route(opts: { pendingComponent: Pending }) { return opts; }'),
+      [],
+    );
+    assert.deepEqual(codes('const fallback: { refetchInterval: Interval } = load();'), []);
+    assert.deepEqual(codes('type Options = Base & { refetchInterval: Interval };'), []);
+    assert.deepEqual(codes('const q = useQuery<{ refetchInterval: Interval }>(options);'), []);
+  });
+
+  it('skips destructured parameters', () => {
+    assert.deepEqual(codes('const pick = ({ refetchInterval }) => refetchInterval;'), []);
+    assert.deepEqual(
+      codes('function pick({ pendingComponent }: Options) { return pendingComponent; }'),
+      [],
+    );
+  });
+
+  it('still fails a value passed in a call', () => {
+    assert.deepEqual(codes('useQuery({ queryKey: k, queryFn, refetchInterval });'), [
+      'refetch-interval',
+    ]);
+    assert.deepEqual(codes('configure({ queryFn, refetchInterval: 5_000 });'), [
+      'refetch-interval',
+    ]);
+  });
+});

@@ -570,6 +570,9 @@ function inTypeLiteral(code, at) {
   for (let open = enclosingOpen(code, at); open !== -1; open = enclosingOpen(code, open)) {
     const before = code.slice(Math.max(0, open - 200), open);
     if (/\b(?:type\s+\w+(?:<[^>]*>)?\s*=|interface\s+\w+[^{;]*)\s*$/.test(before)) return true;
+    if (/[&|<]\s*$/.test(before)) return true;
+    if (/\b(?:const|let|var)\s+\w+\s*:\s*$|\)\s*:\s*$/.test(before)) return true;
+    if (/[\w$]\??\s*:\s*$/.test(before) && code[enclosingOpen(code, open)] === '(') return true;
     if (/[=(,]\s*$|\breturn\s*$|=>\s*$/.test(before)) return false;
   }
   return false;
@@ -598,6 +601,11 @@ function pollsWith(value) {
  */
 function isPattern(code, open) {
   const after = code.slice(matchClose(code, open) + 1, matchClose(code, open) + 40);
+  const paren = enclosingOpen(code, open);
+  if (paren !== -1 && code[paren] === '(') {
+    const afterParams = code.slice(matchClose(code, paren) + 1, matchClose(code, paren) + 40);
+    if (/^\s*(?:=>|\{|:)/.test(afterParams)) return true;
+  }
   return (
     /^\s*(?:=(?![=>])|:\s*[\w{[(]|from\b)/.test(after) ||
     /\b(?:const|let|var|import|export|type)\s*$/.test(code.slice(Math.max(0, open - 10), open))
