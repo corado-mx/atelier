@@ -3,6 +3,7 @@
 // to install and what to remove.
 
 import { createHash } from 'node:crypto';
+import { TIMEOUTS } from '../../guard/src/registrations.ts';
 import { isObject } from './json.ts';
 import { isProfile, type Profile } from './kit/profiles.ts';
 
@@ -35,6 +36,18 @@ export const SHARED_FILES = {
   antigravityMcp: '.agents/mcp_config.json',
   gitignore: '.gitignore',
 } as const;
+
+/** The bundled guard, which every hook group the kit registers runs. */
+export const GUARD_FILE = '.atelier/guard.mjs';
+
+/** The `.gitignore` lines the kit writes: one per host plugin folder. */
+export const KIT_IGNORE_LINES = ['/.claude/skills/atelier/', '/.agents/plugins/atelier/'] as const;
+
+/** The Antigravity hook group the kit owns in `.agents/hooks.json`. */
+const ANTIGRAVITY_GROUP = 'atelier-guard';
+
+/** MCP server keys the kit owns start with this. */
+const KIT_KEY_PREFIX = 'atelier-';
 
 /** The settings file of each workspace package, below the package folder. */
 const PACKAGE_SETTINGS = '/.claude/settings.json';
@@ -145,6 +158,36 @@ function isStrings(value: unknown): value is string[] {
 }
 
 /**
+ * Tells whether a lock entry has a shape only the kit writes. A committed lock is untrusted: an
+ * entry that names a user's line, key or hook group would make install and uninstall delete it.
+ * - a line: one of the kit's own ignore lines, by hash;
+ * - a key: an `atelier-` server in an MCP list, or the kit's group in `.agents/hooks.json`;
+ * - an array item: a hook group under `hooks.<event>` in a Claude Code settings file. Its hash
+ *   cannot show what it runs, so install and uninstall also check the item names the guard.
+ * @param entry The entry.
+ * @returns True for a kit shape.
+ */
+function isKitShape(entry: LockedEntry): boolean {
+  const at = entry.at.join('.');
+  if (entry.kind === 'line') {
+    return at === '' && KIT_IGNORE_LINES.some((line) => sha256(line) === entry.hash);
+  }
+  if (entry.kind === 'json-key') {
+    const key = entry.key ?? '';
+    if (entry.file === SHARED_FILES.antigravityHooks) return at === '' && key === ANTIGRAVITY_GROUP;
+    const mcp = entry.file === SHARED_FILES.claudeMcp || entry.file === SHARED_FILES.antigravityMcp;
+    return mcp && at === 'mcpServers' && key.startsWith(KIT_KEY_PREFIX);
+  }
+  const events: readonly string[] = Object.keys(TIMEOUTS);
+  return (
+    entry.file.endsWith(SHARED_FILES.claudeSettings) &&
+    entry.at.length === 2 &&
+    entry.at[0] === 'hooks' &&
+    events.includes(entry.at[1] ?? '')
+  );
+}
+
+/**
  * Reads one locked entry.
  * @param value Any value.
  * @returns The entry, or undefined when its shape is wrong.
@@ -170,8 +213,10 @@ function readEntry(value: unknown): LockedEntry | undefined {
     ...(owns === undefined ? {} : { owns }),
     ...(preexisting === true ? { preexisting } : {}),
   };
-  if (kind === 'json-key') return typeof key === 'string' ? { ...base, key } : undefined;
-  return base;
+  if (kind === 'json-key' && typeof key !== 'string') return undefined;
+  const entry: LockedEntry =
+    kind === 'json-key' && typeof key === 'string' ? { ...base, key } : base;
+  return isKitShape(entry) ? entry : undefined;
 }
 
 /**
@@ -216,7 +261,7 @@ export function parseLock(text: string): Lock | string {
   const read = entries.map(readEntry);
   const parsed = read.filter((entry) => entry !== undefined);
   if (parsed.length !== read.length) {
-    return 'an entry has the wrong shape, or names a file the kit does not merge into';
+    return 'an entry has the wrong shape, or names a file, line, key or hook group the kit does not write';
   }
   const badCreated = created.find((path) => !isSharedPath(path));
   if (badCreated !== undefined) {

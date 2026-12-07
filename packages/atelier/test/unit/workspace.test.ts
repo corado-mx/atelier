@@ -22,6 +22,14 @@ describe('workspacePackages', () => {
     expect(workspacePackages(files, '/r')).toEqual(['apps/web/site', 'packages/a']);
   });
 
+  it('reads list items that are not indented', () => {
+    const files = fakeFiles({
+      ...TREE,
+      '/r/pnpm-workspace.yaml': 'packages:\n- packages/*\n- other\ncatalog:\n  x: 1\n',
+    });
+    expect(workspacePackages(files, '/r')).toEqual(['other', 'packages/a', 'packages/skip']);
+  });
+
   it('reads the flow style and skips a glob for a folder that does not exist', () => {
     const files = fakeFiles({
       ...TREE,

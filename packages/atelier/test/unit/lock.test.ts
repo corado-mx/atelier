@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareVersions, makeLock, parseLock, renderLock } from '../../src/lock.ts';
+import { compareVersions, makeLock, parseLock, renderLock, sha256 } from '../../src/lock.ts';
 
 /** A lock with one of everything. */
 const LOCK = makeLock({
@@ -17,7 +17,14 @@ const LOCK = makeLock({
       key: 'atelier-linear',
       hash: 'sha256:c',
     },
-    { kind: 'line', file: '.gitignore', at: [], hash: 'sha256:d' },
+    { kind: 'line', file: '.gitignore', at: [], hash: sha256('/.claude/skills/atelier/') },
+    {
+      kind: 'json-item',
+      file: '.claude/settings.json',
+      at: ['hooks', 'PreToolUse'],
+      hash: 'sha256:e',
+      owns: 2,
+    },
   ],
   created: ['.mcp.json'],
 });
@@ -73,14 +80,46 @@ describe('lock', () => {
   ])('refuses a merged entry in %s as a %s', (file, kind) => {
     const entry = { kind, file, at: [], key: 'k', hash: 'sha256:x' };
     const text = JSON.stringify({ ...LOCK, entries: [entry] });
-    expect(parseLock(text)).toContain('names a file the kit does not merge into');
+    expect(parseLock(text)).toContain('the kit does not write');
+  });
+
+  it.each([
+    ['a user .gitignore line', { kind: 'line', file: '.gitignore', at: [], hash: sha256('.env') }],
+    [
+      'a user settings key',
+      { kind: 'json-key', file: '.claude/settings.json', at: [], key: 'permissions', hash: 'h' },
+    ],
+    [
+      'a user MCP server',
+      { kind: 'json-key', file: '.mcp.json', at: ['mcpServers'], key: 'linear', hash: 'h' },
+    ],
+    [
+      'another Antigravity group',
+      { kind: 'json-key', file: '.agents/hooks.json', at: [], key: 'mine', hash: 'h' },
+    ],
+    [
+      'a hook group outside hooks',
+      { kind: 'json-item', file: '.claude/settings.json', at: ['permissions', 'allow'], hash: 'h' },
+    ],
+    [
+      'a hook group under an unknown event',
+      { kind: 'json-item', file: '.claude/settings.json', at: ['hooks', 'Nope'], hash: 'h' },
+    ],
+    [
+      'an item in an MCP list',
+      { kind: 'json-item', file: '.mcp.json', at: ['hooks', 'Stop'], hash: 'h' },
+    ],
+  ])('refuses an entry that claims %s', (_name, entry) => {
+    expect(parseLock(JSON.stringify({ ...LOCK, entries: [entry] }))).toContain(
+      'the kit does not write',
+    );
   });
 
   it('accepts a merged entry in a workspace package settings file', () => {
     const entry = {
       kind: 'json-item',
       file: 'apps/web/.claude/settings.json',
-      at: ['hooks'],
+      at: ['hooks', 'Stop'],
       hash: 'h',
     };
     expect(parseLock(JSON.stringify({ ...LOCK, entries: [entry] }))).not.toBeTypeOf('string');

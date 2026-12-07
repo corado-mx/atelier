@@ -5,7 +5,7 @@
 
 import type { Notice } from '../cli/notice.ts';
 import { isObject } from '../json.ts';
-import { sha256, type LockedEntry } from '../lock.ts';
+import { GUARD_FILE, sha256, type LockedEntry } from '../lock.ts';
 
 /** A JSON value. */
 export type Json =
@@ -216,7 +216,7 @@ function record(
   preexisting: boolean,
 ): LockedEntry {
   const carried = Math.max(0, ...old.filter((o) => samePlace(o, base)).map((o) => o.owns ?? 0));
-  const owns = made > 0 ? made : carried;
+  const owns = Math.max(made, carried);
   return {
     ...base,
     ...(owns > 0 && !preexisting ? { owns } : {}),
@@ -308,7 +308,10 @@ function mergeJson(
       recorded.push(record(base, 0, old, !ownedBefore(old, base)));
       continue;
     }
-    if (entry.key in holder) {
+    const before = entry.key in holder ? hashOf(holder[entry.key]) : undefined;
+    // A value an older kit version wrote is an upgrade; anything else was changed by hand.
+    const upgrade = old.some((o) => samePlace(o, base) && o.hash === before);
+    if (before !== undefined && !upgrade) {
       restored.push({
         code: 'kit-entry-restored',
         message: `${file}: put back the kit's value of "${where}", which was ${canonical(holder[entry.key])}`,
@@ -325,7 +328,11 @@ function mergeJson(
     if (reached === undefined || typeof reached === 'string') continue;
     const holder = reached.holder;
     if (Array.isArray(holder)) {
-      const index = holder.findIndex((item) => !claimed.has(item) && hashOf(item) === entry.hash);
+      // Only a group that runs the guard can be the kit's, whatever the lock says.
+      const index = holder.findIndex(
+        (item) =>
+          !claimed.has(item) && hashOf(item) === entry.hash && canonical(item).includes(GUARD_FILE),
+      );
       if (index !== -1) holder.splice(index, 1);
     } else if (entry.key !== undefined && hashOf(holder[entry.key]) === entry.hash) {
       Reflect.deleteProperty(holder, entry.key);
@@ -398,6 +405,40 @@ function mergeLines(
     return { text: undefined, changed: text !== undefined, recorded, restored: [] };
   }
   return { text: next, changed: true, recorded, restored: [] };
+}
+
+/**
+ * Finds lock entries that claim a hook group the kit did not write: an item with the entry's hash
+ * that does not run the guard. The lock cannot be trusted to name only the kit's groups.
+ * @param text The shared file's text, or undefined.
+ * @param entries The lock's entries in this file.
+ * @returns A message per such entry.
+ */
+export function foreignClaims(text: string | undefined, entries: readonly LockedEntry[]): string[] {
+  if (text === undefined) return [];
+  let doc: unknown;
+  try {
+    doc = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  if (!isObject(doc)) return [];
+  const draft: Draft = structuredClone(doc);
+  return entries.flatMap((entry) => {
+    if (entry.kind !== 'json-item' || entry.preexisting === true) return [];
+    const reached = walkTo(draft, entry.at, false, 'array');
+    if (reached === undefined || typeof reached === 'string' || !Array.isArray(reached.holder)) {
+      return [];
+    }
+    const foreign = reached.holder.some(
+      (item) => hashOf(item) === entry.hash && !canonical(item).includes(GUARD_FILE),
+    );
+    return foreign
+      ? [
+          `${entry.file}: the lock claims a hook group in "${entry.at.join('.')}" that does not run the guard`,
+        ]
+      : [];
+  });
 }
 
 /**
