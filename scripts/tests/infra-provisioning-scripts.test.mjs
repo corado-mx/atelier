@@ -10,6 +10,7 @@ import {
   scanText,
 } from '../../skills/bws-secrets/scripts/check-secret-use.mjs';
 import {
+  addressForms,
   kindOf,
   main as planSummary,
   readChanges,
@@ -57,7 +58,8 @@ function quiet(run, argv) {
 
 /**
  * Builds `tofu show -json` output with the given resource changes.
- * @param {{ address: string, type: string, actions: string[], reason?: string }[]} changes Changes.
+ * @param {{ address: string, type: string, actions: string[], reason?: string,
+ *   before?: object, after?: object, after_unknown?: object }[]} changes Changes.
  * @param {boolean} [errored] The errored flag.
  * @returns {string} JSON text.
  */
@@ -69,7 +71,12 @@ function showJson(changes, errored = false) {
       address: c.address,
       type: c.type,
       mode: 'managed',
-      change: { actions: c.actions, before: { password: 'never-printed' } },
+      change: {
+        actions: c.actions,
+        before: c.before ?? { password: 'never-printed' },
+        after: c.after ?? c.before ?? { password: 'never-printed' },
+        after_unknown: c.after_unknown ?? {},
+      },
       action_reason: c.reason,
     })),
   });
@@ -111,6 +118,130 @@ describe('opentofu plan-summary', () => {
     assert.equal(summary.ok, true);
     assert.equal(summary.counts.create, 1);
     assert.equal(summary.counts.update, 1);
+  });
+
+  it('blocks an in-place update that wipes the VPS, and passes one that does not', () => {
+    const update = (/** @type {object} */ before, /** @type {object} */ after, unknown = {}) =>
+      summarize(
+        readChanges(
+          JSON.parse(
+            showJson([
+              {
+                address: 'hostinger_vps.web',
+                type: 'hostinger_vps',
+                actions: ['update'],
+                before,
+                after,
+                after_unknown: unknown,
+              },
+            ]),
+          ),
+        ).changes,
+        false,
+        [],
+        null,
+      );
+    const wipe = update(
+      { template_id: 1002, hostname: 'a.example.com' },
+      { template_id: 1183, hostname: 'a.example.com' },
+    );
+    assert.equal(wipe.ok, false);
+    assert.deepEqual(wipe.protectedHits[0]?.attributes, ['template_id']);
+    assert.equal(
+      update({ template_id: 1002 }, { template_id: 1002 }, { template_id: true }).ok,
+      false,
+    );
+    assert.equal(
+      update(
+        { template_id: 1002, hostname: 'a.example.com' },
+        { template_id: 1002, hostname: 'b.example.com' },
+      ).ok,
+      true,
+    );
+    const plan = file(
+      'wipe.json',
+      showJson([
+        {
+          address: 'hostinger_vps.web',
+          type: 'hostinger_vps',
+          actions: ['update'],
+          before: { template_id: 1002, password: 'never-printed' },
+          after: { template_id: 1183, password: 'never-printed' },
+        },
+      ]),
+    );
+    assert.equal(quiet(planSummary, ['--from-json', plan]), 1);
+  });
+
+  it('blocks creating a protected resource unless --allow-create names it', () => {
+    const plan = file(
+      'create.json',
+      showJson([{ address: 'hostinger_vps.web', type: 'hostinger_vps', actions: ['create'] }]),
+    );
+    assert.equal(quiet(planSummary, ['--from-json', plan]), 1);
+    assert.equal(
+      quiet(planSummary, ['--from-json', plan, '--allow-create', 'hostinger_vps.web']),
+      0,
+    );
+    assert.equal(
+      quiet(planSummary, ['--from-json', plan, '--allow-create', 'hostinger_vps.other']),
+      1,
+    );
+  });
+
+  it('matches --protect across instance keys and module paths', () => {
+    assert.deepEqual(addressForms('module.dns[0].hostinger_dns_record.apex["a"]'), [
+      'module.dns[0].hostinger_dns_record.apex["a"]',
+      'module.dns[0].hostinger_dns_record.apex',
+      'module.dns.hostinger_dns_record.apex["a"]',
+      'module.dns.hostinger_dns_record.apex',
+      'hostinger_dns_record.apex["a"]',
+      'hostinger_dns_record.apex',
+    ]);
+    for (const address of [
+      'hostinger_dns_record.apex[0]',
+      'hostinger_dns_record.apex["www"]',
+      'module.dns.hostinger_dns_record.apex',
+      'module.dns[0].hostinger_dns_record.apex["a"]',
+    ]) {
+      const plan = file(
+        'keyed.json',
+        showJson([{ address, type: 'hostinger_dns_record', actions: ['delete'] }]),
+      );
+      assert.equal(
+        quiet(planSummary, ['--from-json', plan, '--protect', 'hostinger_dns_record.apex']),
+        1,
+        address,
+      );
+    }
+    const modulePlan = file(
+      'module.json',
+      showJson([
+        {
+          address: 'module.dns[1].hostinger_dns_record.apex',
+          type: 'hostinger_dns_record',
+          actions: ['delete'],
+        },
+      ]),
+    );
+    assert.equal(
+      quiet(planSummary, [
+        '--from-json',
+        modulePlan,
+        '--protect',
+        'module.dns.hostinger_dns_record.apex',
+      ]),
+      1,
+    );
+    assert.equal(
+      quiet(planSummary, [
+        '--from-json',
+        modulePlan,
+        '--protect',
+        'module.other.hostinger_dns_record.apex',
+      ]),
+      0,
+    );
   });
 
   it('protects extra addresses with --protect and fails an errored plan', () => {
@@ -199,6 +330,100 @@ describe('tailscale-policy check-policy', () => {
     assert.deepEqual(parsed, { u: 'https://x//y', a: [1, 2] });
   });
 
+  it('drops a trailing comma only outside strings, also before a comment', () => {
+    const parsed = JSON.parse(stripHujson('{ "s": "a,]", "t": "b, }", "l": [1, /* c */\n], }'));
+    assert.deepEqual(parsed, { s: 'a,]', t: 'b, }', l: [1] });
+  });
+
+  it('counts a test only from a grant source or a member of its group, for every port', () => {
+    const otherSource = GOOD_POLICY.replace(
+      '{ "src": "tag:monitor", "accept": ["tag:vps:9100"], "deny": ["tag:vps:5432"] },',
+      '{ "src": "tag:monitor", "accept": ["tag:vps:443"], "deny": ["tag:vps:5432"] },\n    { "src": "tag:ci-pr", "accept": ["tag:vps:9100"], "deny": ["tag:vps:22"] },',
+    );
+    assert.deepEqual(policyCodes(otherSource), ['untested-grant']);
+    const twoPorts = GOOD_POLICY.replace('"ip": ["tcp:22"]', '"ip": ["tcp:22", "tcp:443"]');
+    assert.deepEqual(policyCodes(twoPorts), ['untested-grant']);
+    const outsider = GOOD_POLICY.replace(
+      '{ "src": "admin@example.com", "accept": ["tag:vps:22"] },',
+      '{ "src": "guest@example.com", "accept": ["tag:vps:22"] },',
+    );
+    assert.deepEqual(policyCodes(outsider), ['untested-grant']);
+  });
+
+  it('fails a star source to a tag, autogroup:tagged sources and root SSH without check', () => {
+    const star = GOOD_POLICY.replace(
+      '"grants": [',
+      '"grants": [{ "src": ["*"], "dst": ["tag:vps"], "ip": ["tcp:443"] },',
+    ).replace(
+      '"tests": [',
+      '"tests": [{ "src": "anyone@example.com", "accept": ["tag:vps:443"] },',
+    );
+    assert.deepEqual(policyCodes(star), ['star-source']);
+    const tagged = GOOD_POLICY.replace(
+      '"grants": [',
+      '"grants": [{ "src": ["autogroup:tagged"], "dst": ["tag:vps"], "ip": ["tcp:9100"] },',
+    ).replace('"tests": [', '"tests": [{ "src": "tag:monitor", "accept": ["tag:vps:9100"] },');
+    assert.deepEqual(policyCodes(tagged), ['tagged-source', 'untested-grant']);
+    const rootAccept = GOOD_POLICY.replace(
+      '{ "action": "check", "src": ["group:admins"]',
+      '{ "action": "accept", "src": ["group:admins"]',
+    );
+    assert.deepEqual(policyCodes(rootAccept), ['root-not-check', 'untested-ssh']);
+  });
+
+  it('needs an SSH test from the rule sources for every login user, and skips app-only grants', () => {
+    const outsider = GOOD_POLICY.replace(
+      '"sshTests": [{ "src": "admin@example.com"',
+      '"sshTests": [{ "src": "guest@example.com"',
+    );
+    assert.deepEqual(policyCodes(outsider), ['untested-ssh']);
+    const twoUsers = GOOD_POLICY.replace('"users": ["root"] }]', '"users": ["root", "admin"] }]');
+    assert.deepEqual(policyCodes(twoUsers), ['untested-ssh']);
+    const nonroot = GOOD_POLICY.replace(
+      '"users": ["root"] }]',
+      '"users": ["root", "autogroup:nonroot"] }]',
+    ).replace('"check": ["root"] }]', '"check": ["root", "admin"] }]');
+    assert.deepEqual(policyCodes(nonroot), []);
+    const starSsh = GOOD_POLICY.replace(
+      '"ssh": [',
+      '"ssh": [{ "action": "check", "src": ["*"], "dst": ["tag:vps"], "users": ["admin"] },',
+    ).replace(
+      '"sshTests": [',
+      '"sshTests": [{ "src": "anyone@example.com", "dst": ["tag:vps"], "check": ["admin"] },',
+    );
+    assert.deepEqual(policyCodes(starSsh), ['star-source']);
+    const appOnly = GOOD_POLICY.replace(
+      '"grants": [',
+      '"grants": [{ "src": ["group:admins"], "dst": ["tag:vps"], "app": { "tailscale.com/cap/drive": [{ "shares": ["docs"] }] } },',
+    );
+    assert.deepEqual(policyCodes(appOnly), []);
+  });
+
+  it('fails a CI lane with every port, a CIDR, two targets, or a wide legacy ACL', () => {
+    const tcpStar = GOOD_POLICY.replace('"ip": ["tcp:8443"]', '"ip": ["tcp:*"]');
+    assert.deepEqual(policyCodes(tcpStar), ['ci-wide']);
+    const cidr = GOOD_POLICY.replace(
+      '{ "src": ["tag:ci-pr"], "dst": ["tag:vps"], "ip": ["tcp:8443"] },',
+      '{ "src": ["tag:ci-pr"], "dst": ["tag:vps"], "ip": ["tcp:8443"] },\n    { "src": ["tag:ci-pr"], "dst": ["10.0.0.0/8"], "ip": ["tcp:8443"] },',
+    ).replace('"accept": ["tag:vps:8443"]', '"accept": ["tag:vps:8443", "10.0.0.0/8:8443"]');
+    assert.deepEqual(policyCodes(cidr), ['ci-wide']);
+    const twoTargets = GOOD_POLICY.replace(
+      '{ "src": ["tag:ci-pr"], "dst": ["tag:vps"], "ip": ["tcp:8443"] },',
+      '{ "src": ["tag:ci-pr"], "dst": ["tag:vps", "tag:monitor"], "ip": ["tcp:8443"] },',
+    ).replace('"accept": ["tag:vps:8443"]', '"accept": ["tag:vps:8443", "tag:monitor:8443"]');
+    assert.deepEqual(policyCodes(twoTargets), ['ci-wide']);
+    const acl = GOOD_POLICY.replace(
+      '"grants": [',
+      '"acls": [{ "action": "accept", "src": ["tag:ci-pr"], "dst": ["tag:vps:*"] }],\n  "grants": [',
+    );
+    assert.deepEqual(policyCodes(acl), ['ci-wide']);
+    const aclStar = GOOD_POLICY.replace(
+      '"grants": [',
+      '"acls": [{ "action": "accept", "src": ["*"], "dst": ["tag:vps:443"] }],\n  "grants": [',
+    );
+    assert.deepEqual(policyCodes(aclStar), ['star-source']);
+  });
+
   it('passes a tested policy and warns about legacy acls', () => {
     assert.deepEqual(policyCodes(GOOD_POLICY), []);
     const legacy = GOOD_POLICY.replace(
@@ -233,7 +458,7 @@ describe('tailscale-policy check-policy', () => {
       '"ssh": [',
       '"ssh": [{ "action": "accept", "src": ["tag:ci-pr"], "dst": ["tag:vps"], "users": ["root"] },',
     );
-    assert.deepEqual(policyCodes(root), ['ci-wide']);
+    assert.deepEqual(policyCodes(root), ['ci-wide', 'root-not-check', 'untested-ssh']);
     const allowAll = GOOD_POLICY.replace(
       '"grants": [',
       '"grants": [{ "src": ["*"], "dst": ["*"], "ip": ["*"] },',
@@ -282,6 +507,7 @@ describe('bws-secrets check-secret-use', () => {
         'env-dump',
         'env-dump',
         'secret-extra-var',
+        'secret-literal',
         'token-argument',
         'token-literal',
         'xtrace',
@@ -304,6 +530,78 @@ describe('bws-secrets check-secret-use', () => {
     const doc = 'Never use `bws secret get`.\n\n```sh\nbws run -- tofu plan\n```\n';
     assert.deepEqual(scanText('RUNBOOK.md', doc), []);
     assert.equal(scanText('RUNBOOK.md', '```sh\nbws secret list\n```\n')[0]?.code, 'bws-print');
+  });
+
+  it('flags every form the review named', () => {
+    const cases = {
+      'bws -o json secret get 1234': 'bws-print',
+      'echo "$DB_PASSWORD" | tee deploy.log': 'echo-secret',
+      'echo "$DB_PASSWORD" | cat': 'echo-secret',
+      'echo "$db_password"': 'echo-secret',
+      'restic init --password="$RESTIC_PASSWORD"': 'secret-argument',
+      'ansible-playbook site.yml -e "a=1 db_password=$P"': 'secret-extra-var',
+      'BWS_ACCESS_TOKEN="$(cat ~/.bws-token)" bws run -- x': 'token-from-file',
+      'BWS_ACCESS_TOKEN="$(< token.txt)" bws run -- x': 'token-from-file',
+      'export TF_VAR_x=literal': 'tf-var-literal',
+      'echo $B2_APPLICATION_KEY': 'echo-secret',
+      'echo "$AWS_SECRET_ACCESS_KEY"': 'echo-secret',
+      'echo $ACCESS_KEY': 'echo-secret',
+      'set -Eeuxo pipefail': 'xtrace',
+      'bash -Ex deploy.sh': 'xtrace',
+      '      - run: env': 'env-dump',
+      'bash -c env': 'env-dump',
+      "bash -c 'env | sort'": 'env-dump',
+      'export HOSTINGER_API_TOKEN="abc123"': 'secret-literal',
+      'BWS_ACCESS_TOKEN: abc.def': 'token-literal',
+    };
+    for (const [line, code] of Object.entries(cases)) {
+      assert.ok(
+        scanText('x.sh', line).some((f) => f.code === code),
+        `${line} should give ${code}`,
+      );
+      assert.equal(quiet(checkSecretUse, [file('one.sh', `${line}\n`)]), 1, line);
+    }
+  });
+
+  it('reads -e and --extra-vars in every form, case-insensitively, and allows lookups', () => {
+    for (const line of [
+      'ansible-playbook s.yml --extra-vars=db_password=x',
+      'ansible-playbook s.yml --extra-vars="app=1 db_password=x"',
+      'ansible-playbook s.yml -e app=1 -e db_password=x',
+      'ansible-playbook s.yml -e "app=1" -e "DB_Password=x"',
+    ]) {
+      assert.ok(
+        scanText('x.sh', line).some((f) => f.code === 'secret-extra-var'),
+        line,
+      );
+    }
+    assert.deepEqual(
+      scanText(
+        'x.sh',
+        `ansible-playbook s.yml -e "db_password={{ lookup('env', 'DB_PASSWORD') }}"`,
+      ),
+      [],
+    );
+    assert.equal(echoedSecret('echo $Db_Password'), 'Db_Password');
+    assert.equal(scanText('x.sh', 'bws_access_token=abc bws run -- x')[0]?.code, 'token-literal');
+  });
+
+  it('allows presence checks, references and handed-over values', () => {
+    for (const line of [
+      '[ -n "${BWS_ACCESS_TOKEN:+set}" ] || exit 1',
+      ': "${BWS_ACCESS_TOKEN:?missing}"',
+      'echo "HOSTINGER_API_TOKEN: missing" >&2',
+      'BWS_ACCESS_TOKEN: ${{ secrets.BWS_ACCESS_TOKEN }}',
+      `db_password: "{{ lookup('env', 'DB_PASSWORD') }}"`,
+      'restic --password-command "bws-get restic" snapshots',
+      'restic --password-file /run/secrets/restic snapshots',
+      'echo "$BWS_PROJECT_ID" "$SSH_KEY_FILE"',
+      'if [ -z "$DB_PASSWORD" ]; then',
+      'env FOO=1 ./run.sh',
+      'set -euo pipefail',
+    ]) {
+      assert.deepEqual(scanText('x.sh', line), [], line);
+    }
   });
 
   it('reads echo and printf arguments segment by segment', () => {

@@ -11,37 +11,40 @@ infra skill shares. Then it hands off to the skill that owns each part.
 
 ## Who owns what
 
-| Change                                               | Owner                             | Skill              |
-| ---------------------------------------------------- | --------------------------------- | ------------------ |
-| The server itself, DNS records, provider SSH keys    | OpenTofu (Hostinger provider)     | `opentofu`         |
-| Anything on the host: packages, users, files, config | Ansible                           | `ansible-change`   |
-| SSH daemon, firewalld, SELinux, automatic updates    | Ansible, one control at a time    | `server-hardening` |
-| A service and its container                          | Quadlet unit, written by Ansible  | `podman-quadlet`   |
-| A site, route or proxy rule                          | Caddyfile, written by Ansible     | `caddy-route`      |
-| Who and what can reach which port over the tailnet   | Tailscale policy file             | `tailscale-policy` |
-| Any credential, token, password or key               | Bitwarden Secrets Manager (`bws`) | `bws-secrets`      |
-| What is backed up, when, and how long it is kept     | restic to Backblaze B2            | `restic-backup`    |
+| Change                                               | Owner                             | Skill                        |
+| ---------------------------------------------------- | --------------------------------- | ---------------------------- |
+| The server itself, DNS records, provider SSH keys    | OpenTofu (Hostinger provider)     | `opentofu`                   |
+| Anything on the host: packages, users, files, config | Ansible                           | `ansible-change` (planned)   |
+| SSH daemon, firewalld, SELinux, automatic updates    | Ansible, one control at a time    | `server-hardening` (planned) |
+| A service and its container                          | Quadlet unit, written by Ansible  | `podman-quadlet` (planned)   |
+| A site, route or proxy rule                          | Caddyfile, written by Ansible     | `caddy-route` (planned)      |
+| Who and what can reach which port over the tailnet   | Tailscale policy file             | `tailscale-policy`           |
+| Any credential, token, password or key               | Bitwarden Secrets Manager (`bws`) | `bws-secrets`                |
+| What is backed up, when, and how long it is kept     | restic to Backblaze B2            | `restic-backup` (planned)    |
 
 List `infra/` first: the folders there are the source of truth, and this table only says which
 tool to look for.
 
 ## All infra skills
 
-| Skill              | Use it for                                                                          |
-| ------------------ | ----------------------------------------------------------------------------------- |
-| `infra-ops`        | This hub: owner, order and shared rules for any infra change                        |
-| `opentofu`         | VPS, DNS and provider resources: plan to a file, apply that file                    |
-| `ansible-change`   | Any host change: lint, check mode with diff, the run, then a clean second check     |
-| `server-hardening` | SSH, firewalld, SELinux and updates, one control at a time with recovery access     |
-| `vps-bootstrap`    | A new server: provision, join the tailnet, prove tailnet SSH, then close public SSH |
-| `podman-quadlet`   | A service as a Quadlet unit: pinned image, secrets, local-only ports, health        |
-| `caddy-route`      | A Caddy site or route: validate, reload (not restart), probe                        |
-| `tailscale-policy` | Tailnet access: grants, the `ssh` section, tags and policy tests                    |
-| `bws-secrets`      | Getting a secret to a command without printing it; scope and rotation               |
-| `restic-backup`    | Backups to B2: what, when, keep rules, `check`                                      |
-| `restore-drill`    | Proving a backup restores to a scratch target; started by a person only             |
+| Skill                        | Use it for                                                                          |
+| ---------------------------- | ----------------------------------------------------------------------------------- |
+| `infra-ops`                  | This hub: owner, order and shared rules for any infra change                        |
+| `opentofu`                   | VPS, DNS and provider resources: plan to a file, apply that file                    |
+| `ansible-change` (planned)   | Any host change: lint, check mode with diff, the run, then a clean second check     |
+| `server-hardening` (planned) | SSH, firewalld, SELinux and updates, one control at a time with recovery access     |
+| `vps-bootstrap` (planned)    | A new server: provision, join the tailnet, prove tailnet SSH, then close public SSH |
+| `podman-quadlet` (planned)   | A service as a Quadlet unit: pinned image, secrets, local-only ports, health        |
+| `caddy-route` (planned)      | A Caddy site or route: validate, reload (not restart), probe                        |
+| `tailscale-policy`           | Tailnet access: grants, the `ssh` section, tags and policy tests                    |
+| `bws-secrets`                | Getting a secret to a command without printing it; scope and rotation               |
+| `restic-backup` (planned)    | Backups to B2: what, when, keep rules, `check`                                      |
+| `restore-drill` (planned)    | Proving a backup restores to a scratch target; started by a person only             |
 
 Load the owning skill before you change its files. Never quote a skill you have not loaded.
+Rows marked "planned" name skills that are not installed yet. When the owning skill is not
+installed, follow this hub's own rules for that part: preview before any change, a person's yes
+before anything destructive, and never print a secret.
 
 ## Order of operations
 

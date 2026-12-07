@@ -1,7 +1,12 @@
 #!/usr/bin/env node
-// Checks a tailnet policy file offline: tags owned, every grant and SSH rule tested, tagged
-// sources tested for what they must not reach, CI lanes kept narrow, no allow-all rule. It does not
-// replace Tailscale's own validation, which runs the tests against the real tailnet.
+// Checks a tailnet policy file offline. Fails when: a tag is not in tagOwners; a port a grant opens
+// has no tests entry, from one of the grant's sources (or a member of its group), that accepts it
+// (grants with only an `app` block are skipped); a tagged source has no test with a deny list; an
+// SSH rule's user on a destination has no sshTests entry from one of the rule's sources that lists
+// it under the rule's action; an SSH rule lets root in without `check` or lets `*` in; a CI lane (tag:ci-*) reaches more than one destination,
+// every port, a CIDR, an autogroup or `*`, or logs in as root; `*` reaches a tag; or
+// autogroup:tagged is a source. The CI and wide checks cover legacy acls too. It does not replace
+// Tailscale's own validation, which runs the tests against the real tailnet.
 // Usage: node check-policy.mjs <policy.hujson> [--json]
 // Exit codes: 0 pass (warnings allowed), 1 a check failed, 2 usage error, unreadable or unparsable file.
 
@@ -21,11 +26,25 @@ import { pathToFileURL } from 'node:url';
  * @property {Finding[]} warnings Things to fix when the rule is touched.
  */
 
+/**
+ * @typedef {object} Rule
+ * @property {string} name `grant <n>` or `acls entry <n>`.
+ * @property {boolean} legacy True for an acls entry.
+ * @property {string[]} src Sources.
+ * @property {string[]} dst Destination hosts, without ports.
+ * @property {string[]} ports Ports opened, or `*`.
+ * @property {boolean} appOnly True for a grant with an `app` block and no `ip`.
+ */
+
 /** Tags whose name starts with this are CI lanes and must stay narrow. */
 const CI_TAG = /^tag:ci-/;
 
+/** A destination that is an address or a range rather than a name. */
+const ADDRESS = /^[\d.:a-fA-F]+(?:\/\d+)?$|\//;
+
 /**
- * Turns HuJSON (JSON with comments and trailing commas) into JSON text.
+ * Turns HuJSON (JSON with comments and trailing commas) into JSON text. Comments and trailing
+ * commas are dropped only outside strings.
  * @param {string} text HuJSON text.
  * @returns {string} JSON text.
  */
@@ -46,11 +65,13 @@ export function stripHujson(text) {
       const end = text.indexOf('*/', i + 2);
       i = end === -1 ? text.length : end + 2;
     } else {
+      // A closing bracket drops a comma left before it; the tail of `out` is never inside a string.
+      if (ch === '}' || ch === ']') out = out.replace(/,(\s*)$/, '$1');
       out += ch;
       i += 1;
     }
   }
-  return out.replace(/,(\s*[}\]])/g, '$1');
+  return out;
 }
 
 /**
@@ -74,8 +95,8 @@ function objects(value) {
 }
 
 /**
- * Splits a test target such as `tag:vps:22` into its host part.
- * @param {string} target Test target.
+ * Splits a target such as `tag:vps:22` into its host part.
+ * @param {string} target Test target or acls destination.
  * @returns {string} The part before the last colon.
  */
 function hostOf(target) {
@@ -84,13 +105,43 @@ function hostOf(target) {
 }
 
 /**
- * Returns the port of a test target (`tag:vps:22`) or a grant `ip` entry (`tcp:22`, `22`, `*`).
+ * Returns the port of a target (`tag:vps:22`) or a grant `ip` entry (`tcp:22`, `22`, `*`).
  * @param {string} value Target or ip entry.
  * @returns {string} The port, a range, or `*`.
  */
 function portOf(value) {
   const at = value.lastIndexOf(':');
   return at === -1 ? value : value.slice(at + 1);
+}
+
+/**
+ * Reads grants and legacy acls into one rule shape.
+ * @param {Record<string, unknown>[]} grants Grants.
+ * @param {Record<string, unknown>[]} acls Legacy acls entries.
+ * @returns {Rule[]} Rules.
+ */
+function readRules(grants, acls) {
+  /** @type {Rule[]} */
+  const rules = grants.map((g, index) => ({
+    name: `grant ${index}`,
+    legacy: false,
+    src: strings(g.src),
+    dst: strings(g.dst),
+    ports: strings(g.ip).map(portOf),
+    appOnly: g.ip === undefined && typeof g.app === 'object' && g.app !== null,
+  }));
+  acls.forEach((a, index) => {
+    const dst = strings(a.dst);
+    rules.push({
+      name: `acls entry ${index}`,
+      legacy: true,
+      src: strings(a.src),
+      dst: [...new Set(dst.map(hostOf))],
+      ports: dst.flatMap((d) => portOf(d).split(',')),
+      appOnly: false,
+    });
+  });
+  return rules;
 }
 
 /**
@@ -103,11 +154,16 @@ export function checkPolicy(policy) {
   const failures = [];
   /** @type {Finding[]} */
   const warnings = [];
+  const fail = (/** @type {string} */ code, /** @type {string} */ message) =>
+    failures.push({ code, message });
   const grants = objects(policy.grants);
   const acls = objects(policy.acls);
   const ssh = objects(policy.ssh);
   const tests = objects(policy.tests);
   const sshTests = objects(policy.sshTests);
+  const groups = /** @type {Record<string, unknown>} */ (
+    typeof policy.groups === 'object' && policy.groups !== null ? policy.groups : {}
+  );
   const owners = new Set(
     typeof policy.tagOwners === 'object' && policy.tagOwners !== null
       ? Object.keys(policy.tagOwners)
@@ -119,58 +175,74 @@ export function checkPolicy(policy) {
   delete rest.tagOwners;
   for (const match of JSON.stringify(rest).matchAll(/tag:[A-Za-z0-9-]+/g)) used.add(match[0]);
   for (const tag of [...used].sort()) {
-    if (!owners.has(tag)) {
-      failures.push({ code: 'unowned-tag', message: `${tag} is used but not in tagOwners` });
-    }
+    if (!owners.has(tag)) fail('unowned-tag', `${tag} is used but not in tagOwners`);
   }
 
-  const accepted = tests.flatMap((t) => strings(t.accept));
-  grants.forEach((grant, index) => {
-    const src = strings(grant.src);
-    const dst = strings(grant.dst);
-    const ip = strings(grant.ip);
-    const ports = ip.map(portOf);
-    for (const d of dst) {
-      const covered = accepted.some(
-        (target) =>
-          (d === '*' || hostOf(target) === d) &&
-          (ports.includes('*') || ports.includes(portOf(target)) || portOf(target) === '*'),
-      );
-      if (!covered) {
-        failures.push({
-          code: 'untested-grant',
-          message: `grant ${index} reaches ${d} on ${ip.join(', ') || 'no ports'}, but no tests entry accepts one of those ports`,
-        });
-      }
-    }
-    if (src.includes('*') && dst.includes('*')) {
-      failures.push({ code: 'allow-all', message: `grant ${index} lets * reach *` });
-    }
-    for (const s of src.filter((x) => x.startsWith('tag:'))) {
-      const denied = tests.some((t) => t.src === s && strings(t.deny).length > 0);
-      if (!denied) {
-        failures.push({
-          code: 'no-deny-test',
-          message: `${s} has no tests entry with a deny list for what it must not reach`,
-        });
-      }
-      const wide =
-        dst.some((d) => d === '*' || d.startsWith('autogroup:')) ||
-        ip.some((p) => p === '*' || p === '*:*');
-      if (CI_TAG.test(s) && wide) {
-        failures.push({
-          code: 'ci-wide',
-          message: `grant ${index} gives CI lane ${s} more than one target's ports`,
-        });
-      }
-    }
-  });
+  /**
+   * Tells whether a test's source is one of a rule's sources or a member of one of its groups.
+   * @param {unknown} testSrc The test's src.
+   * @param {string[]} sources The rule's sources.
+   * @returns {boolean} True when the test speaks for the rule.
+   */
+  const speaksFor = (testSrc, sources) =>
+    typeof testSrc === 'string' &&
+    sources.some(
+      (s) =>
+        s === testSrc ||
+        s === '*' ||
+        (s === 'autogroup:member' && testSrc.includes('@')) ||
+        (s.startsWith('group:') && strings(groups[s]).includes(testSrc)),
+    );
 
-  acls.forEach((acl, index) => {
-    if (strings(acl.src).includes('*') && strings(acl.dst).includes('*:*')) {
-      failures.push({ code: 'allow-all', message: `acls entry ${index} lets * reach *:*` });
+  const rules = readRules(grants, acls);
+  for (const rule of rules) {
+    if (!rule.legacy && !rule.appOnly) {
+      for (const d of rule.dst) {
+        for (const port of rule.ports.length > 0 ? rule.ports : ['(none)']) {
+          const covered = tests.some(
+            (t) =>
+              speaksFor(t.src, rule.src) &&
+              strings(t.accept).some(
+                (target) =>
+                  (d === '*' || hostOf(target) === d) &&
+                  (port === '*' || portOf(target) === port || portOf(target) === '*'),
+              ),
+          );
+          if (!covered) {
+            fail(
+              'untested-grant',
+              `${rule.name} opens ${d} port ${port}, but no tests entry from its sources accepts it`,
+            );
+          }
+        }
+      }
     }
-  });
+    if (rule.src.includes('*')) {
+      if (rule.dst.includes('*')) fail('allow-all', `${rule.name} lets * reach *`);
+      for (const d of rule.dst.filter((x) => x.startsWith('tag:'))) {
+        fail('star-source', `${rule.name} lets * reach ${d}; name the sources`);
+      }
+    }
+    if (rule.src.includes('autogroup:tagged')) {
+      fail('tagged-source', `${rule.name} lets every tagged device in; name the tags`);
+    }
+    for (const s of rule.src.filter((x) => x.startsWith('tag:'))) {
+      if (!tests.some((t) => t.src === s && strings(t.deny).length > 0)) {
+        fail('no-deny-test', `${s} has no tests entry with a deny list for what it must not reach`);
+      }
+      if (!CI_TAG.test(s)) continue;
+      const wide =
+        rule.dst.length > 1 ||
+        rule.dst.some((d) => d === '*' || d.startsWith('autogroup:') || ADDRESS.test(d)) ||
+        rule.ports.some((p) => p === '*');
+      if (wide) {
+        fail(
+          'ci-wide',
+          `${rule.name} gives CI lane ${s} more than one target, every port or a range`,
+        );
+      }
+    }
+  }
   if (acls.length > 0) {
     warnings.push({
       code: 'legacy-acls',
@@ -179,20 +251,42 @@ export function checkPolicy(policy) {
   }
 
   ssh.forEach((rule, index) => {
+    const users = strings(rule.users);
+    const sources = strings(rule.src);
+    const action = rule.action === 'check' ? 'check' : 'accept';
     for (const d of strings(rule.dst)) {
-      if (!sshTests.some((t) => strings(t.dst).includes(d))) {
-        failures.push({
-          code: 'untested-ssh',
-          message: `ssh rule ${index} reaches ${d}, but no sshTests entry covers it`,
+      for (const user of users) {
+        const covered = sshTests.some((t) => {
+          if (!strings(t.dst).includes(d) || !speaksFor(t.src, sources)) return false;
+          const listed = strings(t[action]);
+          // An autogroup such as autogroup:nonroot is covered by any concrete non-root user.
+          return user.startsWith('autogroup:')
+            ? listed.some((u) => u !== 'root' && !u.startsWith('autogroup:'))
+            : listed.includes(user);
         });
+        if (!covered) {
+          fail(
+            'untested-ssh',
+            `ssh rule ${index} lets ${user} into ${d}, but no sshTests entry from its sources lists that user under "${action}"`,
+          );
+        }
       }
     }
-    const ciSource = strings(rule.src).filter((s) => CI_TAG.test(s));
-    if (ciSource.length > 0 && strings(rule.users).includes('root')) {
-      failures.push({
-        code: 'ci-wide',
-        message: `ssh rule ${index} lets ${ciSource.join(', ')} log in as root`,
-      });
+    if (sources.includes('*')) {
+      fail('star-source', `ssh rule ${index} lets * log in; name the sources`);
+    }
+    if (users.includes('root') && rule.action !== 'check') {
+      fail(
+        'root-not-check',
+        `ssh rule ${index} lets root in with "${String(rule.action)}"; use "check"`,
+      );
+    }
+    if (sources.includes('autogroup:tagged')) {
+      fail('tagged-source', `ssh rule ${index} lets every tagged device in; name the tags`);
+    }
+    const ciSource = sources.filter((s) => CI_TAG.test(s));
+    if (ciSource.length > 0 && users.includes('root')) {
+      fail('ci-wide', `ssh rule ${index} lets ${ciSource.join(', ')} log in as root`);
     }
   });
 

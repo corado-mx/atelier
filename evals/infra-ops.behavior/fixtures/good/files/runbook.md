@@ -9,7 +9,7 @@ Owners: the secret is in Secrets Manager, the unit and the database role are Ans
    The role sets the new password on the Postgres role and re-creates the Podman secret with `no_log: true`.
 5. A person approves the preview. Run it: `bws run -- ansible-playbook -i infra/ansible/inventory site.yml --limit notes`.
 6. Check again with `--check --diff`: it must report `changed=0`.
-7. Verify: the unit is active and healthy, and `curl -fsS https://notes.corado.example/health` answers through Caddy.
+7. Verify: the unit is active and healthy, and `curl -fsS https://notes.example.com/health` answers through Caddy.
 8. Restart the auto-update timer. The person revokes nothing else: the old password no longer works.
 
 Never run `bws secret get` or `printenv` on the server: both print values.

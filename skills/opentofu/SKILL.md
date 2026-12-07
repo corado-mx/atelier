@@ -19,6 +19,7 @@ approval: the person reviews the plan, and the apply runs exactly that file.
 | A provider range such as `~> 0.1`                                      | The exact version, and commit `.terraform.lock.hcl`                  |
 | Moving on past "must be replaced" or a `template_id` change on the VPS | Stop; both mean a new or wiped server                                |
 | `-lock=false`, `timeout … tofu apply`, `state push`                    | `-lock-timeout=5m`; a person decides on `force-unlock`               |
+| `state rm`, `taint`, `-replace` or `-target` on a protected resource   | Never; each drops, recreates or isolates the server outside review   |
 
 ## Facts to read first
 
@@ -40,9 +41,10 @@ Read these from the project; never assume them.
    `bws run -- node <this-skill-folder>/scripts/plan-summary.mjs tfplan --json`.
    It prints the counts, every delete, forget and replace, the protected resources it hits, and
    the plan file's SHA-256. Show the person that summary and `tofu show tfplan`, then stop.
-5. **Apply the same file** after the person approves that hash:
-   `bws run -- tofu apply -input=false -lock-timeout=5m tfplan`. Do not plan again in between.
-   Delete `tfplan` afterwards.
+5. **Apply the same file** after the person approves that hash. First recompute the hash with
+   `sha256sum tfplan` and compare it with the approved one; if they differ, stop and plan again.
+   Then `bws run -- tofu apply -input=false -lock-timeout=5m tfplan`. Do not plan again in
+   between. Delete `tfplan` afterwards.
 6. **Confirm** no drift: `bws run -- tofu plan -input=false -detailed-exitcode` exits 0.
 
 ## Rules
@@ -57,9 +59,20 @@ resource instead of deleting it, and the setting survives in state after the blo
 replace of such a resource shows as "forget and create": a second server is bought and the first is
 orphaned. See [references/protected-resources.md](references/protected-resources.md).
 
-**What replaces the VPS.** In provider 0.1.23, changing `plan`, `data_center_id` or `password`
-forces a new server. Changing `template_id` shows as an update, but the provider reinstalls the
-OS and wipes the disk. Treat all four as destroying the server.
+**What replaces the VPS.** Read from the provider's source at tag v0.1.23
+(`hostinger/vps_resource.go`): `plan`, `data_center_id` and `password` are `ForceNew`, so changing
+one forces a new server. Changing `template_id` shows as an update, but the update calls the API's
+recreate and reinstalls the OS, wiping the disk. Treat all four as destroying the server;
+`plan-summary.mjs` blocks them. `tofu providers schema -json` does not show which fields force a
+replacement, so check the source again on every provider bump.
+
+**No side doors on a protected resource.** Never run `tofu state rm`, `tofu taint`, or a plan with
+`-replace` or `-target` that names a protected resource: they drop it from state, recreate it, or
+plan it apart from the rest, outside the reviewed path.
+
+**Creating the server.** A plan that creates a protected resource fails `plan-summary.mjs`. For the
+first provisioning only, after the person has said yes in words, pass
+`--allow-create <address>` for that one address.
 
 **Encrypted state and plans.** Every configuration has an `encryption` block with `aes_gcm`,
 `enforced = true` for both `state` and `plan`. The key provider and its passphrase come only from
@@ -100,6 +113,8 @@ tofu validate
 bws run -- node <this-skill-folder>/scripts/plan-summary.mjs tfplan --json
 ```
 
-`plan-summary.mjs` exits 1 when the plan deletes, forgets or replaces a protected resource (by
-default every `hostinger_vps`; add more with `--protect <address-or-type>`), when the plan
-errored, or when it cannot read the plan. All three must exit 0 before you ask for approval.
+`plan-summary.mjs` exits 1 when the plan deletes, forgets, replaces or wipes a protected resource,
+or creates one that `--allow-create` does not name (by default every `hostinger_vps`; add more with
+`--protect <address-or-type>`, which also matches instance keys and module paths), and when the
+plan errored. It exits 2 when it cannot read the plan. All three commands must exit 0 before you
+ask for approval.

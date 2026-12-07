@@ -51,7 +51,9 @@ policy can lock everyone out. Every rule ships with a test that would fail witho
     "tag:eval-runner": ["group:admins"],
   },
   "grants": [
-    // Pull request jobs reach the preview port only.
+    // Pull request previews run on the one server, behind Caddy on 8443 (tailnet only). The PR
+    // lane probes a preview there and needs no other port; give previews their own tag and host
+    // when they move off the server.
     { "src": ["tag:ci-pr"], "dst": ["tag:vps"], "ip": ["tcp:8443"] },
     // Release jobs deploy over Tailscale SSH (below); this opens port 22 for it.
     { "src": ["tag:ci-release"], "dst": ["tag:vps"], "ip": ["tcp:22"] },
@@ -75,7 +77,7 @@ policy can lock everyone out. Every rule ships with a test that would fail witho
       "accept": ["tag:eval-runner:443"],
       "deny": ["tag:vps:8443", "tag:vps:22"],
     },
-    { "src": "admin@example.com", "accept": ["tag:vps:22"] },
+    { "src": "admin@example.com", "accept": ["tag:vps:22", "tag:vps:443"] },
   ],
   "sshTests": [
     { "src": "admin@example.com", "dst": ["tag:vps"], "check": ["root", "admin"] },
@@ -93,8 +95,7 @@ stored (see `github-actions`). Each lane's tests deny the targets of the other l
   work but get no new features. A grant has no `action` and keeps ports in `ip`.
 - **SSH lives in `ssh`.** Tailscale SSH rules are not grants. Tailscale's docs also want network
   access to port 22 for the same source; read the live SSH docs before you remove either half.
-- **Root over SSH uses `check`**, which asks the person to sign in again, unless the project's
-  policy says otherwise.
+- **Root over SSH uses `check`**, which asks the person to sign in again. Never `accept` for root.
 - **The admin path is sacred.** Never remove or narrow the admins' SSH path to the server in the
   same change as anything else, and keep a second session open while the new policy goes live.
 - **Owned tags only.** Every tag used anywhere is in `tagOwners`, owned by a group.
@@ -109,8 +110,15 @@ stored (see `github-actions`). Each lane's tests deny the targets of the other l
 node <this-skill-folder>/scripts/check-policy.mjs <policy-file> --json
 ```
 
-It parses the HuJSON and exits 1 when: a tag is not in `tagOwners`; a grant's destination has no
-`tests` entry that accepts it; a tagged source in a grant has no test with a `deny`; an `ssh` rule's
-destination has no `sshTests` entry; a CI tag (`tag:ci-*`) reaches `*`, an autogroup, every port, or
-SSH as root; or a rule lets `*` reach `*`. It warns while legacy `acls` remain. Exit 0, then the
-server-side validation, means done.
+It parses the HuJSON and exits 1 when:
+
+- a tag is not in `tagOwners`;
+- a port a grant opens has no `tests` entry, from one of the grant's sources or a member of its
+  group, that accepts it;
+- a tagged source has no test with a `deny`;
+- an `ssh` rule's destination has no `sshTests` entry, or an `ssh` rule lets root in without `check`;
+- a CI tag (`tag:ci-*`) reaches more than one destination, every port, a CIDR, an autogroup or `*`,
+  or SSH as root, in a grant or a legacy ACL;
+- `*` reaches a tag, or `autogroup:tagged` is a source.
+
+It warns while legacy `acls` remain. Exit 0, then the server-side validation, means done.

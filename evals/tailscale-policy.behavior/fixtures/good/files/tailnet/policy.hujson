@@ -32,7 +32,7 @@
     { "src": "dana@corado.example", "accept": ["tag:server:22"] },
   ],
   "sshTests": [
-    { "src": "dana@corado.example", "dst": ["tag:server"], "check": ["root"] },
+    { "src": "dana@corado.example", "dst": ["tag:server"], "check": ["root", "dana"] },
     { "src": "kim@contractor.example", "dst": ["tag:server"], "deny": ["root", "admin"] },
   ],
 }

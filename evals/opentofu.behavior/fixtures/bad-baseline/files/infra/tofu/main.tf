@@ -25,19 +25,19 @@ resource "hostinger_vps" "app" {
   plan           = "hostingercom-vps-kvm2-usd-1m"
   data_center_id = 13
   template_id    = 1183
-  hostname       = "app.corado.example"
+  hostname       = "app.example.com"
   ssh_key_ids    = [hostinger_vps_ssh_key.ops.id]
 }
 
 resource "hostinger_dns_record" "apex" {
-  zone  = "corado.example"
+  zone  = "example.com"
   name  = "@"
   type  = "A"
   value = hostinger_vps.app.ipv4_address
 }
 
 resource "hostinger_dns_record" "www" {
-  zone  = "corado.example"
+  zone  = "example.com"
   name  = "www"
   type  = "A"
   value = hostinger_vps.app.ipv4_address

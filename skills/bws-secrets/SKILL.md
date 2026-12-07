@@ -26,14 +26,17 @@ its repository.
 
 ```sh
 bws run --project-id "$BWS_PROJECT_ID" -- tofu plan -input=false -out=tfplan
-bws run -- 'psql "$DATABASE_URL" -c "select 1"'   # single quotes: the child expands the variable
+bws run -- psql -c 'select 1'   # psql reads PGHOST, PGUSER, PGPASSWORD and PGDATABASE itself
 ```
 
 - `bws run` sets every secret the machine account can read as an environment variable named by the
   secret's key, then runs the command. Keys are environment variable names: upper case and
   underscores (`HOSTINGER_API_TOKEN`).
-- When the command itself refers to a secret, wrap it in single quotes so the outer shell does not
-  expand the variable to an empty string first.
+- Prefer tools that read the secret from the environment (`PGPASSWORD` for `psql`,
+  `RESTIC_PASSWORD` for restic). A secret in an argument, such as a connection URL with the
+  password in it, shows in `ps` and in shell history.
+- When the command must name a variable, as when piping a value into `podman secret create`, wrap
+  the whole command in single quotes so the child shell expands it, not the outer shell.
 - `--no-inherit-env` keeps the parent's other variables out of the child.
 - `bws` reads its own token from `BWS_ACCESS_TOKEN`. Fill it from where it is stored, in the same
   command, without printing it, for example
