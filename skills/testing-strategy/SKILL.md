@@ -39,14 +39,15 @@ Other kinds (contract, performance, probes) get `test/<kind>/` only when a packa
 
 ## Choose by boundary
 
-| Boundary                     | Test                                                                                                |
-| ---------------------------- | --------------------------------------------------------------------------------------------------- |
-| Domain rule or value object  | Unit, no fakes; add a property test when the rule has a law or many input shapes                    |
-| Use case                     | Unit with the port fakes from `test/src`; assert outcomes, not calls                                |
-| Port                         | One contract suite in `test/src/contracts/<port>.contract.ts`, run on the fake and the real adapter |
-| Outbound adapter             | Integration against the real technology; never a stand-in with different behavior                   |
-| Inbound adapter (CLI, HTTP)  | Functional: mapping of input, errors and output through the real wiring                             |
-| A rule where a bug is costly | A formal law plus its `law:<name>` property; see the `bend-verification` skill                      |
+| Boundary                     | Test                                                                                                                        |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Domain rule or value object  | Unit, no fakes; add a property test when the rule has a law or many input shapes                                            |
+| Use case                     | Unit with the port fakes from `test/src`; assert outcomes, not calls                                                        |
+| Port                         | One contract suite in `test/src/contracts/<port>.contract.ts`, run on the fake and the real adapter                         |
+| Outbound adapter             | Integration against the real technology; never a stand-in with different behavior                                           |
+| Inbound adapter (CLI, HTTP)  | Functional: mapping of input, errors and output through the real wiring                                                     |
+| A rule where a bug is costly | A formal law plus its `law:<name>` property; see the `bend-verification` skill                                              |
+| UI component or page         | One story per state, component models run against every story, screenshots and tagged e2e specs; see the `ui-testing` skill |
 
 Each layer tests only what it alone can verify. A rule proven in unit tests is not tested again in
 e2e; e2e covers the few journeys that only a deploy can prove.
