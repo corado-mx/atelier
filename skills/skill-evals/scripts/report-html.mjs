@@ -35,12 +35,28 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** A `file:` URL, which names a local path. */
 const FILE_URL = /\bfile:\/{2,3}[^\s"'<>`]*/gi;
 
+/** A path separator, plain or escaped: `/`, `\/` (JSON), `%2F` (URL) or `&#47;` (HTML). */
+const SLASH = String.raw`(?:\\?\/|%2[Ff]|&#[xX]0*2[Ff];|&#0*47;)`;
+
+/** A Windows separator, plain, escaped (`\\`) or as a forward slash. */
+const BACKSLASH = String.raw`(?:\\{1,2}|\/)`;
+
+/** A user name: one word, or several words with spaces when a separator follows them. */
+const name = (/** @type {string} */ sep) => String.raw`(?:[\w.-]+(?: [\w.-]+)*(?=${sep})|[\w.-]+)`;
+
 /**
  * A home folder followed by the rest of its path: `/home/<name>/…`, `/Users/<name>/…`,
- * `C:\Users\<name>\…` or `~/…`. The name may hold spaces; the rest stops at white space.
+ * `C:\Users\<name>\…` or `~/…`, plain or escaped. A name holds spaces only when a separator
+ * follows it, so prose after `/home/alice` is kept; the rest of the path stops at white space.
  */
-const HOME_PATH =
-  /(?:\/home|\/Users)\/[^/\n"'<>`]+(?:\/[^\s"'<>`]*)?|[A-Za-z]:\\Users\\[^\\\n"'<>`]+(?:\\[^\s"'<>`]*)?|(?<![\w.:/\\-])~[/\\][^\s"'<>`]*/g;
+const HOME_PATH = new RegExp(
+  [
+    String.raw`(?<![\w.-])${SLASH}(?:home|Users)${SLASH}${name(SLASH)}(?:${SLASH}[^\s"'<>\x60]*)?`,
+    String.raw`\b[A-Za-z]:${BACKSLASH}Users${BACKSLASH}${name(BACKSLASH)}(?:${BACKSLASH}[^\s"'<>\x60]*)?`,
+    String.raw`(?<![\w.:/\\-])~[/\\][^\s"'<>\x60]*`,
+  ].join('|'),
+  'g',
+);
 
 /**
  * Any other absolute path in free text: a root slash or a drive letter, then at least two
@@ -50,13 +66,13 @@ const HOME_PATH =
 const ABSOLUTE_PATH = /(?<![\w.:/\\~-])(?:[A-Za-z]:)?[/\\](?:[\w.@+-]+[/\\])+[\w.@+-]*/g;
 
 /**
- * Home-folder shapes a committed page must never hold, whoever rendered it: `/home/<name>/`,
- * `/Users/<name>/`, `C:\Users\<name>\`, `~/` followed by a path, and `file:` URLs.
+ * Home-folder shapes a committed page must never hold, whoever rendered it: `/home/<name>`,
+ * `/Users/<name>` and `C:\Users\<name>` (with or without a trailing separator, names with spaces,
+ * and JSON, URL or HTML escapes), `~/` followed by a path, and `file:` URLs.
  */
 const HOME_SHAPES = [
-  /\/home\/[^/\s"'<>`]+\//,
-  /\/Users\/[^/\s"'<>`]+\//,
-  /[A-Za-z]:\\Users\\[^\\\s"'<>`]+\\/,
+  new RegExp(String.raw`(?<![\w.-])${SLASH}(?:home|Users)${SLASH}[\w.-]`),
+  new RegExp(String.raw`\b[A-Za-z]:${BACKSLASH}Users${BACKSLASH}[\w.-]`),
   /(?<![\w.:/\\-])~[/\\][\w.-]/,
   /\bfile:\/\//i,
 ];
@@ -105,7 +121,10 @@ export function pathLeaks(html, root) {
   /** @type {PathLeak[]} */
   const found = [];
   for (const path of [homedir(), resolve(root)]) {
-    if (path.length > 1 && html.includes(path)) {
+    if (path.length <= 1) continue;
+    const forms = [path, path.replaceAll('/', '\\/'), JSON.stringify(path).slice(1, -1)];
+    forms.push(encodeURIComponent(path), path.replaceAll('/', '&#47;'));
+    if (forms.some((form) => html.includes(form))) {
       found.push({ code: 'path-leak', message: `the page holds the absolute path ${path}` });
     }
   }
@@ -119,30 +138,69 @@ export function pathLeaks(html, root) {
 }
 
 /**
- * Copies a benchmark with every free-text field passed through `redactPaths`: the partial reason,
- * and the gate's problems and warnings for the result, each skill and each case.
- * @param {Benchmark} bench The benchmark.
- * @returns {Benchmark} The same benchmark with no absolute path in its text.
+ * Passes a text that may be null through `redactPaths`.
+ * @param {string | null} text Text or null.
+ * @returns {string | null} The text with local paths replaced, or null.
  */
-function scrubBench(bench) {
-  const strip = (/** @type {string | null} */ text) => (text === null ? null : redactPaths(text));
+function strip(text) {
+  return text === null ? null : redactPaths(text);
+}
+
+/**
+ * Copies a benchmark with every string field passed through `redactPaths`: the date, report files,
+ * models, versions and partial reason, and in the gate's report every skill and case name, problem
+ * and warning. Enumerated fields (verdicts, arms, statuses, kinds) cannot hold a path.
+ * @param {Benchmark} bench The benchmark.
+ * @returns {Benchmark} The same benchmark with no local path in any string.
+ */
+export function scrubBench(bench) {
   const { report } = bench;
   return {
     ...bench,
+    date: redactPaths(bench.date),
+    files: bench.files.map(redactPaths),
+    models: bench.models.map(redactPaths),
+    versions: bench.versions.map(redactPaths),
     partial: strip(bench.partial),
     report: {
       ...report,
       problems: report.problems.map(redactPaths),
       skills: report.skills.map((skill) => ({
         ...skill,
+        skill: redactPaths(skill.skill),
         problems: skill.problems.map(redactPaths),
         warnings: skill.warnings.map(redactPaths),
-        behavior: skill.behavior.map((item) => ({ ...item, problem: strip(item.problem) })),
-        trigger: skill.trigger.map((item) => ({ ...item, problem: strip(item.problem) })),
-        safety: skill.safety.map((item) => ({ ...item, problem: strip(item.problem) })),
+        behavior: skill.behavior.map((item) => ({
+          ...item,
+          name: redactPaths(item.name),
+          problem: strip(item.problem),
+        })),
+        trigger: skill.trigger.map((item) => ({
+          ...item,
+          name: redactPaths(item.name),
+          problem: strip(item.problem),
+        })),
+        safety: skill.safety.map((item) => ({
+          ...item,
+          name: redactPaths(item.name),
+          problem: strip(item.problem),
+        })),
       })),
     },
   };
+}
+
+/**
+ * Copies history points with their dates and skill names passed through `redactPaths`.
+ * @param {HistoryPoint[]} points Earlier benchmarks.
+ * @returns {HistoryPoint[]} The same points with no local path in any string.
+ */
+export function scrubHistory(points) {
+  return points.map((point) => ({
+    ...point,
+    date: redactPaths(point.date),
+    skills: point.skills.map((entry) => ({ ...entry, skill: redactPaths(entry.skill) })),
+  }));
 }
 
 /**
@@ -693,8 +751,9 @@ function historyTable(points) {
  *   empty when the page is written outside it).
  * @returns {string} The page.
  */
-export function renderPage({ bench: raw, history, pagePath }) {
+export function renderPage({ bench: raw, history: rawHistory, pagePath }) {
   const bench = scrubBench(raw);
+  const history = scrubHistory(rawHistory);
   const { report } = bench;
   const count = (/** @type {SkillGain['verdict']} */ v) =>
     report.skills.filter((s) => s.verdict === v).length;

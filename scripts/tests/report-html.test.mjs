@@ -14,6 +14,8 @@ import {
   railPath,
   readPageData,
   redactPaths,
+  scrubBench,
+  scrubHistory,
   stackOffset,
 } from '../../skills/skill-evals/scripts/report-html.mjs';
 import { computeGain, mergeResults, tagsFromDisk } from '../eval-gain.mjs';
@@ -508,16 +510,88 @@ describe('report-html: no absolute path reaches the page', () => {
   });
 
   it('prints each blocked page check by its message and writes nothing', () => {
-    // The model name is shown as given, so a report whose model is a local path reaches the guard.
-    const file = put('blocked/result.json', {
-      ...oneCase(behavior),
-      suite: { plugins: [], modelOverride: '/home/alice/models/local' },
-    });
-    const page = join(out, 'blocked', 'BENCHMARK.html');
-    const result = run([file, '--root', fixtures, '--out', page]);
-    assert.equal(result.code, 1);
-    assert.match(result.stdout, /FAIL page: the page holds a local path: \/home\/alice\//);
-    assert.doesNotMatch(result.stdout, /undefined/);
-    assert.equal(existsSync(page), false);
+    // Every string is scrubbed, so point the home folder at a word the page holds.
+    const home = process.env.HOME;
+    process.env.HOME = 'benchmark';
+    try {
+      const file = put('blocked/result.json', oneCase(behavior));
+      const page = join(out, 'blocked', 'BENCHMARK.html');
+      const result = run([file, '--root', fixtures, '--out', page]);
+      assert.equal(result.code, 1);
+      assert.match(result.stdout, /FAIL page: the page holds the absolute path benchmark/);
+      assert.doesNotMatch(result.stdout, /undefined/);
+      assert.equal(existsSync(page), false);
+    } finally {
+      process.env.HOME = home;
+    }
+  });
+
+  it('keeps prose after a home folder and redacts escaped forms', () => {
+    assert.equal(
+      redactPaths('see /home/alice is gone and more prose'),
+      'see <path> is gone and more prose',
+    );
+    for (const escaped of [
+      '\\/home\\/alice\\/run.json',
+      '%2Fhome%2Falice%2Frun.json',
+      '&#47;home&#47;alice',
+      'C:\\\\Users\\\\bob\\\\run.json',
+    ]) {
+      assert.equal(redactPaths(escaped), '<path>', escaped);
+    }
+    assert.equal(redactPaths('https://github.com/users/x/y'), 'https://github.com/users/x/y');
+  });
+
+  it('flags bare, spaced and escaped home folders, but not a URL path', () => {
+    for (const leak of [
+      '/home/alice',
+      '/home/Alice Smith/run',
+      '\\/home\\/bob',
+      '%2Fhome%2Fbob',
+      '&#x2F;Users&#x2F;carol',
+      'C:\\\\Users\\\\dan',
+    ]) {
+      assert.equal(pathLeaks(`<p>${leak}</p>`, fixtures).length > 0, true, leak);
+    }
+    assert.deepEqual(pathLeaks('<p>https://github.com/users/x/y</p>', fixtures), []);
+  });
+
+  it('scrubs every string field of the benchmark and the history', () => {
+    const bench = {
+      date: '2026-12-06',
+      files: ['/home/alice/run/result.json'],
+      models: ['/Users/alice/models/local'],
+      versions: ['2.1.337 at /home/alice/bin'],
+      runsPerCase: [3],
+      cost: 0,
+      partial: null,
+      report: {
+        ok: true,
+        problems: [],
+        skills: [
+          {
+            skill: '/home/alice/skill',
+            verdict: /** @type {'helps'} */ ('helps'),
+            ok: true,
+            gain: 1,
+            gainAll: 1,
+            noiseBar: 0,
+            runsPerArm: 3,
+            signs: { gained: 1, tied: 0, lost: 0 },
+            behavior: [],
+            safety: [{ name: 'x /home/alice/case', passed: 3, runs: 3, marks: [], problem: null }],
+            trigger: [],
+            problems: [],
+            warnings: ['see ~/notes/run.md'],
+          },
+        ],
+      },
+    };
+    const text = JSON.stringify(scrubBench(bench));
+    assert.doesNotMatch(text, /alice|~\//);
+    const history = scrubHistory([
+      { date: '2026-11-29', skills: [{ skill: '/home/alice/old', verdict: 'helps', gain: 1 }] },
+    ]);
+    assert.doesNotMatch(JSON.stringify(history), /alice/);
   });
 });
