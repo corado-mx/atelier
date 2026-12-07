@@ -11,6 +11,14 @@ export default defineConfig({
           setupFiles: ['test/src/property-lanes.ts', 'test/src/clean-env.ts'],
         },
       },
+      {
+        test: {
+          name: 'functional',
+          include: ['test/functional/**/*.test.ts'],
+          setupFiles: ['test/src/clean-env.ts'],
+          testTimeout: 120_000,
+        },
+      },
     ],
   },
 });

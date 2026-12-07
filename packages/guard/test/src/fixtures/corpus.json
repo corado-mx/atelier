@@ -1,0 +1,421 @@
+{
+  "about": "Labeled replay corpus for the atelier guard. Each pair is a call one rule denies and a harmless near-twin the whole guard allows. Each row lists every rule that denies it (empty: allowed). Paths are relative to the repository root. Some git push rows are adapted from nrzz/claude-code-guardrails (MIT); see NOTICE.md.",
+  "contexts": {
+    "feature": {
+      "branch": "cor-7-login",
+      "gitleaks": "clean",
+      "ghLogin": "corado-dev",
+      "account": "corado-dev"
+    },
+    "on-main": {
+      "branch": "main",
+      "gitleaks": "clean",
+      "ghLogin": "corado-dev",
+      "account": "corado-dev"
+    },
+    "no-ticket": {
+      "branch": "login-fix",
+      "gitleaks": "clean",
+      "ghLogin": "corado-dev",
+      "account": "corado-dev"
+    },
+    "detached": {
+      "branch": null,
+      "gitleaks": "clean",
+      "ghLogin": "corado-dev",
+      "account": "corado-dev"
+    }
+  },
+  "pairs": [
+    {
+      "rule": "protect-default-branch",
+      "deny": "git push origin HEAD:main",
+      "allow": "git push origin HEAD:cor-7-main-menu"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "git push origin main",
+      "allow": "git push origin cor-7-login"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "git push origin +main",
+      "allow": "git push --force-with-lease origin cor-7-login"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "git push --force origin cor-7-login",
+      "allow": "git push --force-with-lease=cor-7-login origin cor-7-login"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "git push -f",
+      "allow": "git push --force-with-lease"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "git push origin +cor-7-login",
+      "allow": "git push --force-with-lease=cor-7-login origin cor-7-login"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "git push -uf origin cor-7-login",
+      "allow": "git push -u origin cor-7-login"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "git push --mirror",
+      "allow": "git push --tags"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "git push --all origin",
+      "allow": "git push origin cor-7-login cor-7-login-tests"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "git push origin :main",
+      "allow": "git push origin :cor-6-old"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "git push origin --delete main",
+      "allow": "git push origin --delete cor-6-old"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "git push origin HEAD:refs/heads/main",
+      "allow": "git push origin HEAD:refs/heads/cor-7-login"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "git push origin cor-7-login:master",
+      "allow": "git push origin cor-7-login:cor-7-login"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "git -C ../other push origin main",
+      "allow": "git -C ../other fetch origin main"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "bash -c 'git push origin main'",
+      "allow": "bash -c 'git push origin cor-7-login'"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "(cd sub && git push origin main)",
+      "allow": "(cd sub && git pull origin main)"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "env GIT_SSH_COMMAND=\"ssh -i key\" git push origin main",
+      "allow": "env GIT_SSH_COMMAND=\"ssh -i key\" git push origin cor-7-login"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "timeout 60 git push origin main",
+      "allow": "timeout 60 git fetch origin main"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "git status && git push origin main",
+      "allow": "git status && git pull --rebase origin main"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "git fetch; git push origin main || true",
+      "allow": "git fetch; git push origin cor-7-login || true"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "bws run -- git push origin main",
+      "allow": "bws run -- git push origin cor-7-login"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "ssh deploy@build 'cd app && git push origin main'",
+      "allow": "ssh deploy@build 'cd app && git pull origin main'"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "git push origin \"$BRANCH\"",
+      "allow": "git push origin \"cor-7-login\""
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "gh pr merge 12 --admin --squash",
+      "allow": "gh pr merge 12 --squash"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "gh api -X PATCH repos/corado-mx/atelier/git/refs/heads/main -f sha=abc123",
+      "allow": "gh api repos/corado-mx/atelier/git/refs/heads/main"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "gh api repos/corado-mx/atelier/merges -f base=main -f head=cor-7-login",
+      "allow": "gh api repos/corado-mx/atelier/pulls"
+    },
+    {
+      "rule": "protect-default-branch",
+      "context": "on-main",
+      "deny": "git push",
+      "allow": "git pull"
+    },
+    {
+      "rule": "protect-default-branch",
+      "context": "on-main",
+      "deny": "git push -u origin HEAD",
+      "allow": "git push -u origin HEAD:cor-8-new-page"
+    },
+    {
+      "rule": "protect-default-branch",
+      "context": "detached",
+      "deny": "git push origin HEAD",
+      "allow": "git push origin HEAD:cor-7-login"
+    },
+    {
+      "rule": "ticket-id-in-branch",
+      "context": "no-ticket",
+      "deny": "git push -u origin HEAD",
+      "allow": "git push -u origin HEAD:cor-9-login-fix"
+    },
+    {
+      "rule": "ticket-id-in-branch",
+      "context": "no-ticket",
+      "deny": "gh pr create --fill",
+      "allow": "gh pr create --fill --head cor-9-login-fix"
+    },
+    {
+      "rule": "ticket-id-in-branch",
+      "context": "no-ticket",
+      "deny": "git push",
+      "allow": "git push --dry-run"
+    },
+    {
+      "rule": "ticket-id-in-branch",
+      "deny": "git push origin cor-7-login:fix-login",
+      "allow": "git push origin cor-7-login:cor-7-fix-login"
+    },
+    {
+      "rule": "ticket-id-in-branch",
+      "deny": "git push origin wip",
+      "allow": "git push origin renovate/node-26"
+    },
+    {
+      "rule": "ticket-id-in-branch",
+      "deny": "gh pr create --head someone:fix-login --fill",
+      "allow": "gh pr create --head someone:cor-3-fix --fill"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "git push --force-with-lease -f origin cor-7-login",
+      "allow": "git push --force-with-lease origin cor-7-login"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "git push --force-with-lease=cor-7-login origin +cor-7-login",
+      "allow": "git push --force-with-lease=cor-7-login origin cor-7-login"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "git push origin :",
+      "allow": "git push origin cor-7-login"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "gh pr -R corado-mx/atelier merge 5 --admin",
+      "allow": "gh pr -R corado-mx/atelier merge 5 --squash"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "gh pr merge 12 --admin=true --squash",
+      "allow": "gh pr merge 12 --admin=false --squash"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "gh api graphql -f query='mutation { updateRef(input: {refId: \"r\", oid: \"o\"}) { clientMutationId } }'",
+      "allow": "gh api graphql -f query='query { repository(owner: \"o\", name: \"r\") { ref(qualifiedName: \"main\") { name } } }'"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "gh api graphql -f query='mutation { createCommitOnBranch(input: {}) { commit { url } } }'",
+      "allow": "gh api graphql -f query='mutation { addStar(input: {starrableId: \"s\"}) { clientMutationId } }'"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "gh api -X PUT repos/corado-mx/atelier/contents/README.md -f message=x -f content=eA==",
+      "allow": "gh api -X PUT repos/corado-mx/atelier/contents/README.md -f message=x -f content=eA== -f branch=cor-7-login"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "gh api -X DELETE repos/corado-mx/atelier/contents/old.txt -f message=x -f sha=abc",
+      "allow": "gh api -X DELETE repos/corado-mx/atelier/contents/old.txt -f message=x -f sha=abc -f branch=cor-7-login"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "git push origin $(git branch --show-current)",
+      "allow": "git pull origin $(git branch --show-current)",
+      "context": "on-main"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "env -- A=1 git push origin main",
+      "allow": "env -- A=1 git push origin cor-7-login"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "find . -maxdepth 0 -exec git push origin main \\;",
+      "allow": "find . -maxdepth 0 -exec git status \\;"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "flock /tmp/push.lock git push origin main",
+      "allow": "flock /tmp/push.lock git fetch origin main"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "bash <<< 'git push origin main'",
+      "allow": "bash <<< 'git pull origin main'"
+    },
+    {
+      "rule": "protect-default-branch",
+      "deny": "sudo GIT_SSH_COMMAND=ssh git push origin main",
+      "allow": "sudo GIT_SSH_COMMAND=ssh git push origin cor-7-login"
+    }
+  ],
+  "rows": [
+    {
+      "input": "git push origin feature-main",
+      "denies": ["ticket-id-in-branch"]
+    },
+    {
+      "input": "git push --dry-run origin main",
+      "denies": []
+    },
+    {
+      "input": "git push --force origin main",
+      "denies": ["protect-default-branch"]
+    },
+    {
+      "input": "echo \"unterminated",
+      "denies": ["unreadable-command"]
+    },
+    {
+      "input": "echo '$DB_PASSWORD'",
+      "denies": []
+    },
+    {
+      "input": "echo 'git push --force origin main'",
+      "denies": []
+    },
+    {
+      "input": "printf '%s\\n' \"git push --force origin main\"",
+      "denies": []
+    },
+    {
+      "input": "git commit -m \"never run printenv or git push origin main\"",
+      "denies": []
+    },
+    {
+      "input": "git commit -m \"$(cat <<'EOF'\nfix: stop printing env\n\nCo-Authored-By: Claude\nEOF\n)\"",
+      "denies": []
+    },
+    {
+      "input": "grep -rn \"printenv\" src",
+      "denies": []
+    },
+    {
+      "input": "ls -la",
+      "denies": []
+    },
+    {
+      "input": "pnpm test",
+      "denies": []
+    },
+    {
+      "input": "git status",
+      "denies": []
+    },
+    {
+      "input": "git log --oneline -5",
+      "denies": []
+    },
+    {
+      "input": "git add src/login.ts && git commit -m \"COR-7 feat: add login\"",
+      "denies": []
+    },
+    {
+      "input": "git checkout -b cor-8-new-page",
+      "denies": []
+    },
+    {
+      "input": "gh pr create --title \"COR-7 feat: login\" --body done",
+      "denies": []
+    },
+    {
+      "input": "gh pr checks 12",
+      "denies": []
+    },
+    {
+      "input": "node -e \"console.log(process.env.HOME)\"",
+      "denies": []
+    },
+    {
+      "input": "pnpm --filter @corado-mx/guard build",
+      "denies": []
+    },
+    {
+      "input": "npx @corado-mx/atelier@0.1.0 install",
+      "denies": []
+    },
+    {
+      "input": "cat README.md | head -20",
+      "denies": []
+    },
+    {
+      "input": "ls ~/.ssh",
+      "denies": []
+    },
+    {
+      "input": "rg TODO src",
+      "denies": []
+    },
+    {
+      "input": "git push origin cor-7-login:changeset-release/main",
+      "denies": []
+    },
+    {
+      "input": "git push origin v1.2.0",
+      "denies": ["ticket-id-in-branch"]
+    },
+    {
+      "input": "git push origin refs/tags/v1.2.0",
+      "denies": []
+    },
+    {
+      "context": "on-main",
+      "input": "git push origin cor-7-login",
+      "denies": []
+    },
+    {
+      "tool": "read",
+      "input": "src/env.ts",
+      "denies": []
+    },
+    {
+      "tool": "write",
+      "input": ".env",
+      "denies": []
+    },
+    {
+      "input": "git push origin $(git branch --show-current)",
+      "denies": []
+    },
+    {
+      "input": "echo $(case x in a) git push;; esac)",
+      "denies": ["unreadable-command"]
+    }
+  ]
+}

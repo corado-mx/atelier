@@ -410,7 +410,7 @@ function splitAssignment(word: Word): [string, string] {
  * @param text The first word of a command.
  * @returns The program name.
  */
-export function programName(text: string): string {
+function programName(text: string): string {
   const last = text.split(/[\\/]/).at(-1) ?? text;
   return last.toLowerCase().replace(/\.exe$/, '');
 }

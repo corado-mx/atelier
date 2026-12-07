@@ -343,11 +343,17 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Check the committed guard and registrations match a fresh build
+        run: pnpm --filter @corado-mx/guard build:check
+
       - name: Typecheck the guard
         run: pnpm --filter @corado-mx/guard typecheck
 
-      - name: Unit tests
+      - name: Unit tests, with the corpus replayed against fakes
         run: pnpm --filter @corado-mx/guard test:unit
+
+      - name: Replay the corpus through the bundle, in both hosts' input formats
+        run: pnpm --filter @corado-mx/guard test:functional
 
   check:
     name: check
