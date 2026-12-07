@@ -1,6 +1,6 @@
 ---
 name: dependencies
-description: Adds and upgrades dependencies, runtimes and toolchains to the latest stable version at least 3 days old (LTS for runtimes, never a pre-release), checked against the registry before any version is written; reads Renovate pull requests; and fixes install, audit and lint warnings at their cause instead of silencing them. Use when adding or upgrading a package, Node, pnpm or TypeScript, reviewing a Renovate PR, or when install, audit or CI reports a dependency warning. Not for explaining package.json fields in general.
+description: Adds and upgrades dependencies, runtimes and toolchains to the latest stable version at least 3 days old (LTS for runtimes, never a pre-release), checked against the registry before any version is written; reads Renovate pull requests; and fixes install, audit and lint warnings at their cause instead of silencing them. Use when adding or upgrading a package, Node, pnpm, TypeScript, Python or uv, reviewing a Renovate PR, or when install, audit or CI reports a dependency warning. Not for explaining package.json fields in general.
 ---
 
 # Dependencies
@@ -16,6 +16,7 @@ warnings, from its first commit. CI fails on a warning; it never just prints one
 | pnpm, TypeScript, every package | the newest stable release                                                                            |
 | Anything                        | never a pre-release, beta or release candidate; published at least 3 days ago                        |
 | GitHub Actions                  | the full commit SHA of the latest release, with the version in a comment                             |
+| Python                          | the newest line in bugfix status (apps), or both bugfix lines (libraries); see `python-guidelines`   |
 
 **Check the registry before writing a version.** Never write one from memory: it is stale or
 invented. Run this skill's script for each package, by its full path:
@@ -40,6 +41,24 @@ The 3-day minimum release age is set twice so a bot and a person agree: `minimum
 in Renovate, and `minimumReleaseAge: 4320` (minutes) in `pnpm-workspace.yaml`. Security fixes may skip
 the wait.
 
+## Python projects
+
+A Python project uses uv in place of pnpm. Everything above holds, with these changes:
+
+| pnpm                                               | uv                                                                                                             |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `latest-version.mjs`, then `pnpm add -E`           | `uv add <name>`: it picks the newest release older than the window below (`latest-version.mjs` reads npm only) |
+| `minimumReleaseAge: 4320` in `pnpm-workspace.yaml` | `exclude-newer = "3 days"` in `[tool.uv]`; Renovate's `minimumReleaseAge` stays set too                        |
+| `packageManager` in `package.json`                 | `required-version` in `[tool.uv]`                                                                              |
+| `pnpm install --frozen-lockfile`                   | `uv sync --locked`; never `--frozen`, which skips the check that `uv.lock` matches `pyproject.toml`            |
+| `pnpm audit --audit-level=info`                    | `uv export --locked` to a temp file, then `pip-audit --require-hashes --disable-pip --strict` on it            |
+| `pnpm dedupe --check`                              | nothing: one environment holds one version of each package                                                     |
+| Security fix younger than 3 days                   | `exclude-newer-package = { <name> = false }` in `[tool.uv]` with a reason and a ticket to remove it            |
+
+Never edit `uv.lock` by hand. Renovate's `pep621` manager updates `pyproject.toml` and `uv.lock`;
+packages that appear only in the lockfile move with lock file maintenance. The full setup is in the
+`python-guidelines` skill.
+
 ## One exception: Bend 2
 
 Bend 2 is young (no LTS line, many releases a week), and it is used for verification only, never at
@@ -53,8 +72,9 @@ exception; ask before treating one as such.
    warnings.
 2. Confirm the aggregate `check` is green. Never merge a red or pending check.
 3. Patch and minor updates merge on green, except GitHub Actions, the toolchain (Node, pnpm,
-   TypeScript), `@corado-mx/*` packages and vendor skills: those, and every major, need a person's
-   review.
+   TypeScript, Python, uv, ruff, mypy), `@corado-mx/*` packages and vendor skills: those, and every
+   major, need a person's review. uv and ruff are pre-1.0, so any of their updates can break, and a
+   new mypy can add errors.
 4. Security fixes skip the waiting period but are never auto-merged.
 5. If the update brings a warning, fix it in the same PR (below), or close the PR with the reason.
 
@@ -96,5 +116,7 @@ pnpm install --frozen-lockfile
 pnpm audit --audit-level=info
 pnpm dedupe --check
 ```
+
+In a Python project, run `uv sync --locked` and the audit from the table above instead.
 
 If one fails, fix the cause and run all of them again.
