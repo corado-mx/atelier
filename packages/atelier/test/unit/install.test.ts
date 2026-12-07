@@ -176,6 +176,19 @@ describe('install', () => {
     expect(files.changed).toEqual([]);
   });
 
+  it('refuses a kit file that is a symbolic link, even when its content matches', async () => {
+    const files = machine({ 'package.json': '{}' });
+    await run(files);
+    files.link(`${REPO}/.atelier/guard.mjs`);
+    files.changed.length = 0;
+    const { envelope, exit } = await run(files);
+    expect(exit).toBe(1);
+    expect(envelope.refusals.map((r) => r.message)).toContain(
+      'will not write .atelier/guard.mjs: .atelier/guard.mjs is a symbolic link',
+    );
+    expect(files.changed).toEqual([]);
+  });
+
   it('drops a lock skill name the kit no longer has, with a warning', async () => {
     const files = machine({ 'package.json': '{}' });
     await run(files, '--add', 'author-kit-item');

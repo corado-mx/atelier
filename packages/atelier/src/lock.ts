@@ -37,17 +37,48 @@ export const SHARED_FILES = {
   gitignore: '.gitignore',
 } as const;
 
-/** The bundled guard, which every hook group the kit registers runs. */
-export const GUARD_FILE = '.atelier/guard.mjs';
-
 /** The `.gitignore` lines the kit writes: one per host plugin folder. */
 export const KIT_IGNORE_LINES = ['/.claude/skills/atelier/', '/.agents/plugins/atelier/'] as const;
 
 /** The Antigravity hook group the kit owns in `.agents/hooks.json`. */
 const ANTIGRAVITY_GROUP = 'atelier-guard';
 
-/** MCP server keys the kit owns start with this. */
-const KIT_KEY_PREFIX = 'atelier-';
+/** The MCP server keys the kit ships. Only these can be the kit's; a user's own `atelier-x` is not. */
+export const KIT_MCP_KEYS = ['atelier-linear'] as const;
+
+/** The guard path in a Claude Code hook: the session folder, any `../`, then the bundled guard. */
+const CLAUDE_GUARD_ARG = /^\$\{CLAUDE_PROJECT_DIR\}\/(?:\.\.\/)*\.atelier\/guard\.mjs$/;
+
+/**
+ * Tells whether a value is a Claude Code hook group exactly as the kit writes it: a `matcher` and
+ * hooks that each run `node <guard> --host claude`, with no other keys. A group that only names
+ * the guard path, in a comment or another argument, is not the kit's.
+ * @param value A parsed value.
+ * @returns True for a kit hook group.
+ */
+export function isGuardHookGroup(value: unknown): boolean {
+  if (!isObject(value) || Object.keys(value).some((k) => k !== 'matcher' && k !== 'hooks')) {
+    return false;
+  }
+  if (value['matcher'] !== undefined && typeof value['matcher'] !== 'string') return false;
+  const hooks = value['hooks'];
+  if (!Array.isArray(hooks) || hooks.length === 0) return false;
+  const allowed = new Set(['type', 'command', 'args', 'timeout', 'onFailure']);
+  return hooks.every((hook: unknown) => {
+    if (!isObject(hook) || Object.keys(hook).some((k) => !allowed.has(k))) return false;
+    const args = hook['args'];
+    return (
+      hook['type'] === 'command' &&
+      hook['command'] === 'node' &&
+      Array.isArray(args) &&
+      args.length === 3 &&
+      typeof args[0] === 'string' &&
+      CLAUDE_GUARD_ARG.test(args[0]) &&
+      args[1] === '--host' &&
+      args[2] === 'claude'
+    );
+  });
+}
 
 /** The settings file of each workspace package, below the package folder. */
 const PACKAGE_SETTINGS = '/.claude/settings.json';
@@ -176,7 +207,7 @@ function isKitShape(entry: LockedEntry): boolean {
     const key = entry.key ?? '';
     if (entry.file === SHARED_FILES.antigravityHooks) return at === '' && key === ANTIGRAVITY_GROUP;
     const mcp = entry.file === SHARED_FILES.claudeMcp || entry.file === SHARED_FILES.antigravityMcp;
-    return mcp && at === 'mcpServers' && key.startsWith(KIT_KEY_PREFIX);
+    return mcp && at === 'mcpServers' && KIT_MCP_KEYS.some((name) => name === key);
   }
   const events: readonly string[] = Object.keys(TIMEOUTS);
   return (
