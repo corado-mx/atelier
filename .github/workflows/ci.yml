@@ -326,6 +326,29 @@ jobs:
       - name: Test the kit scripts
         run: pnpm test:scripts
 
+  guard:
+    name: Guard
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck the guard
+        run: pnpm --filter @corado-mx/guard typecheck
+
+      - name: Unit tests
+        run: pnpm --filter @corado-mx/guard test:unit
+
   check:
     name: check
     if: ${{ !cancelled() }}
@@ -341,6 +364,7 @@ jobs:
       - workflows
       - gitleaks
       - skills
+      - guard
     runs-on: ubuntu-latest
     permissions:
       contents: read # check out the gate script
