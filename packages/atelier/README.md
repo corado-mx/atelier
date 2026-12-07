@@ -72,6 +72,18 @@ one. `--add <skill>` and `--remove <skill>` change every selected provider; `--a
 and `--remove <provider>:<skill>` change one. Any skill can be removed, core ones included. A skill
 names its profiles in its `SKILL.md` frontmatter with `# profiles: <names>`.
 
+## Doctor
+
+`doctor` checks, without writing anything:
+
+- Claude Code is at least the version the guard registrations need (2.1.314); a missing host is a
+  warning;
+- `atelier.lock.json` pins this CLI's version, and lists this kit's files;
+- `.atelier/guard.mjs` matches this version byte for byte, and every hook, MCP and ignore entry is in
+  place, in the root and in every workspace package;
+- the skill files are installed; a clone without them is "not installed", a warning, not a failure;
+- the repository type matches the installed profile.
+
 ## Output and exit codes
 
 Every command takes `--json` and `--dry-run`. With `--json` it prints one envelope,

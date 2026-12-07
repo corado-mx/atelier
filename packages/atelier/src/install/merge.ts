@@ -72,7 +72,7 @@ function hashOf(value: unknown): string {
  * @param entry The entry.
  * @returns The record.
  */
-function lockedOf(entry: Entry): LockedEntry {
+export function lockedOf(entry: Entry): LockedEntry {
   if (entry.kind === 'line') {
     return { kind: entry.kind, file: entry.file, at: [], hash: sha256(entry.value) };
   }
@@ -460,4 +460,41 @@ export function mergeFile(
 ): Merged | string {
   if (file.endsWith('.json')) return mergeJson(file, text, old, add, created);
   return mergeLines(text, old, add, created);
+}
+
+/**
+ * Looks for a recorded entry in a file.
+ * @param text The file's text, or undefined when there is no file.
+ * @param entry The entry.
+ * @returns `present` when the entry is there unchanged, `other` when its key holds another value,
+ *   `missing` otherwise.
+ */
+export function findEntry(
+  text: string | undefined,
+  entry: LockedEntry,
+): 'present' | 'other' | 'missing' {
+  if (text === undefined) return 'missing';
+  if (entry.kind === 'line') {
+    return text.split(/\r?\n/).some((line) => sha256(line) === entry.hash) ? 'present' : 'missing';
+  }
+  let doc: unknown;
+  try {
+    doc = JSON.parse(text);
+  } catch {
+    return 'missing';
+  }
+  if (!isObject(doc)) return 'missing';
+  const reached = walkTo(
+    structuredClone(doc),
+    entry.at,
+    false,
+    entry.kind === 'json-key' ? 'object' : 'array',
+  );
+  if (reached === undefined || typeof reached === 'string') return 'missing';
+  const holder = reached.holder;
+  if (Array.isArray(holder)) {
+    return holder.some((item) => sha256(canonical(item)) === entry.hash) ? 'present' : 'missing';
+  }
+  if (entry.key === undefined || !(entry.key in holder)) return 'missing';
+  return sha256(canonical(holder[entry.key])) === entry.hash ? 'present' : 'other';
 }

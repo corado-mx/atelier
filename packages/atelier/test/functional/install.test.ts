@@ -114,3 +114,21 @@ describe('atelier install', () => {
     expect(existsSync(join(repo.root, '.agents'))).toBe(false);
   });
 });
+
+describe('atelier doctor', () => {
+  it('is green after install, with the real kit and guard', async () => {
+    using repo = scratchRepo();
+    repo.write('package.json', '{}\n');
+    repo.write('pnpm-workspace.yaml', "packages:\n  - 'packages/*'\n");
+    repo.write('packages/api/package.json', '{}\n');
+    expect((await repo.cli('install')).exit).toBe(0);
+    const result = await repo.cli('doctor', '--json');
+    expect(result.exit, result.stdout).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      ok: true,
+      command: 'doctor',
+      data: { installed: 'installed', profile: 'app-ts' },
+      refusals: [],
+    });
+  });
+});

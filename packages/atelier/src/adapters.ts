@@ -1,5 +1,6 @@
 // The real machine behind the ports.
 
+import { spawnSync } from 'node:child_process';
 import {
   closeSync,
   constants,
@@ -15,7 +16,7 @@ import {
   writeSync,
 } from 'node:fs';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
-import type { DirEntry, Files, Ports } from './ports.ts';
+import type { DirEntry, Files, Ports, Programs } from './ports.ts';
 
 /**
  * Lists the path segments from a root down to a path.
@@ -157,10 +158,31 @@ function isMissing(error: unknown): boolean {
   return error.code === 'ENOENT' || error.code === 'ENOTDIR';
 }
 
+/** Time limit for one program, such as `claude --version`, in milliseconds. */
+const PROGRAM_TIMEOUT_MS = 15_000;
+
+/** Real programs, run without a shell. */
+const realPrograms: Programs = {
+  run(program, args, cwd) {
+    const result = spawnSync(program, args, {
+      cwd,
+      encoding: 'utf8',
+      timeout: PROGRAM_TIMEOUT_MS,
+      killSignal: 'SIGKILL',
+      windowsHide: true,
+    });
+    return {
+      status: result.status,
+      stdout: result.stdout,
+      error: result.error === undefined ? undefined : result.error.message,
+    };
+  },
+};
+
 /**
  * Builds the ports for the real machine.
  * @returns The ports.
  */
 export function realPorts(): Ports {
-  return { files: realFiles };
+  return { files: realFiles, programs: realPrograms };
 }

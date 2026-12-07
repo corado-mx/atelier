@@ -52,8 +52,32 @@ export interface Files {
   remove(path: string, root: string): void;
 }
 
+/** The result of running a program. */
+interface RunResult {
+  /** Exit code, or null when the program did not exit normally. */
+  readonly status: number | null;
+  /** Standard output. */
+  readonly stdout: string;
+  /** Set when the program could not start or timed out, such as `spawn claude ENOENT`. */
+  readonly error: string | undefined;
+}
+
+/** Programs on the machine, run without a shell. */
+export interface Programs {
+  /**
+   * Runs a program.
+   * @param program Program name.
+   * @param args Arguments.
+   * @param cwd Working folder.
+   * @returns What happened.
+   */
+  run(program: string, args: readonly string[], cwd: string): RunResult;
+}
+
 /** Everything a command can reach. */
 export interface Ports {
   /** The file system. */
   readonly files: Files;
+  /** Programs on the machine. */
+  readonly programs: Programs;
 }

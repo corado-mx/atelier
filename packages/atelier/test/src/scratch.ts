@@ -8,6 +8,8 @@ import { realPorts } from '../../src/adapters.ts';
 import type { Context } from '../../src/cli/command.ts';
 import { runCli, type CliResult } from '../../src/cli/run.ts';
 import { COMMANDS } from '../../src/registry.ts';
+import { fakePrograms } from './fakes/programs.ts';
+import { HOSTS } from './kit.ts';
 
 /** The repository root, which holds the kit's sources. */
 export const KIT_ROOT = join(import.meta.dirname, '..', '..', '..', '..');
@@ -82,6 +84,8 @@ export function scratchRepo(): Scratch {
           real.remove(path, base);
         },
       },
+      // Host programs are an external edge: the tests never run the machine's real CLIs.
+      programs: fakePrograms(HOSTS),
     },
   };
   return {
