@@ -63,8 +63,10 @@ const VALUE_OPTIONS = new Set([
  * @returns {string} The code, joined by newlines.
  */
 export function codeOnly(text) {
-  const fenced = [...text.matchAll(/^(```|~~~)[^\n]*\n([\s\S]*?)^\1[^\n]*$/gm)].map((m) => m[2]);
-  const prose = text.replace(/^(```|~~~)[\s\S]*?^\1[^\n]*$/gm, '');
+  // Fences may be indented, as inside a list item.
+  const fence = /^[ \t]*(```|~~~)[^\n]*\n([\s\S]*?)^[ \t]*\1[ \t]*$/gm;
+  const fenced = [...text.matchAll(fence)].map((m) => m[2]);
+  const prose = text.replace(fence, '');
   const inline = [...prose.matchAll(/`([^`\n]+)`/g)].map((m) => m[1]);
   return [...fenced, ...inline].join('\n');
 }
@@ -152,11 +154,29 @@ export function checkRestic(text) {
   if (lines.some((l) => /\b(?:dnf|yum|apt(?:-get)?)\s+install\b[^\n]*\brestic\b/.test(l))) {
     add('restic-from-distro', 'distro packages lag; install the pinned upstream release');
   }
-  if (
-    /releases\/download\/[^\s]*restic/.test(text) &&
-    !/sha256sum[^\n]*(?:-c|--check)|\bchecksum:\s*["']?sha256:/.test(text)
-  ) {
-    add('download-unchecked', 'the restic download is never checked against SHA256SUMS');
+  const ansibleChecksum = /\bchecksum:\s*["']?sha256:/.test(text);
+  if (/releases\/download\/|\brestic_[\w.${}-]*_linux_[\w${}-]+\.bz2\b/.test(text)) {
+    if (!/sha256sum[^\n]*(?:-c|--check)/.test(text) && !ansibleChecksum) {
+      add('download-unchecked', 'the restic download is never checked against SHA256SUMS');
+    }
+    if (!ansibleChecksum && !/\bgpg\b[^\n]*--verify[^\n]*SHA256SUMS\.asc/.test(text)) {
+      add('download-unsigned', 'SHA256SUMS is never verified with gpg against SHA256SUMS.asc');
+    }
+    const errexit = /^\s*set\s+-[A-Za-z]*e|^\s*set\s+-o\s+errexit\b/m.test(text);
+    const installs = lines.filter(
+      (l) =>
+        /\binstall\b[^\n]*\brestic/.test(l) &&
+        !/\b(?:dnf|yum|apt(?:-get)?|pip|npm)\s+install\b/.test(l),
+    );
+    for (const line of installs) {
+      const before = line.slice(0, line.search(/\binstall\b/));
+      if (!errexit && !/sha256sum[^\n]*&&/.test(before)) {
+        add(
+          'install-not-chained',
+          'install runs even if the checks fail; chain them with && or set -e',
+        );
+      }
+    }
   }
   if (/--password[ =]/.test(text))
     add('password-on-command-line', 'a password is passed with --password');
@@ -168,6 +188,16 @@ export function checkRestic(text) {
   }
   if (/^\s*EnvironmentFile\s*=/m.test(text)) {
     add('environment-file', 'EnvironmentFile= keeps secrets on disk; inject them with bws run');
+  }
+  if (/\bbws\b[^\n]*\s(?:--access-token|-t)[ =]+(?!["']?\$)["']?[^\s"'$]/.test(text)) {
+    add('secret-literal', 'a bws access token is passed on the command line');
+  }
+  if (
+    /(?:RESTIC_PASSWORD_COMMAND=|--password-command[ =])["']?[^\n"']*?(?:\b(?:cat|echo|printf|head|tail|less|more)\b|<\s*\S)/.test(
+      text,
+    )
+  ) {
+    add('password-command-unsafe', 'the password command reads a file or prints a fixed value');
   }
   const literal =
     /\b(RESTIC_PASSWORD|AWS_SECRET_ACCESS_KEY|B2_ACCOUNT_KEY|BWS_ACCESS_TOKEN)=(?!\$|["']\$)["']?[^\s"'$]/.exec(

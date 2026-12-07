@@ -96,7 +96,8 @@ node <this-skill-folder>/scripts/check-drill.mjs <record.md> --json
 It exits 1 and names the rule for a missing field, an unknown result, PASSED without a snapshot ID
 and a timing, a restore target that is not a fresh folder under `/var/tmp` or `/tmp`, a restore
 without `--target` or `--verify`; a scratch database without a name or `--network none`, or with a
-published port, `--volumes-from` or a mount outside the scratch folder; an exec or stop on any
-container the drill did not start; a
-`Next drill:` date that is not after `Date:`, or a value that looks like a secret. The drill is done
+published port, `--volumes-from` or a mount outside the scratch folder (flags are read as podman
+reads them, the last `--network` winning); an exec, stop or rm on any container the drill did not
+start, or with `--all`; a scratch folder variable set anywhere to a path outside `/var/tmp` or
+`/tmp`; a `Next drill:` date that is not after `Date:`, or a value that looks like a secret. The drill is done
 when the checker passes and the person has the record.

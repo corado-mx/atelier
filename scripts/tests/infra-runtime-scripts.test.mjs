@@ -134,6 +134,7 @@ describe('check-quadlet', () => {
 
 const GOOD_RUNBOOK = `
 curl -fsSLO https://github.com/restic/restic/releases/download/v0.20.0/restic_0.20.0_linux_amd64.bz2
+gpg --batch --verify SHA256SUMS.asc SHA256SUMS
 sha256sum --ignore-missing -c SHA256SUMS
 bws run --project-id p -- restic forget --host web1 --tag nightly --keep-daily 14 --dry-run
 restic backup --host web1 --tag nightly /srv/data
@@ -569,5 +570,129 @@ describe('security and second review fixes (PR #20)', () => {
     assert.deepEqual(env('API_TOKEN=/run/secrets/token'), ['secret-in-environment']);
     assert.deepEqual(env('API_TOKEN_PATH=/run/secrets/token SECRET_FILE=/run/s'), []);
     assert.deepEqual(env('PASSWORD_POLICY'), []);
+  });
+});
+
+describe('Fable re-check of 2aad658', () => {
+  it('B1: podman stop --all, a live name among drill names, bundled -dv, and a later --network', () => {
+    assert.deepEqual(drillCodes(`${GOOD_RECORD}podman stop --all\n`), ['container-outside-drill']);
+    assert.deepEqual(drillCodes(`${GOOD_RECORD}podman stop -a\n`), ['container-outside-drill']);
+    assert.deepEqual(drillCodes(`${GOOD_RECORD}podman stop restore-drill-pg app-db\n`), [
+      'container-outside-drill',
+    ]);
+    assert.deepEqual(drillCodes(`${GOOD_RECORD}podman rm -f restore-drill-pg\n`), []);
+    assert.deepEqual(drillCodes(GOOD_RECORD.replace('run -d ', 'run -dv /srv/pgdata:/data ')), [
+      'mount-outside-target',
+    ]);
+    assert.deepEqual(
+      drillCodes(GOOD_RECORD.replace('--network none', '--network none --network host')),
+      ['scratch-db-networked'],
+    );
+    assert.deepEqual(
+      drillCodes(GOOD_RECORD.replace('--network none', '--network host --network=none')),
+      [],
+    );
+  });
+
+  it('S3: checks the $base/... download form for signature, checksum and chain', () => {
+    const bare = [
+      'v=0.20.0',
+      'base="https://github.com/restic/restic/releases/download/v$v"',
+      'curl -fsSLO "$base/restic_${v}_linux_amd64.bz2"',
+      'bunzip2 "restic_${v}_linux_amd64.bz2"',
+      'install -m 0755 "restic_${v}_linux_amd64" /usr/local/bin/restic',
+      '',
+    ].join('\n');
+    assert.deepEqual(resticCodes(bare), [
+      'download-unchecked',
+      'download-unsigned',
+      'install-not-chained',
+    ]);
+    const chained = bare.replace(
+      'bunzip2',
+      'gpg --batch --verify SHA256SUMS.asc SHA256SUMS && sha256sum --ignore-missing -c SHA256SUMS && bunzip2',
+    );
+    assert.deepEqual(resticCodes(chained.replace('\ninstall', ' && install')), []);
+    assert.deepEqual(resticCodes(`set -euo pipefail\n${chained}`), []);
+  });
+
+  it('S5: flags a bws token on the command line and a password command that reads or echoes', () => {
+    assert.deepEqual(
+      resticCodes(`${GOOD_RUNBOOK}bws run --access-token 0.abc.def -- restic snapshots\n`),
+      ['secret-literal'],
+    );
+    assert.deepEqual(resticCodes(`${GOOD_RUNBOOK}RESTIC_PASSWORD_COMMAND="cat /root/pw"\n`), [
+      'password-command-unsafe',
+    ]);
+    assert.deepEqual(
+      resticCodes(`${GOOD_RUNBOOK}restic --password-command "echo hunter2" snapshots\n`),
+      ['password-command-unsafe'],
+    );
+    assert.deepEqual(
+      resticCodes(`${GOOD_RUNBOOK}RESTIC_PASSWORD_COMMAND=/usr/local/bin/get-pw\n`),
+      [],
+    );
+    assert.deepEqual(
+      resticCodes(`${GOOD_RUNBOOK}bws run --access-token "$TOKEN" -- restic snapshots\n`),
+      [],
+    );
+  });
+
+  it('S7: PodmanArgs host network, drop-in folders, and passwords in any URL scheme', () => {
+    for (const args of ['--network host', '--network=host', '--net host']) {
+      assert.deepEqual(
+        unitCodes(
+          'api.container',
+          GOOD_CONTAINER.replace('Notify=healthy', `Notify=healthy\nPodmanArgs=${args}`),
+        ),
+        ['host-network'],
+        args,
+      );
+    }
+    assert.deepEqual(
+      unitCodes(
+        'api.container',
+        GOOD_CONTAINER.replace(
+          'Notify=healthy',
+          'Notify=healthy\nEnvironment=CACHE_URL=redis://:pw@cache:6379',
+        ),
+      ),
+      ['password-in-url'],
+    );
+    const units = join(dir, 'dropin-folders');
+    for (const d of ['api-web.container.d', 'api-.container.d', 'container.d']) {
+      mkdirSync(join(units, d), { recursive: true });
+    }
+    writeFileSync(join(units, 'api-web.container'), GOOD_CONTAINER);
+    writeFileSync(join(units, 'api-web.container.d', '10-net.conf'), '[Container]\nNetwork=host\n');
+    writeFileSync(
+      join(units, 'api-.container.d', '20-port.conf'),
+      '[Container]\nPublishPort=9000:9000\n',
+    );
+    writeFileSync(join(units, 'container.d', '30-auto.conf'), '[Container]\nAutoUpdate=registry\n');
+    const script = fileURLToPath(
+      new URL('../../skills/podman-quadlet/scripts/check-quadlet.mjs', import.meta.url),
+    );
+    const run = spawnSync(process.execPath, [script, units, '--json'], { encoding: 'utf8' });
+    assert.equal(run.status, 1, run.stderr);
+    assert.deepEqual(
+      JSON.parse(run.stdout)
+        .findings.map((/** @type {{ code: string }} */ f) => f.code)
+        .sort(),
+      ['auto-update-on', 'host-network', 'port-all-interfaces'],
+    );
+  });
+
+  it('N1: reads code fences indented inside a list item', () => {
+    const md = '1. Check the repository:\n\n   ```sh\n   restic -p /root/pw snapshots\n   ```\n';
+    assert.match(codeOnly(md), /restic -p \/root\/pw snapshots/);
+    assert.deepEqual(resticCodes(codeOnly(md)), ['password-file']);
+  });
+
+  it('N2: every value assigned to T must be a scratch folder', () => {
+    assert.deepEqual(drillCodes(`T=/srv/live\n${GOOD_RECORD}`), [
+      'restore-target-unsafe',
+      'mount-outside-target',
+    ]);
   });
 });

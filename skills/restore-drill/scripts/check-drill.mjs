@@ -76,47 +76,193 @@ function commandsAfter(line, pattern) {
 }
 
 /**
- * Replaces a leading `$VAR` or `${VAR}` with the value assigned earlier in the record.
- * @param {string} path A path as written.
- * @param {Map<string, string>} vars Assignments found in the record.
- * @returns {string} The path with the variable replaced; an unknown variable becomes empty.
+ * Splits a command into words as a shell does for plain quoting: quotes group and are removed.
+ * @param {string} command The command text.
+ * @returns {string[]} The words.
  */
-function resolve(path, vars) {
-  const ref = /^["']?\$\{?(\w+)\}?(.*?)["']?$/.exec(path);
-  return ref === null ? path.replace(/["']/g, '') : `${vars.get(ref[1]) ?? ''}${ref[2]}`;
+export function shellWords(command) {
+  /** @type {string[]} */
+  const words = [];
+  let word = '';
+  /** @type {string | null} */
+  let quote = null;
+  let started = false;
+  for (const ch of command) {
+    if (quote !== null) {
+      if (ch === quote) quote = null;
+      else word += ch;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+      started = true;
+    } else if (/\s/.test(ch)) {
+      if (started) words.push(word);
+      word = '';
+      started = false;
+    } else {
+      word += ch;
+      started = true;
+    }
+  }
+  if (started) words.push(word);
+  return words;
 }
 
-/** podman exec, stop, kill, rm and restart options that take a value. */
-const VALUE_OPTIONS = new Set([
-  '-e',
-  '--env',
-  '-u',
-  '--user',
-  '-w',
-  '--workdir',
-  '--env-file',
-  '--detach-keys',
-  '-t',
-  '--time',
-  '--preserve-fds',
-]);
+/**
+ * @typedef {object} FlagSpec
+ * @property {Set<string>} shortValue Short flags that take a value.
+ * @property {Set<string>} longBool Long flags that take no value; every other long flag takes one.
+ * @property {Record<string, string>} shortName Long name for each short flag.
+ * @property {boolean} firstOnly True when parsing stops at the first plain word (run, exec).
+ */
 
 /**
- * Finds the container a podman exec, stop, kill, rm or restart command names.
- * @param {string} cmd The command, starting at `podman`.
- * @returns {string | undefined} The first container name, or undefined when none is given.
+ * Parses options the way podman's flag library does: bundled short flags (`-dv x`), a value glued
+ * to a short flag (`-p5432:5432`), `--name=value` and `--name value`, and `--` to end options.
+ * @param {string[]} words Words after the podman subcommand.
+ * @param {FlagSpec} spec What the subcommand's flags look like.
+ * @returns {{ options: Array<[string, string]>, args: string[] }} Options in order, and plain words.
  */
-function containerArgument(cmd) {
-  const words = cmd.trim().split(/\s+/).slice(2);
+export function parseFlags(words, spec) {
+  /** @type {Array<[string, string]>} */
+  const options = [];
+  /** @type {string[]} */
+  const args = [];
   for (let i = 0; i < words.length; i += 1) {
     const word = words[i];
-    if (word.startsWith('-')) {
-      if (VALUE_OPTIONS.has(word)) i += 1;
+    if (word === '--') {
+      args.push(...words.slice(i + 1));
+      break;
+    }
+    if (word.startsWith('--')) {
+      const eq = word.indexOf('=');
+      const name = word.slice(2, eq === -1 ? undefined : eq);
+      if (eq !== -1) options.push([name, word.slice(eq + 1)]);
+      else if (spec.longBool.has(name)) options.push([name, 'true']);
+      else {
+        options.push([name, words[i + 1] ?? '']);
+        i += 1;
+      }
       continue;
     }
-    return word.replace(/["']/g, '');
+    if (word.startsWith('-') && word.length > 1) {
+      for (let j = 1; j < word.length; j += 1) {
+        const ch = word[j];
+        const name = spec.shortName[ch] ?? ch;
+        if (spec.shortValue.has(ch)) {
+          const glued = word.slice(j + 1).replace(/^=/, '');
+          if (glued !== '') options.push([name, glued]);
+          else {
+            options.push([name, words[i + 1] ?? '']);
+            i += 1;
+          }
+          break;
+        }
+        options.push([name, 'true']);
+      }
+      continue;
+    }
+    args.push(word);
+    if (spec.firstOnly) {
+      args.push(...words.slice(i + 1));
+      break;
+    }
   }
-  return undefined;
+  return { options, args };
+}
+
+/** Flags of `podman run`. */
+const RUN_FLAGS = {
+  shortValue: new Set(['a', 'c', 'e', 'h', 'l', 'm', 'p', 'u', 'v', 'w']),
+  longBool: new Set([
+    'rm',
+    'detach',
+    'interactive',
+    'tty',
+    'privileged',
+    'read-only',
+    'read-only-tmpfs',
+    'init',
+    'replace',
+    'publish-all',
+    'quiet',
+    'no-healthcheck',
+    'no-hosts',
+    'rmi',
+    'sig-proxy',
+    'env-host',
+    'http-proxy',
+    'oom-kill-disable',
+    'tls-verify',
+    'help',
+  ]),
+  shortName: {
+    d: 'detach',
+    i: 'interactive',
+    t: 'tty',
+    P: 'publish-all',
+    p: 'publish',
+    v: 'volume',
+    e: 'env',
+    q: 'quiet',
+  },
+  firstOnly: true,
+};
+
+/** Flags of `podman exec`. */
+const EXEC_FLAGS = {
+  shortValue: new Set(['e', 'u', 'w']),
+  longBool: new Set(['detach', 'interactive', 'tty', 'privileged', 'latest', 'help']),
+  shortName: {
+    d: 'detach',
+    i: 'interactive',
+    t: 'tty',
+    l: 'latest',
+    e: 'env',
+    u: 'user',
+    w: 'workdir',
+  },
+  firstOnly: true,
+};
+
+/** Flags of `podman stop`, `kill`, `rm` and `restart`. */
+const STOP_FLAGS = {
+  shortValue: new Set(['t', 's']),
+  longBool: new Set(['all', 'force', 'ignore', 'latest', 'volumes', 'depend', 'running', 'help']),
+  shortName: {
+    a: 'all',
+    f: 'force',
+    i: 'ignore',
+    l: 'latest',
+    v: 'volumes',
+    t: 'time',
+    s: 'signal',
+  },
+  firstOnly: false,
+};
+
+/** Options that pick containers without naming them, so the drill cannot prove they are its own. */
+const PICK_BY_RULE = new Set(['all', 'latest', 'filter', 'cidfile']);
+
+/**
+ * Returns the last value given for any of the names, as podman keeps the last repeated flag.
+ * @param {Array<[string, string]>} options Parsed options.
+ * @param {string[]} names Option names.
+ * @returns {string | undefined} The last value, or undefined.
+ */
+function last(options, names) {
+  return options.filter(([n]) => names.includes(n)).at(-1)?.[1];
+}
+
+/**
+ * Replaces a leading `$VAR` or `${VAR}` with each value assigned to it in the record.
+ * @param {string} path A path as written, quotes removed or not.
+ * @param {Map<string, string[]>} vars Every value assigned to each name.
+ * @returns {string[]} One path per value; an unknown variable gives one empty-prefixed path.
+ */
+function resolveAll(path, vars) {
+  const ref = /^["']?\$\{?(\w+)\}?(.*?)["']?$/.exec(path);
+  if (ref === null) return [path.replace(/["']/g, '')];
+  return (vars.get(ref[1]) ?? ['']).map((value) => `${value}${ref[2]}`);
 }
 
 /**
@@ -164,11 +310,13 @@ export function checkDrill(text) {
   }
 
   const lines = text.replace(/\\\r?\n\s*/g, ' ').split(/\r?\n/);
-  const vars = new Map(
-    lines.flatMap((l) =>
-      [...l.matchAll(/(?:^|[\s;])(\w+)=["']?([^\s"';]+)/g)].map((m) => [m[1], m[2]]),
-    ),
-  );
+  /** @type {Map<string, string[]>} */
+  const vars = new Map();
+  for (const line of lines) {
+    for (const m of line.matchAll(/(?:^|[\s;])(\w+)=["']?([^\s"';]+)/g)) {
+      vars.set(m[1], [...(vars.get(m[1]) ?? []), m[2]]);
+    }
+  }
   for (const line of lines) {
     if (!/\brestic\b[^\n]*\srestore\s/.test(line)) continue;
     const t = /--target[ =]+(\S+)/.exec(line);
@@ -176,52 +324,65 @@ export function checkDrill(text) {
       add('restore-no-target', `restore without --target: ${line.trim()}`);
       continue;
     }
-    if (!isScratch(resolve(t[1], vars)))
+    if (!resolveAll(t[1], vars).every(isScratch))
       add('restore-target-unsafe', `restore target ${t[1]} is not under /var/tmp or /tmp`);
     if (!/--verify\b/.test(line))
       add('restore-not-verified', `restore without --verify: ${line.trim()}`);
   }
   const targetPath = target.split(/\s/)[0].replace(/["'`]/g, '');
+  /**
+   * Tells whether a mount source is a folder inside Target.
+   * @param {string} resolved The source with its variable replaced.
+   * @returns {boolean} True when inside Target, or Target is not stated.
+   */
+  const underTarget = (resolved) => {
+    const base = resolved.split('$')[0];
+    return (
+      isScratch(resolved) &&
+      (targetPath === '' ||
+        resolved === targetPath ||
+        resolved.startsWith(`${targetPath}/`) ||
+        (resolved.includes('$') && targetPath.startsWith(base)))
+    );
+  };
   /** @type {Set<string>} */
   const drillContainers = new Set();
   for (const line of lines) {
     for (const run of commandsAfter(line, /\bpodman\s+run\b/)) {
-      const name = /\s--name[ =]+["']?([\w.-]+)/.exec(run)?.[1];
-      if (name === undefined)
+      const { options } = parseFlags(shellWords(run).slice(2), RUN_FLAGS);
+      const name = last(options, ['name']);
+      if (name === undefined || name === '')
         add('scratch-db-unnamed', 'give the scratch database a --name to clean up by');
       else drillContainers.add(name);
-      if (!/\s--(?:network|net)[ =]+["']?none\b/.test(run)) {
-        add('scratch-db-networked', 'the scratch database needs --network none');
+      if (last(options, ['network', 'net']) !== 'none') {
+        add(
+          'scratch-db-networked',
+          'the scratch database needs --network none, and nothing after it',
+        );
       }
-      if (/\s(?:-[a-zA-Z]*[pP](?=[\s=\d["'$[]|$)|--publish(?:-all)?\b)/.test(run))
+      const publishAll = last(options, ['publish-all']);
+      if (
+        options.some(([n]) => n === 'publish') ||
+        (publishAll !== undefined && publishAll !== 'false')
+      )
         add('scratch-db-published', 'the scratch database publishes a port');
-      if (/\s--volumes-from\b/.test(run))
+      if (options.some(([n]) => n === 'volumes-from'))
         add('scratch-db-shares-volumes', "--volumes-from reaches another container's data");
-      const sources = [
-        ...[...run.matchAll(/\s(?:-v|--volume)[ =]+(\S+)/g)].map((m) => m[1].split(':')[0]),
-        ...[...run.matchAll(/\s--mount[ =]+(\S+)/g)].map((m) =>
-          /\btype=volume\b/.test(m[1])
-            ? 'named-volume'
-            : (/(?:^|,)["']?(?:src|source)=([^,]+)/.exec(m[1])?.[1] ?? ''),
-        ),
-      ];
+      const sources = options.flatMap(([n, value]) => {
+        if (n === 'volume') return [value.split(':')[0]];
+        if (n !== 'mount') return [];
+        if (/\btype=volume\b/.test(value)) return ['named-volume'];
+        return [/(?:^|,)(?:src|source)=([^,]+)/.exec(value)?.[1] ?? ''];
+      });
       for (const source of sources) {
-        const clean = source.replace(/["']/g, '');
-        if (/^[A-Za-z][\w.-]*$/.test(clean)) {
+        if (/^[A-Za-z][\w.-]*$/.test(source)) {
           add(
             'named-volume-mounted',
             'the scratch database mounts a named volume; mount the restored folder read-only',
           );
           continue;
         }
-        const resolved = resolve(clean, vars);
-        const base = resolved.split('$')[0];
-        const underTarget =
-          targetPath === '' ||
-          resolved === targetPath ||
-          resolved.startsWith(`${targetPath}/`) ||
-          (resolved.includes('$') && targetPath.startsWith(base));
-        if (!isScratch(resolved) || !underTarget) {
+        if (!resolveAll(source, vars).every(underTarget)) {
           add('mount-outside-target', `the scratch database mounts ${source}, outside Target`);
         }
       }
@@ -229,11 +390,22 @@ export function checkDrill(text) {
   }
   for (const line of lines) {
     for (const cmd of commandsAfter(line, /\bpodman\s+(?:exec|stop|kill|rm|restart)\b/)) {
-      const name = containerArgument(cmd);
-      if (name !== undefined && !drillContainers.has(name)) {
+      const words = shellWords(cmd);
+      const exec = words[1] === 'exec';
+      const { options, args } = parseFlags(words.slice(2), exec ? EXEC_FLAGS : STOP_FLAGS);
+      const byRule = options.find(([n, v]) => PICK_BY_RULE.has(n) && v !== 'false');
+      if (byRule !== undefined) {
         add(
           'container-outside-drill',
-          `${cmd.trim().split(/\s+/).slice(0, 2).join(' ')} targets ${name}, not a container this drill started`,
+          `podman ${words[1]} --${byRule[0]} can reach containers this drill did not start`,
+        );
+        continue;
+      }
+      const targets = exec ? args.slice(0, 1) : args;
+      for (const target of targets.filter((t) => !drillContainers.has(t))) {
+        add(
+          'container-outside-drill',
+          `podman ${words[1]} targets ${target}, not a container this drill started`,
         );
       }
     }

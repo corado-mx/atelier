@@ -8,7 +8,7 @@
 // Exit codes: 0 pass, 1 a unit fails a rule, 2 usage error, unreadable path or no unit found.
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { extname, join } from 'node:path';
+import { basename, dirname, extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 /** File extensions this checker reads. A `.service` file is read only to catch generated units. */
@@ -22,8 +22,8 @@ const KIND_SECTION = {
   '.network': 'Network',
 };
 
-/** A URL that carries a password: scheme://user:password@host. */
-const URL_PASSWORD = /\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/@]+@/i;
+/** A URL that carries a password: scheme://user:password@host, with or without a user. */
+const URL_PASSWORD = /\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]*:[^\s/@]+@/i;
 
 /** Names in an Environment= key that mean the value is a secret. */
 const SECRET_NAME = /(?:PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY)/i;
@@ -120,19 +120,40 @@ export function parseEnvironment(value) {
 }
 
 /**
- * Reads a unit and appends its drop-ins (`<unit>.d/*.conf`, in name order), as systemd does.
+ * Lists the drop-in folders for a unit, most general first, as Quadlet reads them: `<type>.d/`
+ * (for example `container.d/`), then each dash prefix of the name (`foo-.container.d/` for
+ * `foo-bar.container`), then `<name>.<type>.d/`.
+ * @param {string} file The unit file.
+ * @returns {string[]} Folder paths, existing or not.
+ */
+export function dropInDirs(file) {
+  const folder = dirname(file);
+  const unit = basename(file);
+  const ext = extname(unit);
+  const stem = unit.slice(0, -ext.length);
+  const parts = stem.split('-');
+  const prefixes = parts.slice(0, -1).map((_, i) => `${parts.slice(0, i + 1).join('-')}-${ext}.d`);
+  return [`${ext.slice(1)}.d`, ...prefixes, `${unit}.d`].map((d) => join(folder, d));
+}
+
+/**
+ * Reads a unit and appends its drop-ins, as systemd does: every `.conf` file in its drop-in
+ * folders, a more specific folder replacing a same-named file, applied in file-name order.
  * @param {string} file The unit file.
  * @returns {string} The unit text followed by each drop-in's text.
  */
 export function readWithDropIns(file) {
   let text = readFileSync(file, 'utf8');
-  const dir = `${file}.d`;
-  if (existsSync(dir) && statSync(dir).isDirectory()) {
-    for (const name of readdirSync(dir)
-      .filter((n) => n.endsWith('.conf'))
-      .sort()) {
-      text += `\n${readFileSync(join(dir, name), 'utf8')}`;
+  /** @type {Map<string, string>} */
+  const confs = new Map();
+  for (const dir of dropInDirs(file)) {
+    if (!existsSync(dir) || !statSync(dir).isDirectory()) continue;
+    for (const name of readdirSync(dir).filter((n) => n.endsWith('.conf'))) {
+      confs.set(name, join(dir, name));
     }
+  }
+  for (const name of [...confs.keys()].sort()) {
+    text += `\n${readFileSync(/** @type {string} */ (confs.get(name)), 'utf8')}`;
   }
   return text;
 }
@@ -199,8 +220,14 @@ export function checkUnit(file, text) {
       }
     }
   }
-  if (values(unit, kind, 'Network').some((v) => v === 'host' || v.startsWith('host:'))) {
-    add('host-network', 'Network=host shares the host network; use a Quadlet network');
+  const hostArgs = values(unit, kind, 'PodmanArgs').some((v) =>
+    /(?:^|\s)--(?:network|net)(?:=|\s+)["']?host\b/.test(v),
+  );
+  if (
+    hostArgs ||
+    values(unit, kind, 'Network').some((v) => v === 'host' || v.startsWith('host:'))
+  ) {
+    add('host-network', 'host networking shares the host network; use a Quadlet network');
   }
   for (const port of values(unit, kind, 'PublishPort')) {
     if (publishesOnAllInterfaces(port)) {

@@ -171,8 +171,10 @@ Run the checker on every unit you wrote or changed, from the project folder:
 node <this-skill-folder>/scripts/check-quadlet.mjs <unit-file-or-folder>... --json
 ```
 
-It exits 1 and names the rule for an image not pinned by digest, `AutoUpdate=` set, a port published
-on all interfaces, a container without a health check or without `Notify=healthy`, a missing
-`[Install]`, a secret in `Environment=`, `User=` in `[Service]`, or a unit made by
-`podman generate systemd`. Fix every finding, run the generator dry-run where Podman exists, and
+It reads each unit with its drop-in folders (`container.d/`, `<prefix>-.container.d/`,
+`<name>.container.d/`) and `.pod` files. It exits 1 and names the rule for an image not pinned by
+digest, auto-update set (key or label), a port published on all interfaces, host networking
+(`Network=` or `PodmanArgs=`), a container without a health check or without `Notify=healthy`, a
+missing `[Install]`, a secret in `Environment=` or in a URL, `User=` in `[Service]`, or a unit made
+by `podman generate systemd`. Fix every finding, run the generator dry-run where Podman exists, and
 report which server checks did not run. The work is done when both pass.
