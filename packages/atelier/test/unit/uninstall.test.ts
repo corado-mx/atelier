@@ -3,6 +3,7 @@ import { COMMON_FLAGS, readCommandLine } from '../../src/cli/args.ts';
 import { runnable, type Runnable } from '../../src/cli/command.ts';
 import { install } from '../../src/commands/install.ts';
 import { uninstall } from '../../src/commands/uninstall.ts';
+import { sha256 } from '../../src/lock.ts';
 import { context, machine, REPO } from '../src/kit.ts';
 
 /**
@@ -148,6 +149,73 @@ describe('uninstall', () => {
     const again = await run(uninstallCmd, files);
     expect(again.exit).toBe(0);
     expect(files.exists(`${REPO}/atelier.lock.json`)).toBe(false);
+  });
+
+  describe('a lock edited to claim the user own entries', () => {
+    /** A user hook group, written with its keys sorted so its JSON is its canonical form. */
+    const userHook = { hooks: [{ command: 'prettier', type: 'command' }], matcher: 'Write' };
+    const userFiles = {
+      'package.json': '{}',
+      '.gitignore': '.env\n',
+      '.claude/settings.json': JSON.stringify({
+        permissions: { allow: [] },
+        hooks: { PreToolUse: [userHook] },
+      }),
+      '.mcp.json': JSON.stringify({ mcpServers: { linear: { url: 'https://mine.test' } } }),
+    };
+
+    it.each([
+      ['the .env ignore line', { kind: 'line', file: '.gitignore', at: [], hash: sha256('.env') }],
+      [
+        'permissions',
+        { kind: 'json-key', file: '.claude/settings.json', at: [], key: 'permissions', hash: 'h' },
+      ],
+      [
+        'a user hook',
+        {
+          kind: 'json-item',
+          file: '.claude/settings.json',
+          at: ['hooks', 'PreToolUse'],
+          hash: sha256(JSON.stringify(userHook)),
+        },
+      ],
+      [
+        'a user MCP server',
+        { kind: 'json-key', file: '.mcp.json', at: ['mcpServers'], key: 'linear', hash: 'h' },
+      ],
+    ])('refuses a lock that claims %s, and removes nothing', async (_name, claim) => {
+      const files = machine(userFiles);
+      await run(installCmd, files);
+      const lock = JSON.parse(files.text(`${REPO}/atelier.lock.json`) ?? '{}') as {
+        entries: unknown[];
+      };
+      lock.entries.push(claim);
+      files.write(`${REPO}/atelier.lock.json`, JSON.stringify(lock), REPO);
+      const before = new Map(files.data);
+      files.changed.length = 0;
+      const { envelope, exit } = await run(uninstallCmd, files);
+      expect(exit).toBe(1);
+      expect(envelope.refusals.map((r) => r.code)).toEqual(['lock-invalid']);
+      expect(files.changed).toEqual([]);
+      expect(files.data).toEqual(before);
+    });
+  });
+
+  it('refuses, and changes nothing, when a kit hook group was edited', async () => {
+    const files = machine(USER);
+    await run(installCmd, files);
+    const settings = JSON.parse(files.text(`${REPO}/.claude/settings.json`) ?? '{}') as {
+      hooks: Record<string, { matcher?: string }[]>;
+    };
+    const group = settings.hooks['PreToolUse']?.[0];
+    if (group === undefined) throw new Error('no PreToolUse group');
+    group.matcher = 'Bash';
+    files.write(`${REPO}/.claude/settings.json`, JSON.stringify(settings), REPO);
+    files.changed.length = 0;
+    const { envelope, exit } = await run(uninstallCmd, files);
+    expect(exit).toBe(1);
+    expect(envelope.refusals.map((r) => r.code)).toEqual(['kit-entry-edited']);
+    expect(files.changed).toEqual([]);
   });
 
   it('refuses without a lock', async () => {

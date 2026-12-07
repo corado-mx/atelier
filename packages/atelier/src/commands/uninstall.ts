@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import type { Command, Context, Outcome } from '../cli/command.ts';
 import type { Notice } from '../cli/notice.ts';
 import { isObject } from '../json.ts';
-import { compareVersions, LOCK_PATH, sha256, type LockedEntry } from '../lock.ts';
-import { findEntry, mergeFile } from '../install/merge.ts';
+import { compareVersions, GUARD_FILE, LOCK_PATH, sha256, type LockedEntry } from '../lock.ts';
+import { findEntry, foreignClaims, mergeFile } from '../install/merge.ts';
 import { readLock } from '../install/plan.ts';
 
 /** What `uninstall` reports. */
@@ -31,9 +31,6 @@ interface Change {
 
 /** Uninstall takes no input beyond the common flags. */
 type NoInput = Readonly<Record<string, never>>;
-
-/** The guard's file name, which marks a hook group as the kit's even after an edit. */
-const GUARD_FILE = '.atelier/guard.mjs';
 
 /**
  * Tells whether a kit entry the lock owns was changed by hand. Removing the rest would leave a
@@ -100,6 +97,11 @@ function plan(ctx: Context): { changes: Change[]; refusals: Notice[] } {
     const data = ctx.ports.files.read(join(ctx.cwd, file));
     if (data === undefined) continue;
     const text = new TextDecoder().decode(data);
+    const claims = foreignClaims(text, entries);
+    if (claims.length > 0) {
+      refusals.push(...claims.map((message) => ({ code: 'lock-invalid', message })));
+      continue;
+    }
     const merged = mergeFile(file, text, entries, [], lock.created.includes(file));
     if (typeof merged === 'string') {
       refusals.push({
