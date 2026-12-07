@@ -104,6 +104,6 @@ Run each other test lane the change touches, and the audit from [pip-audit](refe
 `check-python.mjs` exits 1 and names the rule for: a module, class or def with no docstring;
 `__all__`; an import in a `src` `__init__.py`; `Any` or `cast` imported from `typing`; a
 name-mangled `__name`; a `type: ignore` or `noqa` without a code or a `#` reason; `__init__.py` in a
-test folder or a `tests/` folder; a missing `uv.lock`; and every `pyproject.toml` setting above that
-is missing or weakened. Fix each finding at its cause. Before the first `uv lock`, `lockfile-missing`
+test folder or a `tests/` folder; a Python file outside `src/` and `test/`; a missing `uv.lock`; and
+every `pyproject.toml` setting above that is missing or weakened, mypy overrides included. Fix each finding at its cause. Before the first `uv lock`, `lockfile-missing`
 is expected; it must be gone before the change is done.

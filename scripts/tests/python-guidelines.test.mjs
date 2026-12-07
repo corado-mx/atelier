@@ -8,6 +8,7 @@ import {
   blankNonCode,
   checkConfig,
   checkProject,
+  checkSuppression,
   cooldownDays,
   ignoresWithoutReason,
   main,
@@ -455,5 +456,169 @@ describe('check-python: project folders', () => {
     for (const code of new Set([...source.matchAll(/code: '([a-z-]+)'/g)].map((m) => m[1]))) {
       assert.ok(code in RULES, code);
     }
+  });
+});
+
+describe('review fixes: check-python', () => {
+  it('1: reports Python files outside src/ and test/, and skips nested projects', () => {
+    const root = project({
+      'pyproject.toml': example,
+      'uv.lock': 'version = 1\n',
+      'invoice_numbers/__init__.py': '"""P."""\n',
+      'invoice_numbers/numbering.py': '"""M."""\n',
+      'clients/python/pyproject.toml': '[project]\nname = "c"\n',
+      'clients/python/c/api.py': 'import os\n',
+      '.venv/lib/x.py': 'import os\n',
+    });
+    const codes = checkProject(root).findings.map((f) => `${f.file}:${f.code}`);
+    assert.deepEqual(codes, [
+      'invoice_numbers/__init__.py:src-layout',
+      'invoice_numbers/numbering.py:src-layout',
+    ]);
+    const flatInit = project({
+      'pyproject.toml': example,
+      'p/__init__.py': '"""P."""\nimport os\n',
+    });
+    assert.ok(
+      checkProject(flatInit).findings.some((f) => f.code === 'init-import'),
+      'imports in a flat-layout __init__.py are found too',
+    );
+  });
+
+  it('2: checks every chained directive and wants a reason after the last one', () => {
+    assert.equal(
+      checkSuppression('# type: ignore[attr-defined]  # noqa: E501')?.code,
+      'suppression-without-reason',
+    );
+    assert.equal(
+      checkSuppression('# type: ignore[x]  # noqa  # why')?.code,
+      'suppression-without-code',
+    );
+    assert.equal(checkSuppression('# type: ignore[x]  # noqa: E501  # generated table'), null);
+  });
+
+  it('3: accepts only a bare error for -W in addopts', () => {
+    /**
+     * Checks the example config with extra addopts and no filterwarnings.
+     * @param {string} opts TOML array items to add.
+     * @returns {string[]} Finding codes.
+     */
+    const withW = (opts) =>
+      checkConfig(
+        example
+          .replace('filterwarnings = ["error"]\n', '')
+          .replace(
+            'addopts = ["--import-mode=importlib"]',
+            `addopts = ["--import-mode=importlib", ${opts}]`,
+          ),
+      ).map((f) => f.code);
+    assert.deepEqual(withW('"-W", "error::DeprecationWarning"'), ['pytest-warnings']);
+    assert.deepEqual(withW('"-W error::DeprecationWarning"'), ['pytest-warnings']);
+    assert.deepEqual(withW('"-W error"'), []);
+    assert.deepEqual(withW('"-Werror"'), []);
+    const narrow = example.replace(
+      'filterwarnings = ["error"]',
+      'filterwarnings = ["error::DeprecationWarning"]',
+    );
+    assert.deepEqual(
+      checkConfig(narrow).map((f) => f.code),
+      ['pytest-warnings'],
+    );
+  });
+
+  it('4: reads hours and combined units, and names unknown forms apart from dates', () => {
+    assert.equal(cooldownDays('72 hours'), 3);
+    assert.equal(cooldownDays('2 days 24 hours'), 3);
+    assert.equal(cooldownDays('PT72H'), 3);
+    assert.equal(cooldownDays('soon'), null);
+    /**
+     * Checks the example config with another exclude-newer value.
+     * @param {string} value The setting.
+     * @returns {Array<{ code: string, message: string }>} Findings.
+     */
+    const config = (value) =>
+      checkConfig(example.replace('exclude-newer = "3 days"', `exclude-newer = "${value}"`));
+    assert.deepEqual(config('72 hours'), []);
+    assert.match(config('2026-12-01')[0].message, /fixed date/);
+    assert.match(config('three days')[0].message, /not a duration/);
+  });
+
+  it('5: skips @overload stubs under multi-line decorators', () => {
+    const source = [
+      '"""M."""',
+      'import typing as t',
+      '',
+      '@deprecated(',
+      '    "use g",',
+      ')',
+      '@t.overload',
+      'def f(x: int) -> int: ...',
+      '@overload',
+      '@cache(',
+      '    size=1,',
+      ')',
+      'def f(x: str) -> str: ...',
+      '@cache(',
+      '    size=1,',
+      ')',
+      'def h() -> None: ...',
+    ].join('\n');
+    assert.deepEqual(found(source), ['17:docstring-missing']);
+  });
+
+  it('6: refuses mypy overrides and top-level settings that switch checks off', () => {
+    /**
+     * Checks the example config with one override appended.
+     * @param {string} body The override's keys.
+     * @returns {Array<{ code: string, message: string }>} Findings.
+     */
+    const withOverride = (body) => checkConfig(`${example}\n[[tool.mypy.overrides]]\n${body}\n`);
+    assert.deepEqual(
+      withOverride('module = ["vendor.*"]\nignore_missing_imports = true # no stubs'),
+      [],
+    );
+    const weak = withOverride(
+      'module = ["app.*"]\nignore_errors = true\ndisallow_any_explicit = false',
+    );
+    assert.deepEqual(
+      weak.map((f) => f.code),
+      ['mypy-override'],
+    );
+    assert.match(weak[0].message, /ignore_errors = true, disallow_any_explicit = false/);
+    const top = example.replace(
+      'strict = true\n',
+      'strict = true\nignore_missing_imports = true\n',
+    );
+    assert.deepEqual(
+      checkConfig(top).map((f) => f.code),
+      ['mypy-setting'],
+    );
+  });
+
+  it('7: counts a comment as a suppression only in the directive form', () => {
+    assert.deepEqual(
+      found(
+        '"""M."""\n# this used to need noqa until the fix\nx = 1  # see the typing: ignore notes\n',
+      ),
+      [],
+    );
+    assert.deepEqual(found('"""M."""\nx = 1  # explained above # noqa\n'), [
+      '2:suppression-without-code',
+    ]);
+  });
+
+  it('8: follows typing aliases and any run of leading underscores', () => {
+    const source = [
+      '"""M."""',
+      'import typing as t, os',
+      'X: t.Any = t.cast("int", 1)',
+      'class A:',
+      '    """A."""',
+      '    def f(self) -> None:',
+      '        """F."""',
+      '        self.___x = 0',
+      '        self._ok = self.__dunder__',
+    ].join('\n');
+    assert.deepEqual(found(source), ['3:no-any', '3:no-cast', '8:name-mangling']);
   });
 });

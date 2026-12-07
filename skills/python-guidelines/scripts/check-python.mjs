@@ -2,7 +2,8 @@
 // Checks a Python project for the python-guidelines rules that ruff and mypy leave open: a missing
 // docstring on any module, def or class (private ones too), `__all__`, imports in `__init__.py`,
 // `Any` and `cast` imports, name-mangled `__names`, suppression comments without a code or a
-// reason, test folders with `__init__.py`, and the pyproject.toml settings the gate needs.
+// reason, Python files outside src/ and test/, test folders with `__init__.py`, and the
+// pyproject.toml settings the gate needs.
 // Usage: node check-python.mjs [<project-folder>] [--json]   (default: the current folder)
 // Exit codes: 0 nothing found, 1 at least one finding, 2 usage error or no Python project.
 
@@ -22,8 +23,8 @@ const SKIP_DIRS = new Set([
   'dist',
 ]);
 
-/** Folders scanned for Python files, relative to the project folder. */
-const SOURCE_DIRS = ['src', 'test', 'tests'];
+/** Top-level folders where Python files belong. */
+const SOURCE_DIRS = new Set(['src', 'test', 'tests']);
 
 /** Shortest days of `exclude-newer` the rules accept. */
 const MIN_COOLDOWN_DAYS = 3;
@@ -57,6 +58,7 @@ export const RULES = {
   'suppression-without-reason': 'A type: ignore or noqa comment ends with # and the reason',
   'test-init': 'Test folders hold no __init__.py; pytest runs with --import-mode=importlib',
   'tests-folder': 'Tests live in test/, the same folder TypeScript packages use',
+  'src-layout': 'Package code lives in src/<import_name>/; tests in test/',
   'pyproject-missing': 'The project has a pyproject.toml',
   'pyproject-unreadable': 'pyproject.toml is valid TOML',
   'lockfile-missing': 'uv.lock is committed; run uv lock',
@@ -69,7 +71,8 @@ export const RULES = {
   'ruff-ignore-reason': 'Each ignored ruff rule has a # reason on its line',
   'ruff-ignore-required': 'Docstring (D) and annotation (ANN) rules are never ignored',
   'mypy-strict': '[tool.mypy] strict = true',
-  'mypy-setting': 'mypy bans explicit Any and enables the extra error codes',
+  'mypy-setting': 'mypy bans explicit Any, enables the extra error codes and weakens nothing',
+  'mypy-override': 'A [[tool.mypy.overrides]] entry only lets one package skip missing imports',
   'pytest-warnings': 'pytest turns warnings into errors: filterwarnings = ["error"]',
   'pytest-import-mode': 'pytest runs with --import-mode=importlib',
   'pytest-strict': 'pytest runs with strict = true',
@@ -368,19 +371,58 @@ function strings(value) {
 // pyproject.toml settings
 // ---------------------------------------------------------------------------------------------
 
+/** Days in one unit of a friendly duration. */
+const UNIT_DAYS = { minute: 1 / 1440, hour: 1 / 24, day: 1, week: 7 };
+
 /**
- * Reads the days of an `exclude-newer` value that is a rolling window.
+ * Reads the days of an `exclude-newer` value that is a rolling window: a friendly duration such
+ * as "3 days" or "72 hours" (units may be combined), or an ISO 8601 duration such as "P3D".
  * @param {string} value The setting.
  * @returns {number | null} Days, or null for a fixed date or an unknown form.
  */
 export function cooldownDays(value) {
-  const friendly = /^\s*(\d+)\s*(day|week)s?\s*$/i.exec(value);
-  if (friendly !== null) return Number(friendly[1]) * (/week/i.test(friendly[2]) ? 7 : 1);
-  const iso = /^P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?)?$/i.exec(value.trim());
-  if (iso !== null && iso[0].length > 1) {
-    return Number(iso[1] ?? 0) * 7 + Number(iso[2] ?? 0) + Number(iso[3] ?? 0) / 24;
+  const text = value.trim().toLowerCase();
+  const part = /(\d+)\s*(minute|min|hour|hr|h|day|d|week|w)s?\b[\s,]*(?:and\s+)?/g;
+  let days = 0;
+  let used = 0;
+  for (const match of text.matchAll(part)) {
+    if (match.index !== used) break;
+    const unit =
+      { min: 'minute', hr: 'hour', h: 'hour', d: 'day', w: 'week' }[match[2]] ?? match[2];
+    days += Number(match[1]) * UNIT_DAYS[unit];
+    used += match[0].length;
+  }
+  if (used > 0 && used === text.length) return days;
+  const iso = /^p(?:(\d+)w)?(?:(\d+)d)?(?:t(?:(\d+)h)?(?:(\d+)m)?)?$/.exec(text);
+  if (iso !== null && /\d/.test(text)) {
+    const [, weeks, d, hours, minutes] = iso.map((n) => Number(n ?? 0));
+    return weeks * 7 + d + hours / 24 + minutes / 1440;
   }
   return null;
+}
+
+/**
+ * Lists the mypy settings in a table that switch a check off.
+ * @param {Record<string, unknown>} table `[tool.mypy]` or one override.
+ * @param {boolean} override Whether the table is an override, where `ignore_missing_imports` and
+ *   `follow_untyped_imports` are allowed.
+ * @returns {string[]} The weakening settings, as `key = value`.
+ */
+function weakenedMypy(table, override) {
+  /** @type {string[]} */
+  const weak = [];
+  for (const [key, value] of Object.entries(table)) {
+    if (key === 'overrides' || key === 'module') continue;
+    const allowed = override && ['ignore_missing_imports', 'follow_untyped_imports'].includes(key);
+    const offWhenFalse = /^(?:strict|disallow_|warn_|check_|no_implicit|extra_checks|strict_)/.test(
+      key,
+    );
+    const offWhenTrue = /^(?:ignore_|allow_|implicit_|follow_untyped_imports$)/.test(key);
+    if (key === 'disable_error_code' && strings(value).length > 0) weak.push(`${key}`);
+    else if (!allowed && value === false && offWhenFalse) weak.push(`${key} = false`);
+    else if (!allowed && value === true && offWhenTrue) weak.push(`${key} = true`);
+  }
+  return weak;
 }
 
 /**
@@ -469,9 +511,12 @@ export function checkConfig(text) {
   } else {
     const days = cooldownDays(window);
     if (days === null) {
+      const date = /^\s*\d{4}-\d{2}-\d{2}/.test(window);
       add(
         'uv-cooldown',
-        `exclude-newer "${window}" is a fixed date, not a rolling window`,
+        date
+          ? `exclude-newer "${window}" is a fixed date, not a rolling window`
+          : `exclude-newer "${window}" is not a duration this check reads; write "${MIN_COOLDOWN_DAYS} days"`,
         /exclude-newer\s*=/,
       );
     } else if (days < MIN_COOLDOWN_DAYS) {
@@ -532,6 +577,25 @@ export function checkConfig(text) {
     ];
     add('mypy-setting', `[tool.mypy] is missing ${parts.join('; ')}`, /^\s*\[tool\.mypy\]/);
   }
+  if (isTable(mypy)) {
+    const weak = weakenedMypy(mypy, false);
+    if (weak.length > 0) {
+      add('mypy-setting', `[tool.mypy] weakens ${weak.join(', ')}`, /^\s*\[tool\.mypy\]/);
+    }
+    const overrides = Array.isArray(mypy.overrides) ? mypy.overrides : [];
+    for (const override of overrides) {
+      if (!isTable(override)) continue;
+      const weakHere = weakenedMypy(override, true);
+      if (weakHere.length > 0) {
+        const modules = strings(override.module).join(', ') || '(no module)';
+        add(
+          'mypy-override',
+          `override for ${modules} weakens ${weakHere.join(', ')}`,
+          /^\s*\[\[tool\.mypy\.overrides\]\]/,
+        );
+      }
+    }
+  }
 
   const native = at(doc, 'tool.pytest');
   const nativeKeys = isTable(native)
@@ -549,7 +613,7 @@ export function checkConfig(text) {
   const addopts = strings(pytest.addopts).join(' ');
   if (
     !strings(pytest.filterwarnings).includes('error') &&
-    !/(?:^|\s)-W\s*["']?error\b/.test(addopts)
+    !/(?:^|\s)-W\s*(["']?)error\1(?=\s|$)/.test(addopts)
   ) {
     add('pytest-warnings', 'pytest does not turn warnings into errors', where);
   }
@@ -690,19 +754,76 @@ function headerEnd(code, from) {
 }
 
 /**
- * Tells whether the decorators right above a line include `@overload`.
+ * Lists the lines of `@overload` stubs: defs whose decorators, each read as a whole expression
+ * even when it spans several lines, include `@overload`.
  * @param {string[]} codeLines Blanked lines.
- * @param {number} index Line index of the def.
- * @returns {boolean} True for an overload stub.
+ * @param {Set<string>} typingNames Names the typing modules are imported as.
+ * @returns {Set<number>} Line indexes of the overload defs.
  */
-function isOverload(codeLines, index) {
-  for (let k = index - 1; k >= 0; k -= 1) {
-    const text = codeLines[k].trim();
-    if (text === '') continue;
-    if (!text.startsWith('@')) return false;
-    if (/^@\s*(?:typing\.|typing_extensions\.)?overload\b/.test(text)) return true;
+function overloadLines(codeLines, typingNames) {
+  const modules = [...typingNames].map((name) => `${name}\\.`).join('|');
+  const overload = new RegExp(`^@\\s*(?:${modules})?overload\\b`);
+  /** @type {Set<number>} */
+  const found = new Set();
+  /** @type {string[]} */
+  let pending = [];
+  /** @type {string | null} */
+  let current = null;
+  let depth = 0;
+  codeLines.forEach((line, index) => {
+    const text = line.trim();
+    if (depth === 0 && text !== '') {
+      if (text.startsWith('@')) current = text;
+      else {
+        if (/^(?:async\s+)?def\b/.test(text) && pending.some((d) => overload.test(d))) {
+          found.add(index);
+        }
+        pending = [];
+      }
+    } else if (current !== null) current += ` ${text}`;
+    for (const ch of line) {
+      if (ch === '(' || ch === '[' || ch === '{') depth += 1;
+      else if (ch === ')' || ch === ']' || ch === '}') depth = Math.max(depth - 1, 0);
+    }
+    if (depth === 0 && current !== null) {
+      pending.push(current);
+      current = null;
+    }
+  });
+  return found;
+}
+
+/** A suppression directive at the start of a comment segment. */
+const DIRECTIVE =
+  /^\s*(?:(type:\s*ignore)(\[[^\]]*\])?|((?:ruff:\s*|flake8:\s*)?noqa)(\s*:\s*[A-Z]+[0-9]+(?:\s*,\s*[A-Z]+[0-9]+)*)?)(?![\w-])/i;
+
+/**
+ * Checks the suppression directives in one comment. A comment may chain several
+ * (`# type: ignore[x]  # noqa: E501  # reason`); each must name its codes, and the reason is a
+ * segment after the last directive.
+ * @param {string} text The comment, from its first `#`.
+ * @returns {{ code: string, message: string } | null} The finding, or null.
+ */
+export function checkSuppression(text) {
+  const segments = text.split('#').slice(1);
+  let last = -1;
+  /** @type {string[]} */
+  const missing = [];
+  segments.forEach((segment, index) => {
+    const match = DIRECTIVE.exec(segment);
+    if (match === null) return;
+    last = index;
+    const named = match[1] === undefined ? match[4] : match[2];
+    if (named === undefined || named.trim() === '') missing.push(match[1] ?? match[3]);
+  });
+  if (last === -1) return null;
+  if (missing.length > 0) {
+    return { code: 'suppression-without-code', message: `${missing.join(', ')} names no code` };
   }
-  return false;
+  const reason = segments.slice(last + 1).some((segment) => /\S{2,}/.test(segment));
+  return reason
+    ? null
+    : { code: 'suppression-without-reason', message: 'no # reason after the last directive' };
 }
 
 /**
@@ -726,6 +847,16 @@ export function scanPython(source, options = {}) {
     findings.push({ line, code: rule, message });
   };
 
+  /** Names the typing modules are imported as. */
+  const typingNames = new Set(['typing', 'typing_extensions']);
+  for (const match of code.matchAll(/^[ \t]*import[ \t]+([^\n]*)/gm)) {
+    for (const item of match[1].split(',')) {
+      const alias = /^\s*(typing|typing_extensions)\s+as\s+([A-Za-z_]\w*)\s*$/.exec(item);
+      if (alias !== null) typingNames.add(alias[2]);
+    }
+  }
+  const overloads = overloadLines(codeLines, typingNames);
+
   const first = codeLines.findIndex((text) => text.trim() !== '');
   if (first === -1 || !STRING_START.test(source.split('\n')[first])) {
     add(first === -1 ? 1 : first + 1, 'docstring-missing', 'module has no docstring');
@@ -735,7 +866,7 @@ export function scanPython(source, options = {}) {
     const keyword = match.index + match[0].indexOf(match[1]);
     const line = code.slice(0, match.index).split('\n').length;
     const colon = headerEnd(code, keyword);
-    if (colon === -1 || isOverload(codeLines, line - 1)) continue;
+    if (colon === -1 || overloads.has(line - 1)) continue;
     if (!bodyHasDocstring(code, source, colon)) {
       add(line, 'docstring-missing', `${match[1]} ${match[2]} has no docstring`);
     }
@@ -755,26 +886,25 @@ export function scanPython(source, options = {}) {
     if (options.init === true && /^\s*(?:import\s|from\s+\S+\s+import\b)/.test(text)) {
       add(line, 'init-import', '__init__.py imports or re-exports names');
     }
-    if (/\b(?:typing|typing_extensions)\s*\.\s*Any\b/.test(text))
-      add(line, 'no-any', 'uses typing.Any');
-    if (/\b(?:typing|typing_extensions)\s*\.\s*cast\b/.test(text))
-      add(line, 'no-cast', 'uses typing.cast');
-    for (const name of text.matchAll(/(?<![\w])__[A-Za-z0-9]\w*/g)) {
+    /**
+     * Tells whether the line reads a name through a typing module or its alias.
+     * @param {string} name Attribute name.
+     * @returns {boolean} True when `<module>.<name>` appears.
+     */
+    const viaModule = (name) =>
+      [...typingNames].some((module) =>
+        new RegExp(`(?<![\\w.])${module}\\s*\\.\\s*${name}\\b`).test(text),
+      );
+    if (viaModule('Any')) add(line, 'no-any', 'uses typing.Any');
+    if (viaModule('cast')) add(line, 'no-cast', 'uses typing.cast');
+    for (const name of text.matchAll(/(?<![\w])_{2,}[A-Za-z0-9]\w*/g)) {
       if (!name[0].endsWith('__')) add(line, 'name-mangling', `${name[0]} is name-mangled`);
     }
   });
 
   for (const comment of comments) {
-    const ignore = /\btype:\s*ignore\b(\[[^\]]*\])?(.*)$/.exec(comment.text);
-    const noqa = /\bnoqa\b(\s*:\s*[A-Z]+[0-9]+(?:\s*,\s*[A-Z]+[0-9]+)*)?(.*)$/i.exec(comment.text);
-    const directive = ignore ?? noqa;
-    if (directive === null) continue;
-    const name = ignore === null ? 'noqa' : 'type: ignore';
-    if (directive[1] === undefined || directive[1].trim() === '') {
-      add(comment.line, 'suppression-without-code', `${name} names no code`);
-    } else if (!/#\s*\S{2,}/.test(directive[2])) {
-      add(comment.line, 'suppression-without-reason', `${name} gives no # reason after the code`);
-    }
+    const finding = checkSuppression(comment.text);
+    if (finding !== null) add(comment.line, finding.code, finding.message);
   }
   return findings.sort((a, b) => a.line - b.line);
 }
@@ -784,8 +914,9 @@ export function scanPython(source, options = {}) {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Lists the Python files under a folder.
- * @param {string} dir Folder.
+ * Lists the Python files in a project, skipping hidden and build folders and nested projects
+ * (a folder with its own pyproject.toml, such as a generated client).
+ * @param {string} dir Project folder.
  * @returns {string[]} File paths, sorted.
  */
 function listPython(dir) {
@@ -797,8 +928,10 @@ function listPython(dir) {
    */
   const visit = (path) => {
     if (statSync(path).isDirectory()) {
+      if (path !== dir && existsSync(join(path, 'pyproject.toml'))) return;
       for (const entry of readdirSync(path)) {
-        if (!SKIP_DIRS.has(entry) && !entry.endsWith('.egg-info')) visit(join(path, entry));
+        if (entry.startsWith('.') || SKIP_DIRS.has(entry) || entry.endsWith('.egg-info')) continue;
+        visit(join(path, entry));
       }
     } else if (path.endsWith('.py') || path.endsWith('.pyi')) files.push(path);
   };
@@ -843,10 +976,18 @@ export function checkProject(root) {
       message: 'tests live in test/, not tests/',
     });
   }
-  const files = SOURCE_DIRS.flatMap((dir) => listPython(join(root, dir)));
+  const files = listPython(root);
   for (const file of files) {
     const path = relative(root, file).split('\\').join('/');
     const init = basename(file) === '__init__.py';
+    if (!SOURCE_DIRS.has(path.split('/')[0])) {
+      findings.push({
+        file: path,
+        line: 0,
+        code: 'src-layout',
+        message: 'Python file outside src/ and test/; package code lives in src/<import_name>/',
+      });
+    }
     if (init && /^tests?\//.test(path)) {
       findings.push({
         file: path,
@@ -857,7 +998,7 @@ export function checkProject(root) {
     }
     if (file.endsWith('.pyi')) continue;
     for (const f of scanPython(readFileSync(file, 'utf8'), {
-      init: init && path.startsWith('src/'),
+      init: init && !/^tests?\//.test(path),
     })) {
       findings.push({ file: path, ...f });
     }
