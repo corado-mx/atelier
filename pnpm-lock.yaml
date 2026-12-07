@@ -269,9 +269,6 @@ importers:
 
   packages/atelier:
     devDependencies:
-      '@corado-mx/guard':
-        specifier: workspace:*
-        version: link:../guard
       '@corado-mx/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig

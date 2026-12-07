@@ -2,7 +2,9 @@
 // so a rule's tools and events are registered in one place), MCP servers, and the `.gitignore`
 // lines that keep the installed skills out of git.
 
-import { antigravityHooks, claudeHooks } from '@corado-mx/guard/registrations';
+// The guard package is private and unversioned, so `pnpm pack` cannot rewrite a workspace
+// dependency on it. The bundle inlines these builders, so a source import is enough.
+import { antigravityHooks, claudeHooks } from '../../../guard/src/registrations.ts';
 import type { Profile } from '../kit/profiles.ts';
 import { HOST_TREES } from './trees.ts';
 import type { Entry, Json } from './merge.ts';
