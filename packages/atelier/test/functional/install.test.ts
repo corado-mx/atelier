@@ -19,7 +19,7 @@ function json(path: string): unknown {
 describe('atelier install', () => {
   it('writes each host tree, the committed guard and the guard package registrations', async () => {
     using repo = scratchRepo();
-    const result = await repo.cli('install', '--json');
+    const result = await repo.cli('install', '--claude', '--antigravity', '--json');
     expect(result.exit, result.stdout).toBe(0);
     expect(existsSync(join(repo.root, '.claude/skills/atelier/.claude-plugin/plugin.json'))).toBe(
       true,
@@ -41,7 +41,7 @@ describe('atelier install', () => {
     );
   });
 
-  it('keeps the user own settings, MCP servers and ignore lines', async () => {
+  it('keeps the user own settings and ignore lines, and adds no MCP server', async () => {
     using repo = scratchRepo();
     repo.write('package.json', '{}\n');
     repo.write(
@@ -53,16 +53,17 @@ describe('atelier install', () => {
       '{\n  "mcpServers": {\n    "mine": {\n      "command": "x"\n    }\n  }\n}\n',
     );
     repo.write('.gitignore', 'node_modules/\n');
-    expect((await repo.cli('install')).exit).toBe(0);
+    expect((await repo.cli('install', '--claude', '--antigravity')).exit).toBe(0);
     const settings = json(join(repo.root, '.claude/settings.json'));
     expect(settings).toMatchObject({ model: 'mine' });
-    expect(json(join(repo.root, '.mcp.json'))).toMatchObject({
-      mcpServers: { mine: { command: 'x' }, 'atelier-linear': { type: 'http' } },
-    });
+    expect(repo.read('.mcp.json')).toBe(
+      '{\n  "mcpServers": {\n    "mine": {\n      "command": "x"\n    }\n  }\n}\n',
+    );
+    expect(existsSync(join(repo.root, '.agents/mcp_config.json'))).toBe(false);
     expect(repo.read('.gitignore')).toBe(
       'node_modules/\n/.claude/skills/atelier/\n/.agents/plugins/atelier/\n',
     );
-    const again = await repo.cli('install', '--json');
+    const again = await repo.cli('install', '--claude', '--antigravity', '--json');
     expect(JSON.parse(again.stdout)).toMatchObject({
       ok: true,
       data: { written: [], removed: [] },
@@ -74,7 +75,7 @@ describe('atelier install', () => {
     repo.write('package.json', '{}\n');
     repo.write('pnpm-workspace.yaml', "packages:\n  - 'packages/*'\n");
     repo.write('packages/api/package.json', '{}\n');
-    expect((await repo.cli('install')).exit).toBe(0);
+    expect((await repo.cli('install', '--claude', '--antigravity')).exit).toBe(0);
     const text = repo.read('packages/api/.claude/settings.json');
     expect(text).toContain('${CLAUDE_PROJECT_DIR}/../../.atelier/guard.mjs');
     const lock = parseLock(repo.read('atelier.lock.json'));
@@ -84,23 +85,32 @@ describe('atelier install', () => {
 
   it('records a hash for every kit file and merged entry', async () => {
     using repo = scratchRepo();
-    expect((await repo.cli('install', '--profile', 'platform')).exit).toBe(0);
+    expect(
+      (await repo.cli('install', '--claude', '--antigravity', '--profile', 'platform')).exit,
+    ).toBe(0);
     const lock = parseLock(repo.read('atelier.lock.json'));
     if (typeof lock === 'string') throw new Error(lock);
     expect(lock.profile).toBe('platform');
-    expect(lock.skills).toContain('opentofu');
+    expect(lock.providers.claude?.skills).toContain('opentofu');
     for (const [path, hash] of Object.entries(lock.files)) {
       expect(existsSync(join(repo.root, path)), path).toBe(true);
       expect(hash).toMatch(/^sha256:[0-9a-f]{64}$/);
     }
     expect(new Set(lock.entries.map((e) => e.file))).toEqual(
-      new Set([
-        '.claude/settings.json',
-        '.agents/hooks.json',
-        '.mcp.json',
-        '.agents/mcp_config.json',
-        '.gitignore',
-      ]),
+      new Set(['.claude/settings.json', '.agents/hooks.json', '.gitignore']),
     );
+  });
+
+  it('installs for Codex with the guard package registrations, and Codex finds its skills', async () => {
+    using repo = scratchRepo();
+    expect((await repo.cli('install', '--codex')).exit).toBe(0);
+    expect(json(join(repo.root, '.codex/hooks.json'))).toEqual(
+      json(join(REGISTRATIONS, 'codex-hooks.json')),
+    );
+    expect(repo.read('.codex/skills/atelier/using-atelier/SKILL.md')).toBe(
+      readFileSync(join(KIT_ROOT, 'skills/using-atelier/SKILL.md'), 'utf8'),
+    );
+    expect(existsSync(join(repo.root, '.claude'))).toBe(false);
+    expect(existsSync(join(repo.root, '.agents'))).toBe(false);
   });
 });

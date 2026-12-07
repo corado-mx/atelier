@@ -1,6 +1,7 @@
 import { fc, test } from '@fast-check/vitest';
 import { describe, expect, it } from 'vitest';
 import { foreignClaims, mergeFile, type Entry, type Merged } from '../../src/install/merge.ts';
+import { CODEX_GUARD_COMMAND } from '../../../guard/src/registrations.ts';
 import { sha256 } from '../../src/lock.ts';
 
 /**
@@ -259,5 +260,39 @@ describe('mergeFile', () => {
   ])('adding then removing the kit entries gives back the user file', (extra, groups, indent) => {
     const user = `${JSON.stringify({ ...extra, hooks: { PreToolUse: groups } }, null, indent)}\n`;
     expect(roundTrip(user, [HOOK]).after).toBe(user);
+  });
+});
+
+describe('Codex hook groups', () => {
+  /** The kit's Codex group for PreToolUse. */
+  const kitGroup = {
+    matcher: 'Bash|apply_patch',
+    hooks: [{ type: 'command', command: CODEX_GUARD_COMMAND, timeout: 30, onFailure: 'block' }],
+  };
+  const entry: Entry = {
+    kind: 'json-item',
+    file: '.codex/hooks.json',
+    at: ['hooks', 'PreToolUse'],
+    value: kitGroup,
+  };
+
+  it('adds the kit group and removes it again', () => {
+    const user = `${JSON.stringify({ hooks: { Stop: [] } }, null, 2)}\n`;
+    const added = ok(mergeFile(entry.file, user, [], [entry], false));
+    expect(JSON.parse(added.text ?? '')).toEqual({ hooks: { Stop: [], PreToolUse: [kitGroup] } });
+    expect(ok(mergeFile(entry.file, added.text, added.recorded, [], false)).text).toBe(user);
+  });
+
+  it('never removes a Codex group that only names the guard command in another one', () => {
+    const lookalike = { hooks: [{ command: `echo ${CODEX_GUARD_COMMAND}`, type: 'command' }] };
+    const user = `${JSON.stringify({ hooks: { PreToolUse: [lookalike] } }, null, 2)}\n`;
+    const claim = {
+      kind: 'json-item' as const,
+      file: entry.file,
+      at: ['hooks', 'PreToolUse'],
+      hash: sha256(JSON.stringify(lookalike)),
+    };
+    expect(foreignClaims(user, [claim])).toHaveLength(1);
+    expect(ok(mergeFile(entry.file, user, [claim], [], false)).text).toBe(user);
   });
 });

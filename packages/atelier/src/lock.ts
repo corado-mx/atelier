@@ -1,11 +1,18 @@
-// `atelier.lock.json`: the kit version, the skill selection, a hash for every file the kit owns
-// and for every entry it merged into a shared file. It is committed, so every clone knows what
-// to install and what to remove.
+// `atelier.lock.json`: the kit version, the providers and each one's skills, a hash for every file
+// the kit owns and for every entry it merged into a shared file. It is committed, so every clone
+// knows what to install and what to remove.
 
 import { createHash } from 'node:crypto';
-import { TIMEOUTS } from '../../guard/src/registrations.ts';
+import { CODEX_GUARD_COMMAND, TIMEOUTS } from '../../guard/src/registrations.ts';
 import { isObject } from './json.ts';
 import { isProfile, type Profile } from './kit/profiles.ts';
+import {
+  ignoreLine,
+  isProvider,
+  PROVIDER_TREES,
+  PROVIDERS,
+  type Provider,
+} from './kit/providers.ts';
 
 /** An entry merged into a shared file, as the lock records it. */
 export interface LockedEntry {
@@ -32,19 +39,12 @@ export interface LockedEntry {
 export const SHARED_FILES = {
   claudeSettings: '.claude/settings.json',
   antigravityHooks: '.agents/hooks.json',
-  claudeMcp: '.mcp.json',
-  antigravityMcp: '.agents/mcp_config.json',
+  codexHooks: '.codex/hooks.json',
   gitignore: '.gitignore',
 } as const;
 
-/** The `.gitignore` lines the kit writes: one per host plugin folder. */
-export const KIT_IGNORE_LINES = ['/.claude/skills/atelier/', '/.agents/plugins/atelier/'] as const;
-
 /** The Antigravity hook group the kit owns in `.agents/hooks.json`. */
 const ANTIGRAVITY_GROUP = 'atelier-guard';
-
-/** The MCP server keys the kit ships. Only these can be the kit's; a user's own `atelier-x` is not. */
-export const KIT_MCP_KEYS = ['atelier-linear'] as const;
 
 /** The guard path in a Claude Code hook: the session folder, any `../`, then the bundled guard. */
 const CLAUDE_GUARD_ARG = /^\$\{CLAUDE_PROJECT_DIR\}\/(?:\.\.\/)*\.atelier\/guard\.mjs$/;
@@ -56,7 +56,7 @@ const CLAUDE_GUARD_ARG = /^\$\{CLAUDE_PROJECT_DIR\}\/(?:\.\.\/)*\.atelier\/guard
  * @param value A parsed value.
  * @returns True for a kit hook group.
  */
-export function isGuardHookGroup(value: unknown): boolean {
+function isGuardHookGroup(value: unknown): boolean {
   if (!isObject(value) || Object.keys(value).some((k) => k !== 'matcher' && k !== 'hooks')) {
     return false;
   }
@@ -78,6 +78,40 @@ export function isGuardHookGroup(value: unknown): boolean {
       args[2] === 'claude'
     );
   });
+}
+
+/**
+ * Tells whether a value is a Codex hook group exactly as the kit writes it: hooks that each run
+ * the kit's guard command, with no other keys.
+ * @param value A parsed value.
+ * @returns True for a kit hook group.
+ */
+function isCodexGuardGroup(value: unknown): boolean {
+  if (!isObject(value) || Object.keys(value).some((k) => k !== 'matcher' && k !== 'hooks')) {
+    return false;
+  }
+  if (value['matcher'] !== undefined && typeof value['matcher'] !== 'string') return false;
+  const hooks = value['hooks'];
+  if (!Array.isArray(hooks) || hooks.length === 0) return false;
+  const allowed = new Set(['type', 'command', 'timeout', 'onFailure']);
+  return hooks.every(
+    (hook: unknown) =>
+      isObject(hook) &&
+      !Object.keys(hook).some((k) => !allowed.has(k)) &&
+      hook['type'] === 'command' &&
+      hook['command'] === CODEX_GUARD_COMMAND,
+  );
+}
+
+/**
+ * Tells whether a value is a hook group the kit writes in a given settings file.
+ * @param file The settings file, relative to the root.
+ * @param value A parsed value.
+ * @returns True for the kit's group in that file's format.
+ */
+export function isKitHookGroup(file: string, value: unknown): boolean {
+  if (file === SHARED_FILES.codexHooks) return isCodexGuardGroup(value);
+  return file.endsWith(SHARED_FILES.claudeSettings) && isGuardHookGroup(value);
 }
 
 /** The settings file of each workspace package, below the package folder. */
@@ -122,12 +156,8 @@ export interface Lock {
   readonly version: string;
   /** The profile, or null for the core only. */
   readonly profile: Profile | null;
-  /** Skills added beyond the profile. */
-  readonly added: readonly string[];
-  /** Profile skills left out. */
-  readonly removed: readonly string[];
-  /** Every installed skill. */
-  readonly skills: readonly string[];
+  /** The selected providers, each with its own skills. */
+  readonly providers: Readonly<Partial<Record<Provider, ProviderSelection>>>;
   /** Hash of every file the kit owns, by path relative to the root. */
   readonly files: Readonly<Record<string, string>>;
   /** Every entry merged into a shared file. */
@@ -136,17 +166,36 @@ export interface Lock {
   readonly created: readonly string[];
 }
 
-/** Folders that hold every file the kit owns, relative to the repository root. */
-const KIT_FOLDERS = ['.atelier/', '.claude/skills/atelier/', '.agents/plugins/atelier/'];
+/** One provider's skills. */
+export interface ProviderSelection {
+  /** Skills added beyond the profile. */
+  readonly added: readonly string[];
+  /** Profile skills left out. */
+  readonly removed: readonly string[];
+  /** Every skill installed for the provider. */
+  readonly skills: readonly string[];
+}
 
 /**
- * Tells whether a path from a lock is a relative path below the kit's folders. A committed lock
- * is untrusted input: a path such as `../x` or `.git/HEAD` must never reach a write or removal.
+ * Lists the folders that hold the kit's files for a set of providers: the guard, and each
+ * provider's copy of the kit.
+ * @param providers The selected providers.
+ * @returns Folders relative to the root, each ending in `/`.
+ */
+function kitFolders(providers: readonly Provider[]): string[] {
+  return ['.atelier/', ...providers.map((provider) => `${PROVIDER_TREES[provider]}/`)];
+}
+
+/**
+ * Tells whether a path from a lock is a relative path below the kit's folders for the selected
+ * providers. A committed lock is untrusted input: a path such as `../x` or `.git/HEAD` must never
+ * reach a write or removal.
  * @param path A path from the lock.
+ * @param providers The providers the lock selects.
  * @returns True for a plain relative path inside a kit folder.
  */
-function isKitPath(path: string): boolean {
-  return isPlainPath(path) && KIT_FOLDERS.some((folder) => path.startsWith(folder));
+function isKitPath(path: string, providers: readonly Provider[]): boolean {
+  return isPlainPath(path) && kitFolders(providers).some((folder) => path.startsWith(folder));
 }
 
 /**
@@ -189,41 +238,46 @@ function isStrings(value: unknown): value is string[] {
 }
 
 /**
- * Tells whether a lock entry has a shape only the kit writes. A committed lock is untrusted: an
- * entry that names a user's line, key or hook group would make install and uninstall delete it.
- * - a line: one of the kit's own ignore lines, by hash;
- * - a key: an `atelier-` server in an MCP list, or the kit's group in `.agents/hooks.json`;
- * - an array item: a hook group under `hooks.<event>` in a Claude Code settings file. Its hash
- *   cannot show what it runs, so install and uninstall also check the item names the guard.
+ * Tells whether a lock entry has a shape only the kit writes, for a provider the lock selects. A
+ * committed lock is untrusted: an entry that names a user's line, key or hook group would make
+ * install and uninstall delete it.
+ * - a line: the ignore line of a selected provider, by hash;
+ * - a key: the kit's group in `.agents/hooks.json`, when Antigravity is selected;
+ * - an array item: a hook group under `hooks.<event>` in a Claude Code settings file (Claude Code
+ *   selected) or `.codex/hooks.json` (Codex selected). Its hash cannot show what it runs, so
+ *   install and uninstall also check the item's shape before they touch it.
  * @param entry The entry.
+ * @param providers The providers the lock selects.
  * @returns True for a kit shape.
  */
-function isKitShape(entry: LockedEntry): boolean {
+function isKitShape(entry: LockedEntry, providers: readonly Provider[]): boolean {
   const at = entry.at.join('.');
   if (entry.kind === 'line') {
-    return at === '' && KIT_IGNORE_LINES.some((line) => sha256(line) === entry.hash);
+    return at === '' && providers.some((p) => sha256(ignoreLine(p)) === entry.hash);
   }
   if (entry.kind === 'json-key') {
-    const key = entry.key ?? '';
-    if (entry.file === SHARED_FILES.antigravityHooks) return at === '' && key === ANTIGRAVITY_GROUP;
-    const mcp = entry.file === SHARED_FILES.claudeMcp || entry.file === SHARED_FILES.antigravityMcp;
-    return mcp && at === 'mcpServers' && KIT_MCP_KEYS.some((name) => name === key);
+    return (
+      providers.includes('antigravity') &&
+      entry.file === SHARED_FILES.antigravityHooks &&
+      at === '' &&
+      entry.key === ANTIGRAVITY_GROUP
+    );
   }
   const events: readonly string[] = Object.keys(TIMEOUTS);
-  return (
-    entry.file.endsWith(SHARED_FILES.claudeSettings) &&
-    entry.at.length === 2 &&
-    entry.at[0] === 'hooks' &&
-    events.includes(entry.at[1] ?? '')
-  );
+  const hooksAt =
+    entry.at.length === 2 && entry.at[0] === 'hooks' && events.includes(entry.at[1] ?? '');
+  const claude = providers.includes('claude') && entry.file.endsWith(SHARED_FILES.claudeSettings);
+  const codex = providers.includes('codex') && entry.file === SHARED_FILES.codexHooks;
+  return hooksAt && (claude || codex);
 }
 
 /**
  * Reads one locked entry.
  * @param value Any value.
+ * @param providers The providers the lock selects.
  * @returns The entry, or undefined when its shape is wrong.
  */
-function readEntry(value: unknown): LockedEntry | undefined {
+function readEntry(value: unknown, providers: readonly Provider[]): LockedEntry | undefined {
   if (!isObject(value)) return undefined;
   const { kind, file, at, key, hash, owns, preexisting } = value;
   if (kind !== 'json-key' && kind !== 'json-item' && kind !== 'line') return undefined;
@@ -247,7 +301,31 @@ function readEntry(value: unknown): LockedEntry | undefined {
   if (kind === 'json-key' && typeof key !== 'string') return undefined;
   const entry: LockedEntry =
     kind === 'json-key' && typeof key === 'string' ? { ...base, key } : base;
-  return isKitShape(entry) ? entry : undefined;
+  return isKitShape(entry, providers) ? entry : undefined;
+}
+
+/**
+ * Reads the providers map: at least one provider, each with lists of skill names.
+ * @param value The `providers` field.
+ * @returns The selections, or a message saying what is wrong.
+ */
+function readProviders(value: unknown): Partial<Record<Provider, ProviderSelection>> | string {
+  if (!isObject(value)) return 'providers must map providers to their skills';
+  const out: Partial<Record<Provider, ProviderSelection>> = {};
+  for (const [name, selection] of Object.entries(value)) {
+    if (!isProvider(name))
+      return `providers names ${JSON.stringify(name)}, which is not a provider`;
+    if (!isObject(selection)) return `providers.${name} must list its skills`;
+    const { added, removed, skills } = selection;
+    if (!isStrings(added) || !isStrings(removed) || !isStrings(skills)) {
+      return `providers.${name}: added, removed and skills must be lists of names`;
+    }
+    const badName = [...added, ...removed, ...skills].find((skill) => !SKILL_NAME.test(skill));
+    if (badName !== undefined) return `${JSON.stringify(badName)} is not a skill name`;
+    out[name] = { added, removed, skills };
+  }
+  if (Object.keys(out).length === 0) return 'providers names no provider';
+  return out;
 }
 
 /**
@@ -263,25 +341,23 @@ export function parseLock(text: string): Lock | string {
     return 'it is not valid JSON';
   }
   if (!isObject(value)) return 'it is not a JSON object';
-  const { lockfileVersion, version, profile, added, removed, skills, files, entries, created } =
-    value;
+  const { lockfileVersion, version, profile, providers, files, entries, created } = value;
   if (lockfileVersion !== LOCKFILE_VERSION) {
     return `lockfileVersion is ${JSON.stringify(lockfileVersion)}, not ${String(LOCKFILE_VERSION)}`;
   }
   if (typeof version !== 'string' || !isVersion(version)) return 'version is not x.y.z';
   if (profile !== null && !isProfile(profile))
     return `profile ${JSON.stringify(profile)} is unknown`;
-  if (!isStrings(added) || !isStrings(removed) || !isStrings(skills) || !isStrings(created)) {
-    return 'added, removed, skills and created must be lists of names';
-  }
-  const badName = [...added, ...removed, ...skills].find((name) => !SKILL_NAME.test(name));
-  if (badName !== undefined) return `${JSON.stringify(badName)} is not a skill name`;
+  const selections = readProviders(providers);
+  if (typeof selections === 'string') return selections;
+  const selected = PROVIDERS.filter((provider) => selections[provider] !== undefined);
+  if (!isStrings(created)) return 'created must be a list of paths';
   if (!isObject(files) || !Object.values(files).every((hash) => typeof hash === 'string')) {
     return 'files must map paths to hashes';
   }
-  const badPath = Object.keys(files).find((path) => !isKitPath(path));
+  const badPath = Object.keys(files).find((path) => !isKitPath(path, selected));
   if (badPath !== undefined) {
-    return `files lists ${JSON.stringify(badPath)}, which is not inside ${KIT_FOLDERS.join(', ')}`;
+    return `files lists ${JSON.stringify(badPath)}, which is not inside ${kitFolders(selected).join(', ')}`;
   }
   const fileHashes = Object.fromEntries(
     Object.entries(files).flatMap(([path, hash]) =>
@@ -289,7 +365,7 @@ export function parseLock(text: string): Lock | string {
     ),
   );
   if (!Array.isArray(entries)) return 'entries must be a list';
-  const read = entries.map(readEntry);
+  const read = entries.map((entry) => readEntry(entry, selected));
   const parsed = read.filter((entry) => entry !== undefined);
   if (parsed.length !== read.length) {
     return 'an entry has the wrong shape, or names a file, line, key or hook group the kit does not write';
@@ -302,9 +378,7 @@ export function parseLock(text: string): Lock | string {
     lockfileVersion: LOCKFILE_VERSION,
     version,
     profile,
-    added,
-    removed,
-    skills,
+    providers: selections,
     files: fileHashes,
     entries: parsed,
     created,
