@@ -232,12 +232,18 @@ describe('doctor', () => {
       ['model = "x"\n\n[ features ]\n  codex_hooks = false # off\n'],
       ['features.hooks = false\n'],
       ['features = { web_search = true, hooks = false }\n'],
+      ['features = {hooks=false}\n'],
+      ['features={web_search=true,hooks=false}\n'],
     ])('fails when .codex/config.toml turns hooks off: %j', async (toml) => {
       const files = await installed(
         { 'package.json': '{"workspaces":["packages/*"]}', 'packages/api/package.json': '{}' },
         ['--codex'],
       );
-      for (const path of ['.codex/config.toml', 'packages/api/.codex/config.toml']) {
+      for (const path of [
+        '.codex/config.toml',
+        'packages/.codex/config.toml',
+        'packages/api/.codex/config.toml',
+      ]) {
         files.write(`${REPO}/${path}`, toml, REPO);
         const { envelope } = await run(doctorCmd, files);
         expect(envelope.refusals.map((r) => r.code)).toEqual(['hook-tampering']);
@@ -251,6 +257,7 @@ describe('doctor', () => {
       ['[profiles.x.features]\nhooks = false\n'],
       ['[features]\nweb_search = false\n'],
       ['[other]\nhooks = false\n'],
+      ['features = {xhooks=false}\n'],
     ])('passes a .codex/config.toml that leaves hooks on: %j', async (toml) => {
       const files = await installed({ 'package.json': '{}' }, ['--codex']);
       files.write(`${REPO}/.codex/config.toml`, toml, REPO);

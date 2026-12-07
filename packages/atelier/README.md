@@ -88,8 +88,8 @@ repository as untrusted:
 - no settings file of a selected provider (for Claude Code, `.claude/settings.local.json` included,
   at the root and in every package) sets `disableAllHooks` or adds hook groups that run the guard;
 - for Codex, `.codex/hooks.json` holds no top-level key Codex refuses (only `description` and
-  `hooks`), and no `.codex/config.toml`, at the root or in a package, sets `hooks = false` under
-  `[features]`;
+  `hooks`), and no `.codex/config.toml` in any folder from the root down to a package sets
+  `hooks = false` under `[features]`;
 - the kit folders (`.atelier/` and each selected provider's folder) hold only kit files, so a plugin
   `hooks/hooks.json` or an extra skill fails;
 - no path it reads sits below a symbolic link; it reads nothing through one;

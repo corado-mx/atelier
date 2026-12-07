@@ -375,7 +375,7 @@ function codexHooksOff(text: string): boolean {
   const key = `["']?${CODEX_HOOK_FEATURES}["']?\\s*=\\s*false\\b`;
   const inTable = new RegExp(`^${key}`);
   const dotted = new RegExp(`^["']?features["']?\\s*\\.\\s*${key}`);
-  const inline = new RegExp(`^["']?features["']?\\s*=\\s*\\{[^}]*(?:^|[{,\\s])${key}`);
+  const inline = new RegExp(`^["']?features["']?\\s*=\\s*\\{(?:[^}]*[,\\s])?\\s*${key}`);
   let table = '';
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
@@ -479,8 +479,14 @@ function entryChecks(
     tampering.push(...hookTampering(file, doc, mine.length));
   }
   if (providers.includes('codex')) {
-    // Codex reads `.codex/config.toml` in every folder from the root down to where it runs.
-    for (const dir of ['', ...packages]) {
+    // Codex reads `.codex/config.toml` in every folder from the root down to where it runs, so
+    // every folder between the root and a package counts, such as `packages/` itself.
+    const folders = new Set(['']);
+    for (const dir of packages) {
+      const parts = dir.split('/');
+      parts.forEach((_, i) => folders.add(parts.slice(0, i + 1).join('/')));
+    }
+    for (const dir of [...folders].sort()) {
       const file = dir === '' ? CODEX_CONFIG : `${dir}/${CODEX_CONFIG}`;
       const text = readText(ctx, file);
       if (text !== undefined && codexHooksOff(text)) {
