@@ -2,6 +2,7 @@
 name: podman-quadlet
 description: Writes, reviews and validates Podman Quadlet units (.container, .volume, .network) for long-running services on one Linux server, rootless by default, with images pinned by digest, auto-update off in production, health-gated readiness, Podman secrets and the generator dry-run before anything goes live. Use when adding or changing a containerized service that systemd runs, moving a compose file to systemd services, choosing rootless or rootful, or when a Quadlet unit does not generate, start or become healthy. Not for writing Containerfiles or building images, Kubernetes, or Docker-only setups.
 # allow: server-paths its units and examples name folders on the target server
+# profiles: platform ops
 ---
 
 # Podman Quadlet

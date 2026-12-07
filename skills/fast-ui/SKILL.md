@@ -1,6 +1,7 @@
 ---
 name: fast-ui
 description: 'Makes a React app feel instant under the corado-mx rules: TanStack Query changes that show at once and roll back on failure, server-sent events instead of polling, route loaders that read the cache through queryClient.query() with intent preload and skeletons, and one typed command registry that feeds the ⌘K palette, the keyboard shortcuts and the key hints. Use when building, reviewing or fixing a screen, route loader, mutation, live update, shortcut or command palette in a TypeScript app, or when a page shows a spinner on navigation, polls, waits for the server before it changes, or has an action with no shortcut. Not for the server side of an event stream, visual design, or writing the UI tests.'
+# profiles: app-ts
 ---
 
 # Fast UI

@@ -1,0 +1,42 @@
+{
+  "name": "@corado-mx/atelier",
+  "version": "0.1.0",
+  "description": "Installs the atelier agent kit into a repository for Claude Code and Antigravity, checks it and removes it.",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/corado-mx/atelier.git",
+    "directory": "packages/atelier"
+  },
+  "bin": {
+    "atelier": "dist/atelier.mjs"
+  },
+  "files": [
+    "dist",
+    "kit"
+  ],
+  "engines": {
+    "node": "^26.14.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "prepack": "node scripts/build.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test:unit": "vitest run --project unit",
+    "test:integration": "vitest run --project integration",
+    "test:functional": "vitest run --project functional"
+  },
+  "devDependencies": {
+    "@corado-mx/tsconfig": "workspace:*",
+    "@fast-check/vitest": "0.6.1",
+    "@types/node": "catalog:",
+    "rolldown": "1.4.0",
+    "typescript": "catalog:",
+    "vite": "8.4.1",
+    "vitest": "5.1.2"
+  }
+}

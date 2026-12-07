@@ -2,6 +2,7 @@
 name: server-hardening
 description: Hardens an AlmaLinux server through Ansible roles, one control at a time - key-only SSH reachable only over Tailscale (tailscale0), firewalld zones, unattended security updates with dnf-automatic, and SELinux kept enforcing - without locking the operator out. Use when writing or changing SSH, firewall, automatic update or SELinux settings on a server, or when an SELinux denial or a security finding needs fixing. Not for first-time setup of a new VPS (that order lives in vps-bootstrap) or for hardening containers or desktops.
 # allow: server-paths its roles and examples name files on the target server
+# profiles: platform ops
 ---
 
 # Server hardening

@@ -1,6 +1,7 @@
 ---
 name: bend-verification
 description: Adds or maintains a formal law for a costly rule with Bend 2 in test/formal/. Proposes the law for a person to add to LAWS.bend, writes a pure Bend model with a deliberately broken twin and the proof, pairs the law with a `law:<name>` property test, and wires the pinned Bend install and proof check into CI. Use when a rule where a bug is costly (app lifecycle, grants, the release gate) needs a proof, when asked to prove, verify or add a law for such a rule, or when PROOF.bend or a model no longer matches the code. Not for running Bend programs or apps, for TLA+, Lean or Quint, or for ordinary property tests.
+# profiles: platform app-ts
 ---
 
 # Bend verification

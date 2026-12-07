@@ -16,6 +16,7 @@ Public MIT repository (`corado-mx/atelier`) for the shared agent kit used across
 | `packages/<name>/`                  | Shared configs published as `@corado-mx/<name>` ([packages/README.md](packages/README.md)) |
 | `packages/guard/`                   | Guard hooks source (TypeScript), corpus and registrations; private, not published          |
 | `.atelier/guard.mjs`                | The bundled guard (generated, do not hand-edit)                                            |
+| `packages/atelier/`                 | The `atelier` CLI (`install`), published as `@corado-mx/atelier`; not published yet        |
 
 ## Commands
 
@@ -36,6 +37,8 @@ Public MIT repository (`corado-mx/atelier`) for the shared agent kit used across
 | `pnpm test`                         | Package tests: per-rule fixtures, then the scratch-repository install (needs the npm registry) |
 
 The guard package has its own commands, each run as `pnpm --filter @corado-mx/guard <script>`: `build` (writes `.atelier/guard.mjs` and `packages/guard/registrations/`), `build:check`, `typecheck`, `test:unit` and `test:functional`. Rebuild after every change under `packages/guard/src`; CI fails when the committed bundle differs from a fresh build. `packages/guard/README.md` lists what the guard catches and what it does not.
+
+The CLI package runs `pnpm --filter @corado-mx/atelier <script>`: `build` (bundles `dist/atelier.mjs` and copies the kit into `kit/`; `pnpm pack` runs it), `typecheck`, `test:unit`, `test:integration` and `test:functional`. A skill names its install profiles in its frontmatter with `# profiles: <names>`; a skill without the line is core.
 
 ## Pull requests
 

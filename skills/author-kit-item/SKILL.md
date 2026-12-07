@@ -1,6 +1,7 @@
 ---
 name: author-kit-item
 description: Adds or changes a skill, subagent or hook in the atelier kit itself, eval first, and runs the checks that gate it. Use when creating or editing anything under atelier's skills/, agents/ or hook rules, or when a skill's eval or size check fails. Not for writing skills for other plugins or for changing project code.
+# profiles: optional
 ---
 
 # Author a kit item
@@ -59,6 +60,10 @@ NOTICE.md                     credit for every copied or adapted file
 
 Host-specific frontmatter keys (such as `allowed-tools` or `argument-hint`) are allowed only if the
 skill stays safe on a host that ignores them.
+
+A skill is core, installed in every repository, unless its frontmatter names its profiles in a
+comment line: `# profiles: platform ops` (any of `platform`, `app-ts`, `app-python`, `ops`), or
+`# profiles: optional` for a skill a repository adds with `atelier install --add`.
 
 A skill that configures a server may name the target host's folders by adding
 `# allow: server-paths <reason>` to its frontmatter. The waiver turns the system-folder rule into an

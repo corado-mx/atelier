@@ -2,6 +2,7 @@
 name: ansible-change
 description: Writes or changes Ansible playbooks, roles and inventory under a project's infra/ folder, and runs them safely against a server - syntax check, ansible-lint, a --check --diff preview a person approves, the real run, then a second run that must change nothing. Covers installing ansible-core with uv, handlers, idempotent command tasks, and keeping secrets out of variables, diffs and logs with no_log and bws run. Use when adding or editing a playbook, role, template or inventory, or when running ansible-playbook against a host. Not for provisioning the server itself (OpenTofu) or for Ansible questions unrelated to a project's infra/ folder.
 # allow: server-paths its roles and examples name files on the target server
+# profiles: platform ops
 ---
 
 # Ansible change

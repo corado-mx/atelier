@@ -2,6 +2,7 @@
 name: vps-bootstrap
 description: Takes a fresh Hostinger VPS on AlmaLinux to a hardened host joined to the tailnet, in a fixed order - provision with OpenTofu, first login, admin user, join Tailscale, prove SSH over the tailnet, harden, and only then close public SSH - with recovery access confirmed before any step that could lock the operator out. Use when setting up a new server, rebuilding one, writing its bootstrap runbook, or recovering from a lockout. Not for changing one setting on a server that is already running (use ansible-change or server-hardening).
 # allow: server-paths its roles and examples name files on the target server
+# profiles: platform ops
 ---
 
 # VPS bootstrap
