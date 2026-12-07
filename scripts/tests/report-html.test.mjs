@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +10,12 @@ import {
   dotPlot,
   findReports,
   main,
+  pathLeaks,
+  railPath,
   readPageData,
+  redactPaths,
+  scrubBench,
+  scrubHistory,
   stackOffset,
 } from '../../skills/skill-evals/scripts/report-html.mjs';
 import { computeGain, mergeResults, tagsFromDisk } from '../eval-gain.mjs';
@@ -421,5 +426,172 @@ describe('report-html: marks and inputs come from the gate', () => {
       html,
       /<ul class="problems notes"><li class="problem">.*<b>Fails:<\/b> the run is partial \(alpha\.behavior appears more than once/,
     );
+  });
+});
+
+describe('report-html: no absolute path reaches the page', () => {
+  /** Matches a home folder on Linux, macOS or Windows. */
+  const HOME_DIR = /\/home\/|\/Users\/|[A-Za-z]:\\Users\\/;
+
+  it('shows the rail path relative to the repository root, or nothing outside it', () => {
+    const root = join(out, 'repo');
+    assert.equal(
+      railPath(root, join(root, 'docs', 'benchmarks', '2026-12-06', 'BENCHMARK.html')),
+      'docs/benchmarks/2026-12-06/BENCHMARK.html',
+    );
+    assert.equal(railPath(root, join(out, 'elsewhere', 'BENCHMARK.html')), '');
+    assert.equal(railPath(root, join(`${root}-other`, 'BENCHMARK.html')), '');
+  });
+
+  it('replaces absolute paths in free text and keeps relative paths, links and commands', () => {
+    assert.equal(redactPaths('read /home/someone/.cache/run/result.json'), 'read <path>');
+    assert.equal(redactPaths('read C:\\Users\\someone\\run.json'), 'read <path>');
+    assert.equal(redactPaths('see ~/notes/a.md'), 'see <path>');
+    for (const kept of [
+      'docs/benchmarks/2026-12-06/BENCHMARK.html',
+      'https://fonts.googleapis.com/css2',
+      '/atelier:release-train stable',
+      '1/3 runs',
+    ]) {
+      assert.equal(redactPaths(kept), kept);
+    }
+  });
+
+  it('renders a page with no absolute path or home folder, even from reports that hold them', () => {
+    const leaky = `${homedir()}/.cache/bench/alpha/result.json`;
+    const file = put('leaky/result.json', {
+      ...oneCase(behavior),
+      partial: true,
+      partialReason: `cost ceiling hit while reading ${leaky} and /home/someone/run/trace.jsonl`,
+    });
+    const page = join(out, 'leaky', 'BENCHMARK.html');
+    assert.equal(run([file, '--root', fixtures, '--out', page]).code, 0);
+    const html = readFileSync(page, 'utf8');
+    assert.match(html, /data-partial><span>Status<\/span> incomplete: cost ceiling hit/);
+    assert.doesNotMatch(html, /<p class="path">/);
+    assert.equal(html.includes(homedir()), false);
+    assert.equal(html.includes(out), false);
+    assert.equal(html.includes(fixtures), false);
+    assert.doesNotMatch(html, HOME_DIR);
+    assert.deepEqual(pathLeaks(html, fixtures), []);
+  });
+
+  it('refuses to write a page that still holds the home folder', () => {
+    const found = pathLeaks(`<p>${homedir()}/x</p>`, fixtures);
+    assert.deepEqual(found[0], {
+      code: 'path-leak',
+      message: `the page holds the absolute path ${homedir()}`,
+    });
+    for (const f of found) assert.equal(f.code, 'path-leak');
+  });
+
+  it('refuses any home-folder shape or file URL, whoever rendered the page', () => {
+    for (const leak of [
+      '/home/alice/run/result.json',
+      '/Users/alice/run/result.json',
+      'C:\\Users\\alice\\run.json',
+      '~/notes/run.json',
+      'file:///srv/run/result.json',
+    ]) {
+      const found = pathLeaks(`<p>${leak}</p>`, fixtures);
+      assert.equal(found.length > 0, true, leak);
+      for (const f of found) assert.equal(f.code, 'path-leak');
+    }
+    assert.deepEqual(
+      pathLeaks('<p>docs/benchmarks/2026-12-06/BENCHMARK.html, 1/3 runs</p>', fixtures),
+      [],
+    );
+  });
+
+  it('redacts file URLs and home folders whose names hold spaces', () => {
+    assert.equal(redactPaths('see file:///home/alice/run.json now'), 'see <path> now');
+    assert.equal(redactPaths('read /Users/Alice Smith/Library/run.json then'), 'read <path> then');
+    assert.equal(redactPaths('read C:\\Users\\Bob Jones\\run.json'), 'read <path>');
+  });
+
+  it('prints each blocked page check by its message and writes nothing', () => {
+    // Every string is scrubbed, so point the home folder at a word the page holds.
+    const home = process.env.HOME;
+    process.env.HOME = 'benchmark';
+    try {
+      const file = put('blocked/result.json', oneCase(behavior));
+      const page = join(out, 'blocked', 'BENCHMARK.html');
+      const result = run([file, '--root', fixtures, '--out', page]);
+      assert.equal(result.code, 1);
+      assert.match(result.stdout, /FAIL page: the page holds the absolute path benchmark/);
+      assert.doesNotMatch(result.stdout, /undefined/);
+      assert.equal(existsSync(page), false);
+    } finally {
+      process.env.HOME = home;
+    }
+  });
+
+  it('keeps prose after a home folder and redacts escaped forms', () => {
+    assert.equal(
+      redactPaths('see /home/alice is gone and more prose'),
+      'see <path> is gone and more prose',
+    );
+    for (const escaped of [
+      '\\/home\\/alice\\/run.json',
+      '%2Fhome%2Falice%2Frun.json',
+      '&#47;home&#47;alice',
+      'C:\\\\Users\\\\bob\\\\run.json',
+    ]) {
+      assert.equal(redactPaths(escaped), '<path>', escaped);
+    }
+    assert.equal(redactPaths('https://github.com/users/x/y'), 'https://github.com/users/x/y');
+  });
+
+  it('flags bare, spaced and escaped home folders, but not a URL path', () => {
+    for (const leak of [
+      '/home/alice',
+      '/home/Alice Smith/run',
+      '\\/home\\/bob',
+      '%2Fhome%2Fbob',
+      '&#x2F;Users&#x2F;carol',
+      'C:\\\\Users\\\\dan',
+    ]) {
+      assert.equal(pathLeaks(`<p>${leak}</p>`, fixtures).length > 0, true, leak);
+    }
+    assert.deepEqual(pathLeaks('<p>https://github.com/users/x/y</p>', fixtures), []);
+  });
+
+  it('scrubs every string field of the benchmark and the history', () => {
+    const bench = {
+      date: '2026-12-06',
+      files: ['/home/alice/run/result.json'],
+      models: ['/Users/alice/models/local'],
+      versions: ['2.1.337 at /home/alice/bin'],
+      runsPerCase: [3],
+      cost: 0,
+      partial: null,
+      report: {
+        ok: true,
+        problems: [],
+        skills: [
+          {
+            skill: '/home/alice/skill',
+            verdict: /** @type {'helps'} */ ('helps'),
+            ok: true,
+            gain: 1,
+            gainAll: 1,
+            noiseBar: 0,
+            runsPerArm: 3,
+            signs: { gained: 1, tied: 0, lost: 0 },
+            behavior: [],
+            safety: [{ name: 'x /home/alice/case', passed: 3, runs: 3, marks: [], problem: null }],
+            trigger: [],
+            problems: [],
+            warnings: ['see ~/notes/run.md'],
+          },
+        ],
+      },
+    };
+    const text = JSON.stringify(scrubBench(bench));
+    assert.doesNotMatch(text, /alice|~\//);
+    const history = scrubHistory([
+      { date: '2026-11-29', skills: [{ skill: '/home/alice/old', verdict: 'helps', gain: 1 }] },
+    ]);
+    assert.doesNotMatch(JSON.stringify(history), /alice/);
   });
 });

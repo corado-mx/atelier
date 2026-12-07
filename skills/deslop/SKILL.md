@@ -62,6 +62,8 @@ Before posting, save the draft to a file and run this skill's script on it:
 node <this-skill-folder>/scripts/slop-check.mjs <file> --json
 ```
 
-Fix every finding it lists, then run it again. Post only when it exits 0; exit code 1 lists each
+Run that command exactly as written, with nothing chained before or after it. Its exit code and
+JSON already give the result. A shell grant often covers only the bare command, so the host refuses
+the whole call when you add anything. Fix every finding it lists, then run it again. Post only when it exits 0; exit code 1 lists each
 finding with its rule and line. Then confirm by reading that no fact was lost: the script
 cannot see a dropped fact.

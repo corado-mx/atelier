@@ -211,6 +211,37 @@ describe('review fixes: check-repo', () => {
   });
 });
 
+describe('check-repo: personal paths in docs', () => {
+  it('flags a home path in any Markdown or HTML file under docs/, code included', () => {
+    const root = repo({
+      'docs/benchmarks/2026-12-06/BENCHMARK.html':
+        '<p class="path">/home/alice/bench/BENCHMARK.html</p>',
+      'docs/benchmarks/2026-12-06/NOTES.md': 'Raw reports sit in `~/.cache/bench/`.\n',
+      'docs/guide.md': 'Run it from `C:\\Users\\bob\\repo`.\n',
+      'docs/evidence.md': 'Pages live under docs/benchmarks/<date>/BENCHMARK.html.\n',
+      'docs/design/rate-limits/DESIGN.html': '<p>/Users/carol/notes</p>',
+    });
+    const failures = checkRepo({ root, branch: null, title: null }).failures.filter(
+      (f) => f.code === 'docs-personal-path',
+    );
+    assert.deepEqual(failures.map((f) => f.file).sort(), [
+      'docs/benchmarks/2026-12-06/BENCHMARK.html',
+      'docs/benchmarks/2026-12-06/NOTES.md',
+      'docs/design/rate-limits/DESIGN.html',
+      'docs/guide.md',
+    ]);
+  });
+
+  it('leaves files outside docs/ and non-text files alone', () => {
+    const root = repo({
+      'evals/setup/fixtures/bad/reply.md': 'git clone x ~/.claude/plugins/atelier\n',
+      'docs/data/run.json': '{"path":"/home/alice/run"}',
+      'docs/ok.md': 'No paths here, only https://example.com/a/b and docs/x.md.\n',
+    });
+    assert.deepEqual(codes(root), []);
+  });
+});
+
 describe('second review fixes', () => {
   /**
    * Lists findings as "line:code".
