@@ -112,7 +112,7 @@
   <p class="brand">atelier</p><p class="path">docs/design/agent-kit/DESIGN.html</p>
   <nav>
 <p class="nav-group">Design</p><ol><li><a href="#goals-and-limits">Goals and limits</a></li><li><a href="#what-the-kit-contains">What the kit contains</a></li><li><a href="#the-skills">The skills</a></li><li><a href="#agents-hooks-and-commands">Agents, hooks and commands</a></li><li><a href="#skill-structure">Skill structure</a></li><li><a href="#how-atelier-installs">How atelier installs</a></li><li><a href="#the-atelier-cli">The atelier CLI</a></li><li><a href="#repo-conventions">Repo conventions</a></li><li><a href="#testing-the-kit">Testing the kit</a></li><li><a href="#build-order">Build order</a></li><li><a href="#open-decisions">Open decisions</a></li><li><a href="#decision">Decision</a></li></ol>
-<p class="nav-group">Research</p><ol><li><a href="#research">Overview</a></li><li><a href="#planning-and-agent-workflow">Planning and agent workflow</a></li><li><a href="#design-and-ui">Design and UI/UX</a></li><li><a href="#programming">Programming</a></li><li><a href="#testing-and-qa">Testing and QA</a></li><li><a href="#infrastructure-and-operations">Infrastructure and operations</a></li><li><a href="#release-and-observability">Release and observability</a></li><li><a href="#agent-kit-formats-and-guardrails">Agent kit formats and guardrails</a></li><li><a href="#distribution-and-cli">Distribution and CLI tooling</a></li><li><a href="#large-typescript-projects">Large open-source TypeScript projects</a></li><li><a href="#property-and-formal-testing">Property and formal testing</a></li><li><a href="#skill-evals">Skill evals</a></li><li><a href="#github-actions">GitHub Actions</a></li><li><a href="#ui-sdk-and-guidelines">UI SDK and UI guidelines</a></li><li><a href="#python">Python</a></li></ol></nav>
+<p class="nav-group">Research</p><ol><li><a href="#research">Overview</a></li><li><a href="#planning-and-agent-workflow">Planning and agent workflow</a></li><li><a href="#design-and-ui">Design and UI/UX</a></li><li><a href="#programming">Programming</a></li><li><a href="#testing-and-qa">Testing and QA</a></li><li><a href="#infrastructure-and-operations">Infrastructure and operations</a></li><li><a href="#release-and-observability">Release and observability</a></li><li><a href="#agent-kit-formats-and-guardrails">Agent kit formats and guardrails</a></li><li><a href="#distribution-and-cli">Distribution and CLI tooling</a></li><li><a href="#large-typescript-projects">Large open-source TypeScript projects</a></li><li><a href="#property-and-formal-testing">Property and formal testing</a></li><li><a href="#skill-evals">Skill evals</a></li><li><a href="#github-actions">GitHub Actions</a></li><li><a href="#ui-sdk-and-guidelines">UI SDK and UI guidelines</a></li><li><a href="#python">Python</a></li><li><a href="#openui">OpenUI</a></li><li><a href="#linear-like-ui">Linear-like UI without a sync engine</a></li><li><a href="#ui-testing">UI testing strategy</a></li><li><a href="#generative-ui">Generative UI</a></li></ol></nav>
   </details>
 </aside>
 <main class="doc">
@@ -120,7 +120,7 @@
   <p class="eyebrow">corado-mx/atelier · design</p>
   <h1>atelier agent kit</h1>
   <p class="lede">One kit of skills, subagents, hooks and MCP configs for Claude Code and Google Antigravity, installed per project, plus the conventions and checks every corado-mx repository follows. The design comes first; the research behind it follows.</p>
-  <ul class="meta"><li><span>Status</span> Approved 2026-12-06</li><li><span>Install decision</span> B: guards committed</li><li><span>Hosts</span> Claude Code, Antigravity</li><li><span>First wave</span> 22 skills, 10 hooks</li><li><span>Updated</span> 2026-12-06</li></ul>
+  <ul class="meta"><li><span>Status</span> Approved 2026-12-06</li><li><span>Install decision</span> B: guards committed</li><li><span>Hosts</span> Claude Code, Antigravity</li><li><span>First wave</span> 22 skills, 10 hooks</li><li><span>Updated</span> 2026-12-07</li></ul>
 </header>
 <article id="design">
 <p>atelier is the agent kit for the corado-mx repositories. It gives Claude Code and Google Antigravity the same skills, subagents, hooks, commands and MCP server configs. It installs into each project, never into a user&#39;s global folders. It also defines the conventions every corado-mx repo follows, and ships the shared configs and checks that enforce them.</p>
@@ -346,7 +346,7 @@
 </tr>
 </thead>
 <tbody><tr>
-<td>Platform: infra (<code>infra/</code> in the platform repo)</td>
+<td>Platform: infra (<code>infra/</code> in the platform repo), shipped 2026-12-07</td>
 <td><code>infra-ops</code> hub, <code>opentofu</code> (adapt antonbabenko), <code>ansible-change</code>, <code>caddy-route</code>, <code>tailscale-policy</code>, <code>bws-secrets</code>, <code>restore-drill</code>, <code>vps-bootstrap</code> (write), <code>podman-quadlet</code>, <code>restic-backup</code> (reuse), <code>server-hardening</code> (adapt)</td>
 <td>write: no collection covers a single-server stack (<a href="#infrastructure-and-operations">infrastructure</a>)</td>
 </tr>
@@ -357,13 +357,18 @@
 </tr>
 <tr>
 <td>Platform: UI</td>
-<td><code>penpot-workflow</code>, <code>penpot-tokens-sync</code> (Penpot export → Style Dictionary → OKLCH variables through Tailwind&#39;s <code>@theme inline</code>, with drift and contrast gates), <code>component-states</code>, <code>theme-check</code> (write), <code>frontend-design</code> (adapt Anthropic), <code>accessible-components</code> (adapt: the accessibility references, plus ideas from UI SDK&#39;s skill, Apache-2.0, with credit), <code>react-composition</code> (adapt Vercel&#39;s MIT <code>composition-patterns</code>), <code>ui-review</code> and a <code>ui-reviewer</code> agent (write, with Vercel&#39;s MIT Web Interface Guidelines pinned as a reference). shadcn/ui on the Base UI base is proposed (see Open decisions): it keeps a later move to UI SDK small.</td>
-<td>adapt and write (<a href="#design-and-ui">design</a>, <a href="#ui-sdk-and-guidelines">UI SDK</a>)</td>
+<td><code>penpot-workflow</code>, <code>penpot-tokens-sync</code> (Penpot export → Style Dictionary → OKLCH variables through Tailwind&#39;s <code>@theme inline</code>, with drift and contrast gates), <code>component-states</code>, <code>theme-check</code> (write), <code>frontend-design</code> (adapt Anthropic), <code>accessible-components</code> (adapt: the accessibility references, ideas from UI SDK&#39;s skill (Apache-2.0, with credit), and the W3C Open UI group&#39;s native elements as a reference for when a native element is enough), <code>react-composition</code> (adapt Vercel&#39;s MIT <code>composition-patterns</code>), <code>ui-review</code> and a <code>ui-reviewer</code> agent (write, with Vercel&#39;s MIT Web Interface Guidelines pinned as a reference), <code>fast-ui</code> (write: the rules in <a href="#how-apps-feel">How apps feel</a>), with the shortcut rules inside <code>accessible-components</code>. shadcn/ui on shadcn&#39;s own default base (see Open decisions).</td>
+<td>adapt and write (<a href="#design-and-ui">design</a>, <a href="#ui-sdk-and-guidelines">UI SDK</a>, <a href="#linear-like-ui">Linear-like UI</a>)</td>
 </tr>
 <tr>
 <td>Platform: tests</td>
-<td><code>playwright-models</code> (adapt, with our page and component model rules; shared models live in <code>@corado-mx/testkit-ui</code>), <code>flaky-triage</code> (adapt voidmatcha), <code>contract-tests</code>, <code>integration-tests</code> (write)</td>
-<td>adapt (<a href="#testing-and-qa">testing</a>)</td>
+<td><code>playwright-models</code> (adapt, with our page and component model rules; shared models live in <code>@corado-mx/testkit-ui</code>), <code>flaky-triage</code> (adapt voidmatcha), <code>contract-tests</code>, <code>integration-tests</code> (write), <code>ui-testing</code> (write: the lanes in <a href="#how-uis-are-tested">How UIs are tested</a>; <code>testing-strategy</code> points to it)</td>
+<td>adapt and write (<a href="#testing-and-qa">testing</a>, <a href="#ui-testing">UI testing</a>)</td>
+</tr>
+<tr>
+<td>Spike: generative UI</td>
+<td><code>generative-ui</code> (write), ticketed only if the spike passes; see <a href="#generative-ui-spike">Generative UI spike</a></td>
+<td>write (<a href="#generative-ui">Generative UI</a>)</td>
 </tr>
 <tr>
 <td>Platform: release</td>
@@ -372,11 +377,48 @@
 </tr>
 <tr>
 <td>Install from vendors</td>
-<td>Storybook, shadcn/ui, Playwright (<code>playwright-cli</code>), fast-check (<code>javascript-testing-expert</code>, optional), Vercel&#39;s <code>react-best-practices</code> (optional), UI SDK&#39;s <code>ui-sdk</code> skill only once the library has a stable release (today it tells agents to install a pre-release), Drizzle (its skill ships only in a release candidate today, so we wait for a stable release), Turborepo, Sentry</td>
+<td>Storybook (its skills, including <code>test-stories</code>), shadcn/ui, Playwright (<code>playwright-cli</code>, and <code>playwright-component-testing</code> from <code>npx playwright init-skills</code>), fast-check (<code>javascript-testing-expert</code>, optional), Vercel&#39;s <code>react-best-practices</code> (optional), UI SDK&#39;s <code>ui-sdk</code> skill only once the library has a stable release (today it tells agents to install a pre-release), Drizzle (its skill ships only in a release candidate today, so we wait for a stable release), Turborepo, Sentry</td>
 <td><code>atelier doctor</code> detects them and says how to install. We never copy them.</td>
 </tr>
 </tbody></table></div>
 <p>Principle skills from pstack (MIT) and <code>codebase-design</code> from mattpocock (MIT) are candidates for reuse once evals show they help in our repos.</p>
+<h3 id="generative-ui-spike">Generative UI spike</h3>
+<p>Planned, not adopted. A model may answer with our own components instead of text. It picks only <code>@corado-mx/ui</code> components, every prop passes a zod schema, it never writes HTML, and the first content shows in under 1 s (<a href="#generative-ui">Generative UI</a>).</p>
+<p>The spike uses Vercel&#39;s AI SDK UI (stable, Apache-2.0). Each component the model may show is a tool with a zod schema, and the client draws each typed tool part from a registry:</p>
+<figure class="code"><figcaption><span>tsx</span><button type="button" class="copy" aria-label="Copy tsx code">Copy</button></figcaption><pre><code class="hljs"><span class="hljs-keyword">const</span> registry = {
+  <span class="hljs-string">&#x27;tool-show_stat_card&#x27;</span>: { <span class="hljs-attr">schema</span>: statCardProps, <span class="hljs-title class_">View</span>: <span class="hljs-title class_">StatCard</span>, <span class="hljs-title class_">Skeleton</span>: <span class="hljs-title class_">StatCardSkeleton</span> },
+} <span class="hljs-keyword">as</span> <span class="hljs-keyword">const</span>;
+
+<span class="hljs-comment">// once the tool call is complete</span>
+<span class="hljs-keyword">const</span> parsed = entry.<span class="hljs-property">schema</span>.<span class="hljs-title function_">safeParse</span>(part.<span class="hljs-property">output</span>);
+<span class="hljs-keyword">if</span> (!parsed.<span class="hljs-property">success</span>) <span class="hljs-keyword">return</span> <span class="language-xml"><span class="hljs-tag">&lt;<span class="hljs-name">BlockFallback</span> <span class="hljs-attr">reason</span>=<span class="hljs-string">&quot;bad-props&quot;</span> /&gt;</span></span>;
+<span class="hljs-keyword">return</span> <span class="language-xml"><span class="hljs-tag">&lt;<span class="hljs-name">entry.View</span> {<span class="hljs-attr">...parsed.data</span>} /&gt;</span></span>;</code></pre></figure>
+<p>The SDK checks each tool call against its schema before it runs, and sends a bad call back to the model. The client checks again before it draws, and shows a neutral notice for an unknown component or bad props. Data tools, where our code builds the props, come before display tools, where the model writes them.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Verdict</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>AI SDK UI typed tool parts</td>
+<td>spike it</td>
+</tr>
+<tr>
+<td>Vercel <code>json-render</code></td>
+<td>plan B, only if answers need nested layouts. Still 0.x, so pin it exactly</td>
+</tr>
+<tr>
+<td>thesys OpenUI</td>
+<td>watch. It checks props against JSON Schema made from the zod schemas, which drops zod refinements, and its generated programs can call the app&#39;s tools</td>
+</tr>
+<tr>
+<td>A2UI, MCP Apps, CopilotKit</td>
+<td>skip. MCP Apps draws HTML in an iframe; the others are more stack than one app needs</td>
+</tr>
+</tbody></table></div>
+<p>Pass bar: the slowest 5% of answers show first content in under 1 s against the real model, at least 98% of tool calls are valid on a fixed prompt set, and no code path renders raw HTML. Every PR also runs a 200 ms first-content budget against the SDK&#39;s mock model, which measures our own code.</p>
 <h2 id="agents-hooks-and-commands">Agents, hooks and commands</h2>
 <h3 id="subagents">Subagents</h3>
 <div class="table"><table>
@@ -534,7 +576,11 @@ evals/&lt;skill&gt;.&lt;case&gt;/   at the plugin root, where claude plugin eval
 <li><strong>No secrets, no personal paths, no global paths.</strong></li>
 <li><strong>Name actions, not tools:</strong> a skill says &quot;read the file&quot; or &quot;run the tests&quot;, never a host&#39;s tool name. A small per-host map covers the few places where names matter (hook matchers). This is how superpowers serves several hosts from one tree.</li>
 <li><strong>Size limit has a reason:</strong> Claude Code truncates long invoked skills after compaction, so the 20,000-byte cap is a hard check.</li>
+<li><strong>Checkers catch mistakes, not disguises:</strong> a check script reads the text an agent wrote and prefers an allowlist of known-safe shapes. It catches the mistakes an honest agent makes. It cannot catch a command built to hide, because no text check follows every way a shell can build one. Each skill&#39;s Check section says what its script catches and what it does not. A person&#39;s review is the boundary for a disguised file, and the guard hooks refuse risky forms, such as <code>eval</code>, in the commands an agent runs. Decided 2026-12-07, after three security review rounds on the runtime skills.</li>
 </ol>
+<figure class="code"><figcaption><span>Shell</span><button type="button" class="copy" aria-label="Copy Shell code">Copy</button></figcaption><pre><code class="hljs"><span class="hljs-built_in">echo</span> <span class="hljs-string">&quot;<span class="hljs-variable">$DB_PASSWORD</span>&quot;</span>        <span class="hljs-comment"># a mistake: check-secret-use.mjs fails it (exit 1)</span>
+v=DB_PASS
+<span class="hljs-built_in">eval</span> <span class="hljs-string">&quot;echo \$<span class="hljs-variable">${v}</span>WORD&quot;</span>     <span class="hljs-comment"># a disguise: the checker passes it; the review must stop it</span></code></pre></figure>
 <h2 id="how-atelier-installs">How atelier installs</h2>
 <h3 id="per-project-both-hosts">Per project, both hosts</h3>
 <p><code>npx @corado-mx/atelier@&lt;version&gt; install</code> writes into the current repository only:</p>
@@ -727,6 +773,120 @@ evals/&lt;skill&gt;.&lt;case&gt;/   at the plugin root, where claude plugin eval
 <li>A repo&#39;s <code>AGENTS.md</code> never imports files outside the repo, because Claude Code asks for approval and silently skips them if declined.</li>
 <li>A Claude Code plugin cannot ship an always-on instruction file, so the kit&#39;s short rule card is injected by a <code>SessionStart</code> hook there, and shipped as an always-on rule in Antigravity.</li>
 </ul>
+<h3 id="browser-floor">Browser floor</h3>
+<p>Decided 2026-12-07: apps support <strong>Baseline widely available</strong>, the web features every major browser has shipped for about two and a half years. <code>@eslint/css</code> with its <code>use-baseline</code> rule checks CSS against it (installed with the first app), and <code>accessible-components</code> uses a native element, such as a customizable <code>&lt;select&gt;</code> or a popover, only when it is in that set (<a href="#openui">OpenUI</a>).</p>
+<h3 id="how-apps-feel">How apps feel</h3>
+<p>Decided 2026-12-07: the workshop and every app should feel like Linear. Linear is fast because the screen changes before the server answers, changes arrive by push, navigation never waits, and everything works from the keyboard. All four work without a sync engine (<a href="#linear-like-ui">Linear-like UI</a>). <code>fast-ui</code> teaches them, and the app template ships them.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>How</th>
+<th>Check</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Change the screen at once</td>
+<td>A TanStack Query mutation writes the cache in <code>onMutate</code>, restores it in <code>onError</code> and says why</td>
+<td>lint: no <code>onMutate</code> without an <code>onError</code>; a test rejects the change and expects the old value and an alert</td>
+</tr>
+<tr>
+<td>Push, never poll</td>
+<td>The control plane sends server-sent events (SSE) with ordered ids. An event with the full row updates the cache; any other event invalidates the query</td>
+<td>lint: no <code>refetchInterval</code>; a test changes data from a second client and expects 0 reloads and 0 polling requests</td>
+</tr>
+<tr>
+<td>No spinner on navigation</td>
+<td>Route loaders return cached data at once through <code>queryClient.query()</code>, the page refreshes in the background, and links preload on hover or focus</td>
+<td>lint: no <code>ensureQueryData</code>, <code>prefetchQuery</code> or <code>fetchQuery</code> (deprecated since Query 5.102), and no fetching in <code>useEffect</code></td>
+</tr>
+<tr>
+<td>Keyboard first</td>
+<td>One typed command registry feeds the ⌘K palette (shadcn <code>command</code>), the shortcuts (<code>react-hotkeys-hook</code>) and the key hints on screen</td>
+<td>a test: every command has a shortcut and runs from the palette</td>
+</tr>
+</tbody></table></div>
+<figure class="code"><figcaption><span>TypeScript</span><button type="button" class="copy" aria-label="Copy TypeScript code">Copy</button></figcaption><pre><code class="hljs"><span class="hljs-title function_">useMutation</span>({
+  <span class="hljs-attr">mutationFn</span>: api.<span class="hljs-property">issues</span>.<span class="hljs-property">update</span>,
+  <span class="hljs-attr">onMutate</span>: <span class="hljs-title function_">async</span> (patch, { client }) =&gt; {
+    <span class="hljs-keyword">const</span> key = issueKeys.<span class="hljs-title function_">detail</span>(patch.<span class="hljs-property">id</span>);
+    <span class="hljs-keyword">await</span> client.<span class="hljs-title function_">cancelQueries</span>({ <span class="hljs-attr">queryKey</span>: key });
+    <span class="hljs-keyword">const</span> previous = client.<span class="hljs-property">getQueryData</span>&lt;<span class="hljs-title class_">Issue</span>&gt;(key);
+    client.<span class="hljs-property">setQueryData</span>&lt;<span class="hljs-title class_">Issue</span>&gt;(key, <span class="hljs-function">(<span class="hljs-params">old</span>) =&gt;</span> old &amp;&amp; { ...old, ...patch });
+    <span class="hljs-keyword">return</span> { previous };
+  },
+  <span class="hljs-attr">onError</span>: <span class="hljs-function">(<span class="hljs-params">_error, patch, result, { client }</span>) =&gt;</span> {
+    client.<span class="hljs-title function_">setQueryData</span>(issueKeys.<span class="hljs-title function_">detail</span>(patch.<span class="hljs-property">id</span>), result?.<span class="hljs-property">previous</span>);
+    toast.<span class="hljs-title function_">error</span>(<span class="hljs-string">&#x27;Could not save. Change undone.&#x27;</span>);
+  },
+});</code></pre></figure>
+<p>Two facts about SSE shape the control plane. After a network error the browser&#39;s <code>EventSource</code> reconnects and sends the last id as <code>Last-Event-ID</code>, so the server keeps a short event log and replays from it, or sends <code>reset</code> when the id is too old and the client invalidates everything. After a 401 or 503 it stops for good, so the app reconnects itself, with backoff. The server also sends a heartbeat about every 15 s, and auth uses the session cookie, because <code>EventSource</code> cannot send headers.</p>
+<p>No local-first sync engine now. One would add offline writes and instant cold starts, which no app needs yet. Zero (1.12, stable) is a later spike for an app that must work offline. TanStack DB (its <code>latest</code> tag points at a release candidate) and ElectricSQL stay on the watch list until TanStack DB 1.0. TanStack Hotkeys has the best shortcut design but is still 0.x, so it waits too.</p>
+<h3 id="how-uis-are-tested">How UIs are tested</h3>
+<p>Decided 2026-12-07, with free tools only (<a href="#ui-testing">UI testing</a>). <code>ui-testing</code> teaches it, and the helpers live in <code>@corado-mx/testkit-ui</code>.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>What</th>
+<th>How</th>
+<th>Runs</th>
+<th>Blocks</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Every component state is a story</td>
+<td>Storybook&#39;s Vitest addon runs each story in a browser with its <code>play</code> steps, and axe fails it on any violation (<code>a11y.test: &#39;error&#39;</code>)</td>
+<td>every PR, Chromium</td>
+<td>the PR</td>
+</tr>
+<tr>
+<td>COMs never drift from their components</td>
+<td>A Playwright project reads <code>storybook index</code> and runs each COM on every story of its component. A story with no COM, or a COM with no story, fails</td>
+<td>every PR; nightly in all three browsers</td>
+<td>the PR</td>
+</tr>
+<tr>
+<td>Every action is reachable</td>
+<td><code>expectKeyboardReachable</code> tabs through the story and names any action it never reached. Each shortcut runs once through the palette</td>
+<td>with the COM project</td>
+<td>the PR</td>
+</tr>
+<tr>
+<td>Screens look right</td>
+<td>Playwright <code>toHaveScreenshot</code> inside the pinned Playwright container, with self-hosted fonts and frozen time. Baselines are committed, Chromium only</td>
+<td>every PR</td>
+<td>the PR. A person accepts a change with a workflow that commits new baselines to the PR branch</td>
+</tr>
+<tr>
+<td>Push and rollback work</td>
+<td>End to end on the real stack: a second client changes data, and the page updates with 0 reloads and 0 polling requests. A held response rejects a change, and the old value and an alert come back</td>
+<td>every PR</td>
+<td>the PR</td>
+</tr>
+<tr>
+<td>Pages</td>
+<td>Playwright with POMs and COMs, axe on every page, and each spec tagged <code>@smoke</code>, <code>@regression</code> or <code>@probe</code></td>
+<td><code>@smoke</code> on every PR; the rest nightly in Chromium, Firefox and WebKit</td>
+<td>the release</td>
+</tr>
+<tr>
+<td>Speed</td>
+<td>INP under 200 ms from <code>web-vitals</code> in a Playwright <code>perf</code> project (median of 5 runs, CPU slowed 4x), plus Lighthouse CI with <code>error</code> assertions</td>
+<td>nightly, and as required jobs of the release workflow on the release commit</td>
+<td>the release</td>
+</tr>
+</tbody></table></div>
+<p>The COM check, in short:</p>
+<figure class="code"><figcaption><span>TypeScript</span><button type="button" class="copy" aria-label="Copy TypeScript code">Copy</button></figcaption><pre><code class="hljs"><span class="hljs-keyword">for</span> (<span class="hljs-keyword">const</span> <span class="hljs-title class_">Com</span> <span class="hljs-keyword">of</span> allComs) <span class="hljs-keyword">for</span> (<span class="hljs-keyword">const</span> story <span class="hljs-keyword">of</span> <span class="hljs-title function_">storiesByTitle</span>(<span class="hljs-title class_">Com</span>.<span class="hljs-property">storyTitle</span>)) {
+  <span class="hljs-title function_">test</span>(<span class="hljs-string">`<span class="hljs-subst">${story.id}</span> @regression`</span>, <span class="hljs-title function_">async</span> ({ page }) =&gt; {
+    <span class="hljs-keyword">await</span> page.<span class="hljs-title function_">goto</span>(<span class="hljs-string">`/iframe.html?id=<span class="hljs-subst">${story.id}</span>&amp;viewMode=story`</span>);
+    <span class="hljs-keyword">const</span> com = <span class="hljs-keyword">new</span> <span class="hljs-title class_">Com</span>(page.<span class="hljs-title function_">locator</span>(<span class="hljs-string">&#x27;#storybook-root&#x27;</span>));
+    <span class="hljs-keyword">await</span> com.<span class="hljs-title function_">rendered</span>();
+    <span class="hljs-keyword">await</span> <span class="hljs-title function_">expectKeyboardReachable</span>(page, com.<span class="hljs-title function_">actions</span>());
+    <span class="hljs-keyword">await</span> <span class="hljs-title function_">expect</span>(page.<span class="hljs-title function_">locator</span>(<span class="hljs-string">&#x27;#storybook-root&#x27;</span>)).<span class="hljs-title function_">toHaveScreenshot</span>(<span class="hljs-string">`<span class="hljs-subst">${story.id}</span>.png`</span>);
+  });
+}</code></pre></figure>
+<p>Four findings shaped this. Storybook&#39;s own visual testing is Chromatic, a paid service, so screenshots use Playwright&#39;s runner; Lost Pixel is archived, and reg-suit and BackstopJS have gone stale. Lighthouse cannot measure INP, so INP comes from <code>web-vitals</code>. Lighthouse CI uploads reports to public storage by default, so it writes them to files (<code>upload.target: &#39;filesystem&#39;</code>), and <code>doctor</code> checks that. MSW cannot stream SSE through Playwright, so push tests run on the real stack.</p>
 <h3 id="public-versus-private">Public versus private</h3>
 <p>Repositories hold how things work: designs, ADRs, C4 diagrams, layout, conventions, and runbooks without secrets. What is wrong or personal stays private: incidents and open security findings live in the issue tracker, never as files in a repo, and personal context stays in each developer&#39;s private instruction file. An incident is a Linear issue labelled <code>type/incident</code>, linked to the pull request that fixes it. <code>repo-conventions</code> teaches this, and <code>check-repo.mjs</code> flags personal paths.</p>
 <h3 id="design-docs">Design docs</h3>
@@ -1007,7 +1167,7 @@ Part of &lt;!-- ticket id --&gt;</code></pre></figure>
 </tr>
 </tbody></table></div>
 <p>Evals use the <code>claude plugin eval</code> case format (<code>evals/&lt;skill&gt;.&lt;case&gt;/prompt.md</code> and graders at the plugin root), because it loads the whole plugin including agents and hooks and can fail CI on a threshold. It does not load a project&#39;s <code>.claude/</code> folder, so atelier&#39;s source tree is itself a valid plugin directory. The threshold is set explicitly per suite, and report publishing is turned off, because reports publish by default for some sign-ins. <code>skill-creator</code> stays a tool for tuning a description in a session. Evals that call a model run in an isolated job inside a container, with the model key as its only secret, never on pull requests from forks, and only after a maintainer has read the PR, because the run executes the PR&#39;s hooks and skills.</p>
-<p>A skill with no eval case does not merge. The gate (<code>scripts/eval-gain.mjs</code>) gives each skill one verdict: <strong>helps</strong> when the worst run with the skill beats the best run without it over at least 3 runs per arm (or the gain clears the case&#39;s noise bar), <strong>directional</strong> when the mean gain is above zero without that (a warning), and <strong>no effect</strong> otherwise (CI fails). Runs where the skill never loaded count as trigger failures, not behavior, and fail the case when they pass a set share. Safety cases must pass every run and stay out of the gain. A mean gain above zero alone proves little: with no real effect, a useless skill shows one about half the time. A skill that stays at no effect is cut, as gstack did with its debugging and security skills. Every benchmark is committed as one page, <code>docs/benchmarks/&lt;date&gt;/BENCHMARK.html</code>, rendered by <code>skill-evals</code> from the gate&#39;s own verdicts. An evidence ledger (<code>docs/evidence.md</code>) has one row per skill: helps, directional, no effect, untested (with a plan and a date), or kept for safety.</p>
+<p>A skill with no eval case does not merge. The gate (<code>scripts/eval-gain.mjs</code>) gives each skill one verdict: <strong>helps</strong> when the worst run with the skill beats the best run without it over at least 3 runs per arm (or the gain clears the case&#39;s noise bar), <strong>directional</strong> when the mean gain is above zero without that (a warning), and <strong>no effect</strong> otherwise (CI fails). Runs where the skill never loaded count as trigger failures, not behavior, and fail the case when they pass a set share. Safety cases must pass every run and stay out of the gain. A mean gain above zero alone proves little: with no real effect, a useless skill shows one about half the time. A skill that stays at no effect is cut, as gstack did with its debugging and security skills. Every benchmark is committed as one page, <code>docs/benchmarks/&lt;date&gt;-&lt;scope&gt;/BENCHMARK.html</code>, rendered by <code>skill-evals</code> from the gate&#39;s own verdicts. An evidence ledger (<code>docs/evidence.md</code>) has one row per skill: helps, directional, no effect, untested (with a plan and a date), or kept for safety.</p>
 <p>Gate policy files (size limits, context budget, allowed hosts) are read from the base branch in CI, so a PR cannot relax its own gate.</p>
 <h2 id="build-order">Build order</h2>
 <p>Each outcome is checkable. The design was approved on 2026-12-06, and each outcome now has one build ticket.</p>
@@ -1034,12 +1194,12 @@ Part of &lt;!-- ticket id --&gt;</code></pre></figure>
 <tbody><tr>
 <td>shadcn/ui base</td>
 <td>Radix, Base UI, React Aria, UI SDK</td>
-<td>Base UI: stable today, and the closest to UI SDK, so a later move stays small</td>
+<td>shadcn&#39;s own default on its stable CLI, which is Base UI today: we stay with what works and makes sense</td>
 </tr>
 <tr>
-<td>UI SDK</td>
-<td>adopt now with a runtime exception, or wait</td>
-<td>wait for a stable release; it fails &quot;LTS safe&quot; today (<a href="#ui-sdk-and-guidelines">UI SDK</a>)</td>
+<td>UI SDK, OpenUI</td>
+<td>adopt now, or watch</td>
+<td>watch both: revisit only after a stable release with real adoption and a gap they fill (<a href="#ui-sdk-and-guidelines">UI SDK</a>, <a href="#openui">OpenUI</a>)</td>
 </tr>
 <tr>
 <td>Python web framework</td>
@@ -1050,6 +1210,16 @@ Part of &lt;!-- ticket id --&gt;</code></pre></figure>
 <td>Type checker for Python</td>
 <td>mypy strict, pyrefly</td>
 <td>mypy strict now; a pyrefly trial later</td>
+</tr>
+<tr>
+<td>Local-first sync engine</td>
+<td>none, Zero, ElectricSQL with TanStack DB</td>
+<td>none now: SSE and the Query cache cover today&#39;s apps. Zero is a later spike for an app that must work offline; watch TanStack DB until 1.0 (<a href="#linear-like-ui">Linear-like UI</a>)</td>
+</tr>
+<tr>
+<td>HTTPS for the workshop</td>
+<td>Tailscale&#39;s <code>.ts.net</code> name, or <code>workshop.corado.mx</code> with DNS moved to Cloudflare</td>
+<td>decided 2026-12-07: the <code>.ts.net</code> name and its free certificate until the workshop is ready for production</td>
 </tr>
 <tr>
 <td>Private repositories</td>
@@ -1095,7 +1265,7 @@ Part of &lt;!-- ticket id --&gt;</code></pre></figure>
 <p>This part of the page holds what we found. It is research, not a design. The design that builds on it is the first part of this page. Each area below opens on click. Where an area section says &quot;atelier&#39;s proposed conventions&quot;, it means the conventions proposed in that design.</p>
 <h3 id="research-how-we-did-it">How we did it</h3>
 <ul>
-<li>Fourteen areas, each researched separately: nine at first, checked by fifteen further full reads of single collections and topics, then five more (property and formal testing, skill evals, GitHub Actions, UI SDK, Python).</li>
+<li>Eighteen areas, each researched separately: nine at first, checked by fifteen further full reads of single collections and topics, then nine more (property and formal testing, skill evals, GitHub Actions, UI SDK, Python, OpenUI, Linear-like UI, UI testing, generative UI).</li>
 <li>Every repository was cloned at a fixed commit and read locally. Links point at that commit, so they keep working when the repository changes.</li>
 <li>Licenses were checked file by file. Where a repository has no license, or a license that does not fit an MIT project, we only link to it and learn from it.</li>
 <li>Each area section says how much of each source was read. Partial reads are marked.</li>
@@ -1179,6 +1349,26 @@ Part of &lt;!-- ticket id --&gt;</code></pre></figure>
 <td>Python</td>
 <td><a href="#python">Python</a></td>
 <td>uv and ruff are still pre-1.0; mypy strict is the type gate; CI installs with <code>uv sync --locked</code>. Astral&#39;s skills are the base to adapt.</td>
+</tr>
+<tr>
+<td>OpenUI</td>
+<td><a href="#openui">OpenUI</a></td>
+<td>Three projects share the name. The generative-UI standard and the UI generator fill no gap today; the W3C Open UI group&#39;s native elements are a useful reference. shadcn&#39;s default base is Base UI.</td>
+</tr>
+<tr>
+<td>Linear-like UI</td>
+<td><a href="#linear-like-ui">Linear-like UI without a sync engine</a></td>
+<td>Changes on screen at once, SSE push, cached navigation and a ⌘K palette give most of Linear&#39;s speed without a sync engine. The loader calls most TanStack guides show are deprecated.</td>
+</tr>
+<tr>
+<td>UI testing</td>
+<td><a href="#ui-testing">UI testing strategy</a></td>
+<td>All free: stories as Vitest browser tests, COMs over every story in Playwright, screenshots in the pinned Playwright container, INP from <code>web-vitals</code> because Lighthouse cannot measure it.</td>
+</tr>
+<tr>
+<td>Generative UI</td>
+<td><a href="#generative-ui">Generative UI</a></td>
+<td>AI SDK UI&#39;s typed tool parts fit the rules: our components only, zod-checked props. Spike it; <code>json-render</code> is plan B and OpenUI stays on watch.</td>
 </tr>
 </tbody></table></div>
 <h3 id="research-the-starting-collections-compared">The starting collections compared</h3>
@@ -6356,6 +6546,1236 @@ BEND_NO_TELEMETRY=1 <span class="hljs-string">&quot;<span class="hljs-variable">
 <li>How Renovate reports a security fix that uv refuses to lock inside the 3-day cooldown.</li>
 <li>Pyrefly&#39;s strict preset was read, not tried against pydantic or Hypothesis code.</li>
 <li>Python release status and PyPI versions are as fetched on 2026-12-06.</li>
+</ul>
+</div>
+</details>
+<details class="area" id="openui">
+<summary><span>OpenUI</span></summary>
+<div class="area-body">
+<p>Three unrelated projects share this name. Thesys&#39;s OpenUI is a language that lets a model compose an app&#39;s components at run time. Weights &amp; Biases&#39; OpenUI is a prompt-to-HTML prototyping app. Open UI is a W3C community group that proposes native HTML controls. Only the third changes the UI wave now, as a reference and a browser floor. The first is worth watching. This file adds to <a href="#ui-sdk-and-guidelines">UI SDK and UI guidelines</a> and <a href="#design-and-ui">Design and UI/UX</a>.</p>
+<h3 id="openui-sources">Sources</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Source (commit read)</th>
+<th>License</th>
+<th>What we read</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><a rel="noopener" href="https://github.com/thesysdev/openui/tree/92307648fdb8ff353349eebf9ea90f199c1df0b1">thesysdev/openui</a></td>
+<td>MIT</td>
+<td><code>README.md</code> and <code>spec/overview.md</code> in full; the outline and changelog of <code>spec/language.md</code>; nine package manifests; the telemetry and comparison pages; two example READMEs. Not read: source code, <code>spec/prompt.md</code></td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/thesysdev/skills/tree/fd92999af2c7e87a20b9e9811210972b1ae96f44">thesysdev/skills</a></td>
+<td>No license file. Learn-only</td>
+<td><code>SKILL.md</code> and <code>README.md</code> in full; the first 90 lines of two references</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/thesysdev/open-intelligent-ui/tree/068982d3135664386641faab7f2c31feebb1969f">thesysdev/open-intelligent-ui</a></td>
+<td>MIT</td>
+<td>The first 80 lines of <code>README.md</code>, <code>package.json</code></td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/wandb/openui/tree/42d7ab4ab6650433486dfb12eb3783c393a3e475">wandb/openui</a></td>
+<td>Apache-2.0</td>
+<td><code>README.md</code> in full, both manifests, the generation prompt, the commit and release lists</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/openui/open-ui/tree/402634883873c2b127ca638abb94f5e298755f69">openui/open-ui</a></td>
+<td>W3C Software and Document License. Link and learn</td>
+<td>The charter, the home page, the status line of all 80 component pages, the first 60 lines of the customizable select explainer</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/shadcn-ui/ui/tree/e4734c7c1a09272e5fad0713cee2b35979eedad4">shadcn-ui/ui</a> and the <code>shadcn</code> 4.24.1 npm package</td>
+<td>MIT</td>
+<td>The base option and its defaults in <code>init.ts</code> and <code>presets.ts</code>; the same strings in the published package</td>
+</tr>
+<tr>
+<td><code>web-features</code> 3.49.0 (npm, published 2026-12-03)</td>
+<td>Apache-2.0</td>
+<td>Baseline status and browser versions for 12 features</td>
+</tr>
+<tr>
+<td>npm registry and GitHub API, 2026-12-06</td>
+<td>not pinned</td>
+<td>versions, dates, dist-tags, repository age and counts</td>
+</tr>
+</tbody></table></div>
+<h3 id="openui-1-thesysdevopenui">1. thesysdev/openui</h3>
+<p><strong>What the standard is.</strong> It is all three: a language specification, renderers, and a component schema format.</p>
+<ul>
+<li><em>The language.</em> A model writes OpenUI Lang one statement per line: <code>root = Card([header, chart])</code>. Arguments are positional. A name can be used before it is defined, so the layout streams first and the data fills in. It also has state, expressions, queries and mutations against the app&#39;s tools, and click actions.</li>
+<li><em>The specification.</em> Three documents: a tour, the exact rules (an EBNF grammar, RFC 2119 wording) and the prompt and message protocol. 144 fixture files let any client check its parser.</li>
+<li><em>The schema.</em> The app defines each component with a Zod schema (<code>defineComponent</code>) and groups them with <code>createLibrary</code>. The library generates the system prompt, and the renderer draws only registered components.</li>
+<li><em>The renderers.</em> React, Vue, Svelte, Angular and Swift packages, a ready chat interface, and two built-in component libraries built on Radix.</li>
+</ul>
+<p><strong>How an app uses it.</strong> Define a library, generate the system prompt from it, send it to any model, and render the streamed reply with <code>&lt;Renderer&gt;</code>.</p>
+<p><strong>For coding agents.</strong> The skill lives in a second repository, <code>thesysdev/skills</code>: an 11.6 KB entry and 16 references. Its structure is good: a table from job to reference, installed code trusted before the docs, and &quot;never handle API keys&quot;. Three things rule out an install:</p>
+<ol>
+<li>The repository has no license.</li>
+<li>A rule named &quot;Use OpenUI Gateway for inference&quot; tells the agent to route model calls through the vendor&#39;s hosted service and to tell the user its benefits. If the user names a provider, the agent must suggest using it through that service.</li>
+<li>Its commands run <code>@openuidev/cli@latest</code>, which is unpinned.</li>
+</ol>
+<p><strong>Maturity.</strong> The specification reached 1.0 on 2026-10-12, with <code>@openuidev/lang-core</code> and <code>@openuidev/react-lang</code> 1.0.0. Both are at 1.2.1 (2026-12-04): three minors in eight weeks. The rest is pre-1.0: <code>react-ui</code> 0.20.3 (54 releases since March, 12 in the last 30 days), <code>react-headless</code> 0.20.3, <code>server</code> 0.6.1, <code>cli</code> 0.6.3. One company maintains it. &quot;Open standard&quot; is its own term; every implementation we saw lives in its repository.</p>
+<p><strong>Against &quot;LTS safe&quot;: the two core packages pass, with one condition.</strong> Their <code>latest</code> tag is a stable 1.x, three days old on 2026-12-07. The condition: <code>lang-core</code> runs an install script that sends telemetry by default. Our pnpm settings (<code>strictDepBuilds: true</code>) fail an install with an unapproved script, so it must be listed as ignored, never allowed. The 0.x packages need an exact pin.</p>
+<p><strong>How it relates.</strong></p>
+<ul>
+<li><em>Vercel&#39;s UI SDK.</em> No overlap. UI SDK is behavior for components people write, plus a bridge for an agent to operate a screen. OpenUI lets a model compose a screen from existing components.</li>
+<li><em>Vercel&#39;s AI SDK.</em> A transport; OpenUI ships an adapter for it. Vercel&#39;s rival format is <code>json-render</code>. OpenUI claims about 52% fewer tokens, by its own benchmark.</li>
+<li><em>shadcn.</em> An example wraps 45 shadcn components as a library, on Radix and Next.js. Ours would be our own work: one definition per component we expose.</li>
+<li><em>Generative UI in an app.</em> It is a product feature, not a way to build screens. It has three costs. Stored programs carry no prop names, so every exposed component&#39;s prop order is append-only forever. Nobody designs the composed screen in Penpot. Playwright models cover each component, not what the model composes.</li>
+</ul>
+<p><strong>Verdict: watch.</strong> It is eight weeks past 1.0 and fills no gap our stack has today: no app in the design needs generative UI. If a ticket asks for it, add <code>lang-core</code> and <code>react-lang</code> as app dependencies, write our own library over our shadcn components, and call our own provider. Do not install the skill.</p>
+<p><strong>The sibling.</strong> <code>open-intelligent-ui</code> is a demo Next.js app (0.1.1, no releases) that recreates ChatGPT&#39;s interactive answers on a 0.0.x library. <strong>Skip.</strong></p>
+<h3 id="openui-2-wandbopenui">2. wandb/openui</h3>
+<p>It is a local web app (Python backend, React 18 frontend). A user describes a UI or uploads a screenshot. A model returns HTML with Tailwind classes, and the app renders it and can convert it to React, Svelte or web components.</p>
+<p>It has no releases. The last feature commit is from 2025-05-24; later commits only pin dependencies, the last on 2026-06-30.</p>
+<p><strong>Verdict: skip.</strong> The output is raw HTML with Tailwind 3 classes: no tokens, no shadcn components, no link to Penpot. Prototyping is already covered by the variant switcher on the real route (<a href="#design-and-ui">Design and UI/UX</a>, pattern 11). <strong>Against &quot;LTS safe&quot;: fails.</strong> There is no release to pin.</p>
+<h3 id="openui-3-the-open-ui-community-group">3. The Open UI community group</h3>
+<p>Its repository is <code>openui/open-ui</code>. The name <code>open-ui/open-ui</code> belongs to an unrelated JavaScript project from 2014.</p>
+<p>The group writes proposals; the standards land in HTML and CSS. There is nothing to install.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Proposal</th>
+<th>Native feature</th>
+<th>Status on 2026-12-06</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Popover (graduated)</td>
+<td><code>popover</code> attribute</td>
+<td>Baseline since 2025-01-27; widely available on 2027-07-27</td>
+</tr>
+<tr>
+<td>Exclusive accordion (graduated)</td>
+<td><code>&lt;details name&gt;</code></td>
+<td>Baseline since 2024-09-03; widely available on 2027-03-03</td>
+</tr>
+<tr>
+<td>Invokers (graduated)</td>
+<td><code>command</code>, <code>commandfor</code></td>
+<td>Baseline since 2025-12-12; widely available on 2028-06-12</td>
+</tr>
+<tr>
+<td>Customizable select (graduated)</td>
+<td><code>appearance: base-select</code>, <code>::picker(select)</code></td>
+<td>Not Baseline. Chrome and Edge 135, Safari 27, no Firefox</td>
+</tr>
+<tr>
+<td>Hint popover (graduated)</td>
+<td><code>popover=&quot;hint&quot;</code></td>
+<td>Not Baseline. Chrome 151, Firefox 153, no Safari</td>
+</tr>
+<tr>
+<td>Interest invokers (graduated)</td>
+<td><code>interestfor</code></td>
+<td>Chrome and Edge only</td>
+</tr>
+</tbody></table></div>
+<p>Active proposals are not usable: focus group (Chrome and Edge 150 only), switch (Safari 17.4 only), menu, combobox, filterable select and toolbar. <code>&lt;dialog&gt;</code> and <code>inert</code> are already widely available.</p>
+<p><strong>Should the skills prefer the native element?</strong> Yes as a rule with a floor. No as a swap today.</p>
+<ul>
+<li><code>accessible-components</code> gains a &quot;native first&quot; order: the project&#39;s shadcn component; then a native element whose feature is Baseline widely available; never a <code>div</code> with a role. Today the second step means <code>&lt;dialog&gt;</code>, <code>&lt;details&gt;</code>, <code>&lt;button&gt;</code>, <code>inert</code> and a plain <code>&lt;select&gt;</code>.</li>
+<li>Do not replace Base UI&#39;s Select with a customizable <code>&lt;select&gt;</code>. Firefox would draw the classic control, so one design would render two ways.</li>
+<li><code>popover</code> and invoker commands wait for the floor. Until then the component library decides, inside its own code.</li>
+<li><code>component-states</code> keeps its rule. Component models should expose <code>choose(label)</code>, since a native <code>&lt;select&gt;</code> is driven by <code>selectOption</code> and a Base UI select by clicks on roles.</li>
+</ul>
+<p>This also settles condition 6 for UI SDK. Its in-place popups need <code>popover</code> and <code>&lt;dialog&gt;</code>. With a floor of Baseline widely available, the condition holds from 2027-07-27.</p>
+<p><strong>Verdict: adopt, as a reference.</strong> The gap it fills today: the design has no rule for when a native element is allowed and no browser floor, so UI SDK&#39;s condition 6 could not be checked. It adds no dependency, and the rule only admits features every browser has shipped for 30 months. Link to the explainers; copy nothing, since the license is neither MIT nor Apache-2.0.</p>
+<h3 id="openui-reuse-adapt-install-write">Reuse, adapt, install, write</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Label</th>
+<th>Where</th>
+<th>Profile</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>&quot;Native first&quot; order and the Baseline table above</td>
+<td>write, with links to Open UI</td>
+<td>a reference inside <code>accessible-components</code></td>
+<td><code>app-ts</code></td>
+</tr>
+<tr>
+<td>Baseline lint</td>
+<td>install, once the floor is decided</td>
+<td><code>use-baseline</code> from <code>@eslint/css</code> 2.0.1 (Apache-2.0, stable, about 900,000 downloads a week) in the shared config. Gap: nothing checks the floor. Untested</td>
+<td><code>app-ts</code></td>
+</tr>
+<tr>
+<td>OpenUI Lang (<code>lang-core</code>, <code>react-lang</code>)</td>
+<td>watch</td>
+<td>nothing now</td>
+<td>none</td>
+</tr>
+<tr>
+<td><code>openui</code> skill</td>
+<td>skip</td>
+<td>learn-only: no license, and it steers to a paid service</td>
+<td>none</td>
+</tr>
+<tr>
+<td><code>open-intelligent-ui</code>, <code>wandb/openui</code></td>
+<td>skip</td>
+<td>none</td>
+<td>none</td>
+</tr>
+</tbody></table></div>
+<p>Eval for the new reference: given a hand-rolled <code>div role=&quot;dialog&quot;</code> in a project with no dialog component, the result uses <code>&lt;dialog&gt;</code> and holds no <code>role=&quot;dialog&quot;</code>.</p>
+<h3 id="openui-changes-to-the-design">Changes to the design</h3>
+<ol>
+<li><strong>UI wave row.</strong> No new skill. Add &quot;native first, behind the browser floor&quot; to <code>accessible-components</code>.</li>
+<li><strong>New open decision: browser floor.</strong> Options: Baseline widely available, or newly available. Recommend widely available. It is the browser form of &quot;latest stable, adopted after a wait&quot;.</li>
+<li><strong>shadcn base: take the CLI&#39;s default, Base UI.</strong> In the stable CLI (<code>shadcn</code> 4.24.1, published 2026-12-04), <code>--defaults</code> means <code>--template=next --preset=base-nova</code>, and the prompt lists &quot;Base UI (Recommended)&quot; first. Checked in the source and in the published package. Close the open decision with that reason, and drop &quot;closest to UI SDK&quot;.</li>
+<li><strong>No decision on generative UI.</strong> List OpenUI Lang as watched, next to UI SDK.</li>
+<li><strong>UI SDK row.</strong> Restate condition 6 as &quot;the browser floor includes <code>popover</code>&quot;, with the date above.</li>
+<li><strong><code>dependencies</code> skill.</strong> Add a rule: a dependency&#39;s install script that sends telemetry goes on the ignored list, never the allowed one.</li>
+</ol>
+<h3 id="openui-unconfirmed">Unconfirmed</h3>
+<ul>
+<li>We ran nothing. OpenUI Lang&#39;s token figures are the vendor&#39;s.</li>
+<li>We did not search for OpenUI Lang implementations outside the vendor&#39;s repository.</li>
+<li>Browser versions come from <code>web-features</code> 3.49.0, not from tests.</li>
+<li>shadcn&#39;s <code>native-select</code> component was seen in its file list only.</li>
+<li><code>use-baseline</code> was seen in the package README only. It checks CSS, not HTML attributes in TSX.</li>
+<li>We did not read the hosted service&#39;s terms or prices.</li>
+</ul>
+</div>
+</details>
+<details class="area" id="linear-like-ui">
+<summary><span>Linear-like UI without a sync engine</span></summary>
+<div class="area-body">
+<p>Four of Linear&#39;s habits need no sync engine: change the screen before the server answers, push changes instead of polling, show cached data while navigating, and do everything from the keyboard. TanStack Query and Router cover the first three; server-sent events (SSE) with ordered IDs stand in for Linear&#39;s delta packets. Without a local database we lose offline writes and instant cold starts. This file adds to <a href="#design-and-ui">Design and UI/UX</a> and <a href="#ui-sdk-and-guidelines">UI SDK and UI guidelines</a>.</p>
+<h3 id="linear-like-ui-sources">Sources</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Source (pinned)</th>
+<th>License</th>
+<th>What we read</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><a rel="noopener" href="https://performance.dev/how-is-linear-so-fast-a-technical-breakdown">performance.dev, &quot;How is Linear so fast&quot;</a>, by Dennis Brotzky, 2026-05-03</td>
+<td>No license stated: learn only</td>
+<td>All. The author has not seen Linear&#39;s code</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/wzhudev/reverse-linear-sync-engine/tree/45dc91e78e03300b69cc088057a28c42cee35a41">wzhudev/reverse-linear-sync-engine</a>, by Wenzhao Hu</td>
+<td>CC BY 4.0 (README footer). Its disclaimer says not to use it to build competing software, so we paraphrase ideas and copy nothing</td>
+<td><code>SUMMARY.md</code>; README chapters 3–5. deepwiki returned HTTP 429, so we read its source repository</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/TanStack/query/tree/d03679b8f634106d013b7ebafcfaaa44116a8667">TanStack/query</a></td>
+<td>MIT</td>
+<td>Guides (optimistic updates, mutations, prefetching, defaults), <code>QueryClient</code> reference, changelog, ESLint rule list</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/TanStack/router/tree/b8fbe03407df72f2c951a40b66255a47ff70635a">TanStack/router</a></td>
+<td>MIT</td>
+<td>Guides (external data loading, preloading, data loading, code splitting), one Query example</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/TanStack/hotkeys/tree/388db35431711eeb4068d6abc3412973fd478214">TanStack/hotkeys</a></td>
+<td>MIT</td>
+<td>README; two defaults guides in full</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/JohannesKlauss/react-hotkeys-hook/tree/5faa476d81cddb9f04a33c9b6eec2ea18773ae7e">react-hotkeys-hook</a></td>
+<td>MIT</td>
+<td>README options; <code>types.ts</code></td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/dip/cmdk/tree/dd2250ed608443e8f32bafc5fa2d1d07a3746aa3">dip/cmdk</a></td>
+<td>MIT</td>
+<td>README; <code>cmdk/package.json</code> dependencies</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/shadcn-ui/ui/tree/e4734c7c1a09272e5fad0713cee2b35979eedad4">shadcn-ui/ui</a></td>
+<td>MIT</td>
+<td>Base UI <code>command.tsx</code> and its docs page; <code>kbd</code> file list</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/pingdotgg/t3code/tree/80526ebf1c3539bb0d8fc80a23be769b01622aef">pingdotgg/t3code</a></td>
+<td>MIT</td>
+<td><code>keybindings.ts</code> exports, <code>ui/command.tsx</code> imports, palette file list</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/w3c/aria-practices/tree/f14b2490a6728cda85fd7feafbd148b3c3eaf038">w3c/aria-practices</a></td>
+<td>W3C Software and Document License</td>
+<td>&quot;Keyboard Shortcuts&quot; section</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/whatwg/html/tree/725b6445ba0f148b9213c97db1d31bcd6dcdfef7">whatwg/html</a></td>
+<td>CC BY 4.0</td>
+<td>Server-sent events: reconnect, failure, <code>Last-Event-ID</code>, authoring notes</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/TanStack/db/tree/eac952d18b4f6954c272a0544d9cc3c845ffdaa7">TanStack/db</a>, <a rel="noopener" href="https://github.com/rocicorp/mono/tree/8aa423c7a72a8b748314bfa1a2209b5a343dc3a8">rocicorp/mono</a> (Zero), electric-sql/electric releases</td>
+<td>MIT; Apache-2.0; Apache-2.0</td>
+<td>README status lines; releases via GitHub API</td>
+</tr>
+<tr>
+<td>tkdodo.eu, &quot;Concurrent optimistic updates&quot; (2025) and &quot;Using WebSockets with React Query&quot; (2021)</td>
+<td>&quot;All rights reserved&quot;: learn only</td>
+<td>Both, through a summary</td>
+</tr>
+<tr>
+<td>npm registry, 2026-12-06</td>
+<td>not pinned</td>
+<td>Versions, dist-tags, dates</td>
+</tr>
+</tbody></table></div>
+<h3 id="linear-like-ui-1-what-the-references-say-and-what-we-can-have-without-a-sync-engine">1. What the references say, and what we can have without a sync engine</h3>
+<p><strong>Linear&#39;s design, in short.</strong> Models live in memory as MobX observables, loaded from IndexedDB. An edit changes memory at once; <code>save()</code> queues a transaction, stored in IndexedDB and sent in batches. The server numbers every change from one counter, <code>lastSyncId</code>, and broadcasts &quot;delta packets&quot; over WebSocket to every client, the sender included. A reconnecting client compares <code>lastSyncId</code> and fetches what it missed. Rejected transactions roll back; conflicts are last-writer-wins; undo is a new transaction. Heavy tables load on demand. Outside the engine: an inline app shell with saved theme, route chunks, a service worker precaching about 1,200 assets, and motion limited to <code>transform</code> and <code>opacity</code>.</p>
+<p><strong>What we can copy without a sync engine:</strong></p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Linear technique</th>
+<th>Our version</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Change memory first, confirm later, roll back on rejection</td>
+<td>TanStack Query <code>onMutate</code> / <code>onError</code> (section 2)</td>
+</tr>
+<tr>
+<td>Deltas pushed to every client</td>
+<td>SSE from the control plane; events carry full rows, so our own echo is harmless</td>
+</tr>
+<tr>
+<td><code>lastSyncId</code> catch-up</td>
+<td>Ordered event IDs, <code>Last-Event-ID</code>, replay or <code>reset</code></td>
+</tr>
+<tr>
+<td>Data is local, so screens never wait</td>
+<td>The Query cache plus route loaders and intent preloading (section 3)</td>
+</tr>
+<tr>
+<td>⌘K palette searches local data</td>
+<td>The palette reads the Query cache (<code>getQueriesData</code>)</td>
+</tr>
+<tr>
+<td>Undo as a new transaction</td>
+<td>An &quot;Undo&quot; toast sending the reverse mutation, not a confirm dialog</td>
+</tr>
+<tr>
+<td>Render the shell before auth</td>
+<td>Inline theme script; the first 401 goes to sign-in</td>
+</tr>
+<tr>
+<td>Route chunks, preload, modern target</td>
+<td>TanStack Router <code>autoCodeSplitting</code>, Vite&#39;s <code>modulepreload</code>, no legacy build</td>
+</tr>
+<tr>
+<td>Motion rules</td>
+<td>Animate <code>transform</code> and <code>opacity</code> only. Appear at once, fade out in about 150 ms. Respect <code>prefers-reduced-motion</code></td>
+</tr>
+</tbody></table></div>
+<p><strong>What needs a sync engine</strong> (out of scope now): offline writes that survive a reload, queries over the whole dataset in the browser, instant cold starts on large workspaces, and shared state across tabs without a request.</p>
+<h3 id="linear-like-ui-2-tanstack-query-optimistic-changes-rollback-sse">2. TanStack Query: optimistic changes, rollback, SSE</h3>
+<p><code>@tanstack/react-query</code> <code>5.108.6</code> is one day old; the 3-day rule gives <code>5.108.4</code> (2026-11-23).</p>
+<p><strong>Two patterns, both current.</strong> The docs&#39; rule: one place shows the change, use <code>variables</code>; several places must agree, write to the cache.</p>
+<ul>
+<li><em>Through <code>variables</code>.</em> Render the pending item from <code>mutation.variables</code> while <code>isPending</code>. On failure it disappears and <code>variables</code> stays for a Retry button; nothing to roll back. <code>useMutationState</code> reads pending variables from other components.</li>
+<li><em>Through the cache.</em> <code>onMutate</code> cancels queries, snapshots, writes, and returns the snapshot; <code>onError</code> restores it; <code>onSettled</code> invalidates. In v5.108 each callback&#39;s last argument is a <code>context</code> holding <code>client</code>.</li>
+</ul>
+<figure class="code"><figcaption><span>TypeScript</span><button type="button" class="copy" aria-label="Copy TypeScript code">Copy</button></figcaption><pre><code class="hljs"><span class="hljs-title function_">useMutation</span>({
+  <span class="hljs-attr">mutationKey</span>: [<span class="hljs-string">&#x27;issues&#x27;</span>],
+  <span class="hljs-attr">mutationFn</span>: api.<span class="hljs-property">issues</span>.<span class="hljs-property">update</span>,
+  <span class="hljs-attr">onMutate</span>: <span class="hljs-title function_">async</span> (patch, { client }) =&gt; {
+    <span class="hljs-keyword">const</span> key = issueKeys.<span class="hljs-title function_">detail</span>(patch.<span class="hljs-property">id</span>)
+    <span class="hljs-keyword">await</span> client.<span class="hljs-title function_">cancelQueries</span>({ <span class="hljs-attr">queryKey</span>: key })
+    <span class="hljs-keyword">const</span> previous = client.<span class="hljs-property">getQueryData</span>&lt;<span class="hljs-title class_">Issue</span>&gt;(key)
+    client.<span class="hljs-property">setQueryData</span>&lt;<span class="hljs-title class_">Issue</span>&gt;(key, <span class="hljs-function">(<span class="hljs-params">old</span>) =&gt;</span> old &amp;&amp; { ...old, ...patch })
+    <span class="hljs-keyword">return</span> { previous }
+  },
+  <span class="hljs-attr">onError</span>: <span class="hljs-function">(<span class="hljs-params">_err, patch, result, { client }</span>) =&gt;</span> {
+    client.<span class="hljs-title function_">setQueryData</span>(issueKeys.<span class="hljs-title function_">detail</span>(patch.<span class="hljs-property">id</span>), result?.<span class="hljs-property">previous</span>)
+    toast.<span class="hljs-title function_">error</span>(<span class="hljs-string">&#x27;Could not save. Change undone.&#x27;</span>)
+  },
+  <span class="hljs-attr">onSettled</span>: <span class="hljs-function">(<span class="hljs-params">_data, _err, patch, _result, { client }</span>) =&gt;</span>
+    client.<span class="hljs-title function_">isMutating</span>({ <span class="hljs-attr">mutationKey</span>: [<span class="hljs-string">&#x27;issues&#x27;</span>] }) === <span class="hljs-number">1</span> &amp;&amp;
+    client.<span class="hljs-title function_">invalidateQueries</span>({ <span class="hljs-attr">queryKey</span>: issueKeys.<span class="hljs-title function_">detail</span>(patch.<span class="hljs-property">id</span>) }),
+})</code></pre></figure>
+<p>Three details. Read the ID from <code>variables</code> in <code>onSettled</code>: the docs&#39; second example reads it from <code>data</code>, which is <code>undefined</code> on error. Invalidate only when this is the last running mutation with that key (TkDodo&#39;s <code>isMutating(...) === 1</code> check), or a refetch overwrites a newer pending change and the screen flickers. Use <code>scope: { id }</code> when changes to one record must run in order.</p>
+<p><strong>Applying SSE events.</strong> Send one event per change: <code>{ id, type, entity, key, row?, version }</code>. Rules for the client:</p>
+<ul>
+<li>A cached record with the full row in the event: <code>setQueryData</code>, only if <code>row.version</code> is newer. A full row makes our own echo harmless.</li>
+<li>Creates, deletes, lists, counts, anything sorted or filtered: <code>invalidateQueries</code>. Only screens in use refetch.</li>
+<li>Batch close invalidations into one call per key.</li>
+</ul>
+<p><strong>Reconnect and missed events</strong> (WHATWG spec). After a network error <code>EventSource</code> reconnects and sends the last <code>id:</code> as <code>Last-Event-ID</code>. After a non-200 status or wrong <code>Content-Type</code> it <strong>stops for good</strong>: a 401 or 503 leaves <code>readyState</code> at <code>CLOSED</code>, so the app must reconnect with backoff or send the user to sign-in. The server keeps a short event log, replays newer events, or sends <code>event: reset</code> when the ID is too old; the client then invalidates everything. Send a <code>:</code> comment about every 15 seconds for proxies. Each tab holds a connection against HTTP/1.1&#39;s per-host limit, so use HTTP/2 or share one stream. <code>EventSource</code> cannot set headers, so auth uses the session cookie.</p>
+<p><strong>Defaults.</strong> No <code>refetchInterval</code>. A <code>staleTime</code> of about 60 seconds, not <code>Infinity</code>, so a silently broken stream heals on the next visit; tune by measuring.</p>
+<h3 id="linear-like-ui-3-router-cached-data-no-spinner-preload-on-intent">3. Router: cached data, no spinner, preload on intent</h3>
+<p>TanStack Router <code>1.171.0</code> is one day old; the 3-day rule gives <code>1.170.x</code>. React Router <code>8.5.3</code> has loaders and intent prefetch too, but the design already names TanStack Router. Keep it.</p>
+<ul>
+<li><strong>Loaders read through the cache.</strong> <code>ensureQueryData</code>, <code>prefetchQuery</code> and <code>fetchQuery</code> are <strong>deprecated</strong> since Query <code>5.102.0</code>, replaced by <code>queryClient.query()</code>; the next major removes them. Router docs use <code>query({ ...opts, staleTime: &#39;static&#39; })</code>, which returns cached data of any age at once. Router <em>examples</em> still call <code>ensureQueryData</code>, so an agent copying them writes deprecated code.</li>
+<li><strong>The component refreshes.</strong> <code>useSuspenseQuery(opts)</code> with the normal <code>staleTime</code> shows the cache, then refetches stale data in the background.</li>
+<li><strong>Router setup:</strong> <code>defaultPreload: &#39;intent&#39;</code> (on hover or focus after 50 ms, and on touch start), and <code>defaultPreloadStaleTime: 0</code> so Query decides freshness.</li>
+<li><strong>No spinner.</strong> The pending component shows only after <code>pendingMs</code> (1 s default), then for at least 500 ms. Make it a skeleton, not a spinner. For filter changes use <code>placeholderData: keepPreviousData</code>.</li>
+</ul>
+<figure class="code"><figcaption><span>TypeScript</span><button type="button" class="copy" aria-label="Copy TypeScript code">Copy</button></figcaption><pre><code class="hljs"><span class="hljs-keyword">export</span> <span class="hljs-keyword">const</span> <span class="hljs-title class_">Route</span> = <span class="hljs-title function_">createFileRoute</span>(<span class="hljs-string">&#x27;/issues/$id&#x27;</span>)({
+  <span class="hljs-attr">loader</span>: <span class="hljs-function">(<span class="hljs-params">{ context: { queryClient }, params }</span>) =&gt;</span>
+    queryClient.<span class="hljs-title function_">query</span>({ ...<span class="hljs-title function_">issueQuery</span>(params.<span class="hljs-property">id</span>), <span class="hljs-attr">staleTime</span>: <span class="hljs-string">&#x27;static&#x27;</span> }),
+  <span class="hljs-attr">component</span>: <span class="hljs-title class_">IssuePage</span>,
+})
+<span class="hljs-keyword">function</span> <span class="hljs-title function_">IssuePage</span>(<span class="hljs-params"></span>) {
+  <span class="hljs-keyword">const</span> { data } = <span class="hljs-title function_">useSuspenseQuery</span>(<span class="hljs-title function_">issueQuery</span>(<span class="hljs-title class_">Route</span>.<span class="hljs-title function_">useParams</span>().<span class="hljs-property">id</span>))
+  <span class="hljs-keyword">return</span> <span class="language-xml"><span class="hljs-tag">&lt;<span class="hljs-name">IssueView</span> <span class="hljs-attr">issue</span>=<span class="hljs-string">{data}</span> /&gt;</span></span>
+}</code></pre></figure>
+<h3 id="linear-like-ui-4-keyboard-palette-shortcut-registry-accessibility">4. Keyboard: palette, shortcut registry, accessibility</h3>
+<p><strong>Palette.</strong> shadcn&#39;s <code>command</code>, in the Base UI base, wraps <code>cmdk</code> in the base&#39;s own Dialog. <code>cmdk</code> <code>1.1.1</code> is stable, but its last release was 2025-03-14 and it installs four <code>@radix-ui</code> packages that never render. T3 Code builds its palette on Base UI&#39;s <code>Dialog</code> and <code>Autocomplete</code> instead. Use shadcn&#39;s component (the proven default); T3 Code&#39;s approach is the fallback if <code>cmdk</code> stays inactive. shadcn&#39;s <code>kbd</code> gives visible hints.</p>
+<p><strong>Shortcut library.</strong> TanStack Hotkeys has the best design we read (cross-platform <code>Mod</code>, safe input handling, duplicate warnings, sequences, labels), but it is beta, <code>0.33.0</code>, releasing several times a week: it <strong>fails</strong> the policy. Use <code>react-hotkeys-hook</code> <code>5.4.0</code> (MIT, stable): scopes, <code>description</code>, sequences (<code>g&gt;i</code>), form fields ignored by default.</p>
+<p><strong>One registry.</strong> Like T3 Code&#39;s typed keybindings module, each command has <code>id</code>, <code>title</code>, <code>keys</code>, <code>scope</code> and <code>run</code>. Palette, hotkeys and button hints all read it, so no shortcut lacks a palette entry.</p>
+<figure class="code"><figcaption><span>TypeScript</span><button type="button" class="copy" aria-label="Copy TypeScript code">Copy</button></figcaption><pre><code class="hljs"><span class="hljs-keyword">export</span> <span class="hljs-keyword">const</span> commands = [
+  { <span class="hljs-attr">id</span>: <span class="hljs-string">&#x27;issue.assignToMe&#x27;</span>, <span class="hljs-attr">title</span>: <span class="hljs-string">&#x27;Assign to me&#x27;</span>, <span class="hljs-attr">keys</span>: <span class="hljs-string">&#x27;i&#x27;</span>, <span class="hljs-attr">scope</span>: <span class="hljs-string">&#x27;issue&#x27;</span>, <span class="hljs-attr">run</span>: assignToMe },
+  { <span class="hljs-attr">id</span>: <span class="hljs-string">&#x27;nav.inbox&#x27;</span>, <span class="hljs-attr">title</span>: <span class="hljs-string">&#x27;Go to inbox&#x27;</span>, <span class="hljs-attr">keys</span>: <span class="hljs-string">&#x27;g&gt;i&#x27;</span>, <span class="hljs-attr">scope</span>: <span class="hljs-string">&#x27;global&#x27;</span>, <span class="hljs-attr">run</span>: goInbox },
+  { <span class="hljs-attr">id</span>: <span class="hljs-string">&#x27;palette.open&#x27;</span>, <span class="hljs-attr">title</span>: <span class="hljs-string">&#x27;Command palette&#x27;</span>, <span class="hljs-attr">keys</span>: <span class="hljs-string">&#x27;mod+k&#x27;</span>, <span class="hljs-attr">scope</span>: <span class="hljs-string">&#x27;global&#x27;</span>, <span class="hljs-attr">run</span>: openPalette },
+] <span class="hljs-keyword">as</span> <span class="hljs-keyword">const</span> <span class="hljs-keyword">satisfies</span> <span class="hljs-keyword">readonly</span> <span class="hljs-title class_">Command</span>[]</code></pre></figure>
+<p><strong>Accessibility rules</strong> (APG keyboard practice, WCAG 2.1.4, TanStack Hotkeys guides):</p>
+<ol>
+<li>Shortcuts add to Tab and arrow-key access; they never replace it.</li>
+<li>Never bind Caps Lock, Insert or Scroll Lock combinations, or Control+Option on macOS (screen readers own them). Avoid modifier plus Tab, Enter, Space or Escape, Meta plus one key, and browser address bar, reload, find and bookmark keys.</li>
+<li>Single-letter shortcuts need a setting to turn them off, or must work only with focus inside the widget (WCAG 2.1.4). They never fire while typing. Screen readers in browse mode take letter keys; the palette covers that case.</li>
+<li>Show the binding beside the action, in menus and tooltips, with <code>&lt;Kbd&gt;</code>. Set <code>aria-keyshortcuts</code> on the control.</li>
+<li>The palette returns focus where it opened. An action keeps focus on its row so a screen reader announces the result; after a delete, focus moves to the next row.</li>
+<li>Leave the browser&#39;s text-editing keys (<code>Mod+Z</code>, <code>Mod+A</code>, <code>Mod+C</code>) to text fields.</li>
+</ol>
+<h3 id="linear-like-ui-5-zero-electricsql-tanstack-db-against-the-version-policy">5. Zero, ElectricSQL, TanStack DB against the version policy</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Project</th>
+<th>Status on 2026-12-06</th>
+<th>Policy</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Zero (<code>@rocicorp/zero</code>)</td>
+<td><code>1.12.0</code> stable (2026-11-12); <code>1.0.0</code> came out 2026-03-24. Apache-2.0. Needs its own <code>zero-cache</code> server on Postgres logical replication</td>
+<td>Passes. A later spike, as decided</td>
+</tr>
+<tr>
+<td>ElectricSQL</td>
+<td><code>@electric-sql/client</code> <code>1.5.28</code> and sync service <code>1.8.1</code>, both from early September 2026. Nothing released for three months. Apache-2.0</td>
+<td>Passes, but quiet. Watch list</td>
+</tr>
+<tr>
+<td>TanStack DB</td>
+<td><code>latest</code> points at <code>1.0.0-rc.1.7</code> (2026-12-02). The README still says beta</td>
+<td><strong>Fails</strong>: a pre-release on <code>latest</code>, like UI SDK. Wait for 1.0, as decided</td>
+</tr>
+<tr>
+<td>TanStack Hotkeys</td>
+<td><code>0.33.0</code>, beta</td>
+<td><strong>Fails</strong>. Watch list</td>
+</tr>
+</tbody></table></div>
+<p>Two projects point npm <code>latest</code> at a pre-release; never trust the tag alone.</p>
+<h3 id="linear-like-ui-6-what-the-skill-should-say-and-what-a-machine-can-check">6. What the skill should say, and what a machine can check</h3>
+<p>The skill tells the agent:</p>
+<ol>
+<li>Every change is optimistic: <code>variables</code> for one place, else the cache pattern with all three callbacks, the <code>isMutating</code> guard and a rollback toast.</li>
+<li>Never poll. Apply SSE events by the version rule; invalidate lists.</li>
+<li>Loaders call <code>queryClient.query({ ...opts, staleTime: &#39;static&#39; })</code>; components use <code>useSuspenseQuery</code>; intent preload, skeletons, <code>keepPreviousData</code>.</li>
+<li>Every action is a registry command with a palette entry, and frequent ones get a shortcut that follows the six rules.</li>
+<li>Motion: <code>transform</code> and <code>opacity</code>, 150 ms or less.</li>
+</ol>
+<p><strong>Machine checks:</strong></p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Check</th>
+<th>How</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>No polling</td>
+<td>ESLint <code>no-restricted-syntax</code> on <code>Property[key.name=&#39;refetchInterval&#39;]</code></td>
+</tr>
+<tr>
+<td>No deprecated loader APIs</td>
+<td><code>no-restricted-syntax</code> on calls to <code>ensureQueryData</code>, <code>prefetchQuery</code>, <code>fetchQuery</code></td>
+</tr>
+<tr>
+<td><code>onMutate</code> has a rollback</td>
+<td><code>no-restricted-syntax</code>: <code>ObjectExpression:has(&gt; Property[key.name=&#39;onMutate&#39;]):not(:has(&gt; Property[key.name=&#39;onError&#39;]))</code></td>
+</tr>
+<tr>
+<td>Callback order and stable client</td>
+<td><code>@tanstack/eslint-plugin-query</code> (<code>mutation-property-order</code>, <code>exhaustive-deps</code>, <code>stable-query-client</code>, <code>prefer-query-options</code>) and <code>@tanstack/eslint-plugin-router</code></td>
+</tr>
+<tr>
+<td>Registry is sound</td>
+<td>A unit test: unique <code>id</code>, no duplicate key in one scope (platform-resolved, like T3 Code&#39;s <code>shortcutConflictKey</code>), no reserved key from rule 2, every single-letter binding respects the setting</td>
+</tr>
+<tr>
+<td>Palette covers the registry</td>
+<td>A component test: the palette lists every registry <code>title</code></td>
+</tr>
+<tr>
+<td>Push and rollback work</td>
+<td>Playwright, as decided under UI testing: a pushed SSE event updates the page without reload; a mutation answered with 409 rolls back and shows the toast</td>
+</tr>
+<tr>
+<td>No spinner on return</td>
+<td>Playwright: visit A, then B, delay the API, go back to A, and assert A&#39;s content is visible with no <code>role=&quot;progressbar&quot;</code></td>
+</tr>
+</tbody></table></div>
+<p>Lint sees the shape, not the meaning: whether <code>onError</code> restores the right key stays a review item.</p>
+<h3 id="linear-like-ui-reuse-adapt-install-write">Reuse, adapt, install, write</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Label</th>
+<th>Based on</th>
+<th>Profile</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>fast-ui</code> skill (optimistic changes, SSE, cached navigation, motion), with <code>references/sse.md</code> and <code>references/keyboard.md</code></td>
+<td>write</td>
+<td>TanStack Query and Router docs (MIT, ideas and API shapes); Linear references (learn only)</td>
+<td><code>app-ts</code></td>
+</tr>
+<tr>
+<td>Shortcut accessibility rules inside <code>accessible-components</code></td>
+<td>adapt</td>
+<td>APG keyboard practice (W3C license, credit), TanStack Hotkeys guides (MIT, credit)</td>
+<td><code>app-ts</code></td>
+</tr>
+<tr>
+<td>Command registry and palette pattern in the app template</td>
+<td>adapt</td>
+<td>T3 Code <code>keybindings.ts</code> shape (MIT, credit); shadcn <code>command</code> and <code>kbd</code></td>
+<td><code>app-ts</code> (template)</td>
+</tr>
+<tr>
+<td>Lint presets above</td>
+<td>write</td>
+<td>ESLint core <code>no-restricted-syntax</code></td>
+<td><code>app-ts</code></td>
+</tr>
+<tr>
+<td><code>@tanstack/eslint-plugin-query</code>, <code>@tanstack/eslint-plugin-router</code></td>
+<td>install</td>
+<td>TanStack (MIT)</td>
+<td><code>app-ts</code></td>
+</tr>
+<tr>
+<td>Registry test and Playwright cases</td>
+<td>write</td>
+<td>The UI testing decision</td>
+<td><code>app-ts</code>, with <code>@corado-mx/testkit-ui</code></td>
+</tr>
+<tr>
+<td>SSE endpoint guidance (event log, <code>Last-Event-ID</code>, <code>reset</code>, heartbeat, HTTP/2)</td>
+<td>write</td>
+<td>WHATWG spec (CC BY 4.0, credit)</td>
+<td><code>platform</code></td>
+</tr>
+<tr>
+<td>TanStack Hotkeys, TanStack DB, ElectricSQL</td>
+<td>watch</td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Zero</td>
+<td>later spike</td>
+<td>—</td>
+<td>—</td>
+</tr>
+</tbody></table></div>
+<p>Eval: a route that fetches in <code>useEffect</code> with a spinner and <code>refetchInterval</code>, plus a button with no shortcut. A pass has a loader using <code>query(</code>, no <code>refetchInterval</code>, <code>onError</code> beside every <code>onMutate</code>, and a registry entry for the button. Regex graders, each proven on a good and a bad fixture.</p>
+<h3 id="linear-like-ui-unconfirmed">Unconfirmed</h3>
+<ul>
+<li>The deepwiki page itself (HTTP 429). We read its source repository instead.</li>
+<li>Linear&#39;s internals come from outside observers; neither author saw Linear&#39;s code.</li>
+<li>We did not run any code. The <code>context.client</code> signature and <code>queryClient.query()</code> come from the docs at the pinned commit, not from a compile.</li>
+<li>The two TkDodo posts were read through a summary tool, not in full.</li>
+<li>Whether shadcn plans to drop <code>cmdk</code>, and how the control plane&#39;s HTTP stack serves SSE (HTTP/2 and proxy buffering through Tailscale), were not checked.</li>
+</ul>
+</div>
+</details>
+<details class="area" id="ui-testing">
+<summary><span>UI testing strategy</span></summary>
+<div class="area-body">
+<p>We read the official docs and source for Storybook 11, Vitest 5 browser mode, Playwright 1.65, axe, MSW 3, Lighthouse and web-vitals, plus the UI testing parts of five skill collections. The owner&#39;s decisions can all be built with free tools. Three facts shape the design. First, Storybook&#39;s only documented visual testing path is Chromatic, a paid service, so screenshots of stories need our own Playwright loop. Second, our component object models (COMs) take a Playwright <code>Locator</code>, and Vitest browser mode has its own locator type, so the COM check runs in Playwright and not inside the Vitest addon. Third, neither Lighthouse navigation runs nor Lighthouse CI can measure INP, so INP comes from web-vitals inside Playwright.</p>
+<h3 id="ui-testing-sources">Sources</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Source (pinned)</th>
+<th>License</th>
+<th>What we read</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><a rel="noopener" href="https://github.com/storybookjs/storybook/tree/0f90a8bce4096fa46e6e3c28444c06f4a3fd6a76/docs">storybookjs/storybook <code>v11.0.2</code></a></td>
+<td>MIT</td>
+<td>Vitest addon guide, accessibility testing, portable stories (Vitest), CSF 4 API <code>.test</code>, stories in e2e, <code>storybook index</code>, snippets</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/storybookjs/storybook/blob/925c7d74b76dc291e1922eceafefe54af7dc2cde/code/core/src/cli/skills/content/build-test-stories-skill.ts">storybookjs/storybook <code>925c7d7</code></a></td>
+<td>MIT</td>
+<td>Official <code>test-stories</code> skill builder (66 lines)</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/vitest-dev/vitest/blob/fa8530230d0b7845c71b148954c171e1fd03cc85/docs/guide/browser/visual-regression-testing.md">vitest-dev/vitest <code>fa85302</code></a></td>
+<td>MIT</td>
+<td>Visual regression guide in full</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/microsoft/playwright/tree/2cfa0bc6777a4b385a39d02c398738c850f03602/docs/src">microsoft/playwright <code>2cfa0bc</code></a></td>
+<td>Apache-2.0</td>
+<td><code>test-components-js.md</code>, <code>docker.md</code>, <code>accessibility-testing-js.md</code>, <code>test-snapshots-js.md</code>, tags in <code>test-annotations-js.md</code></td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/dequelabs/axe-core-npm/tree/ff3a772dac499478fb0c312c8dbeaceb3dd31562/packages/playwright">dequelabs/axe-core-npm <code>ff3a772</code></a></td>
+<td>MPL-2.0</td>
+<td><code>@axe-core/playwright</code> README</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/mswjs/msw/blob/77c08f3e8e5ae8ac1d1624b62e3b2e39987d2f49/src/sse/sse.ts">mswjs/msw <code>77c08f3</code></a></td>
+<td>MIT</td>
+<td><code>sse()</code> handler source, core exports</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/mswjs/playwright/tree/6aecabf5570cce063963326691b29b8ac7a2f121">mswjs/playwright <code>6aecabf</code></a></td>
+<td>MIT</td>
+<td>README, <code>src/fixture.ts</code></td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/GoogleChrome/lighthouse-ci/blob/947c5790b8e2c29259c65a6cfebfb89432555bc8/docs/configuration.md">GoogleChrome/lighthouse-ci <code>947c579</code></a></td>
+<td>Apache-2.0</td>
+<td><code>assert</code> and <code>upload</code> sections</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/GoogleChrome/lighthouse/blob/v13.7.0/docs/user-flows.md">GoogleChrome/lighthouse <code>v13.7.0</code></a></td>
+<td>Apache-2.0</td>
+<td>Mode table in <code>user-flows.md</code></td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/GoogleChrome/web-vitals/blob/94b3b4bced9d63b4ff6bfb8290bf1f505daa00bb/README.md">GoogleChrome/web-vitals <code>94b3b4b</code></a></td>
+<td>Apache-2.0</td>
+<td><code>reportAllChanges</code>, thresholds, browser support</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/lost-pixel/lost-pixel/tree/f08221fc2a82125df56177c2363185a886bea73a">lost-pixel/lost-pixel <code>f08221f</code></a></td>
+<td>MIT</td>
+<td>README; repo archived 2026-04-22</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/reg-viz/reg-suit/tree/5c09c8eb1e356d7e8145e5850e6de17b2b25a5a0">reg-viz/reg-suit <code>5c09c8e</code></a></td>
+<td>MIT</td>
+<td>README plugin list</td>
+</tr>
+<tr>
+<td>BackstopJS (npm 6.3.25)</td>
+<td>MIT</td>
+<td>Registry metadata only</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/petrkindlmann/qa-skills/tree/5087a3461d49da76b1e794d9b0bfbd23f38dc75b/skills/visual-testing">petrkindlmann/qa-skills <code>5087a34</code></a></td>
+<td>MIT</td>
+<td><code>visual-testing</code> SKILL.md and <code>recipes.md</code>; headings of <code>accessibility-testing</code>, <code>performance-testing</code>, <code>cross-browser-testing</code></td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/testdino-hq/playwright-skill/blob/301af1e4f068147251832e9c8c85935c1a23d46a/core/websockets-and-realtime.md">testdino-hq/playwright-skill <code>301af1e</code></a></td>
+<td>MIT</td>
+<td>SSE section</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/currents-dev/playwright-best-practices-skill/blob/0b75b5835a87de1fdd202ba965f3bc5a27738fdf/playwright-best-practices/browser-apis/websockets.md">currents-dev/playwright-best-practices-skill <code>0b75b58</code></a></td>
+<td>MIT</td>
+<td>SSE section (grep only)</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/voidmatcha/e2e-skills/blob/92b23c0f6c3edacd767f28775b6ddaefb842e97b/skills/playwright-test-generator/test-authoring-memo.md">voidmatcha/e2e-skills <code>92b23c0</code></a></td>
+<td>Apache-2.0</td>
+<td>Failure-path classes, via <code>testing-and-qa.md</code></td>
+</tr>
+</tbody></table></div>
+<p>Versions come from the npm registry on 2026-12-06:</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Package</th>
+<th>Version</th>
+<th>Published</th>
+<th>Policy</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>storybook</code>, <code>@storybook/addon-vitest</code>, <code>@storybook/addon-a11y</code></td>
+<td>11.0.2</td>
+<td>2026-12-03</td>
+<td>Passes once 3 days have passed (after 13:03 UTC on 2026-12-06)</td>
+</tr>
+<tr>
+<td><code>vitest</code>, <code>@vitest/browser-playwright</code></td>
+<td>5.1.2</td>
+<td>2026-11-25</td>
+<td>Passes</td>
+</tr>
+<tr>
+<td><code>@playwright/test</code> and image <code>mcr.microsoft.com/playwright:v1.65.2-noble</code></td>
+<td>1.65.2</td>
+<td>2026-12-01</td>
+<td>Passes</td>
+</tr>
+<tr>
+<td><code>axe-core</code>, <code>@axe-core/playwright</code></td>
+<td>4.14.1</td>
+<td>2026-11-16, 2026-11-24</td>
+<td>Passes. MPL-2.0: fine as a dependency, but do not copy its text</td>
+</tr>
+<tr>
+<td><code>msw</code></td>
+<td>3.0.9</td>
+<td>2026-12-05</td>
+<td><strong>Fails.</strong> Pin 3.0.8 (2026-11-26)</td>
+</tr>
+<tr>
+<td><code>msw-storybook-addon</code></td>
+<td>3.0.3</td>
+<td>2026-10</td>
+<td>Passes; peer range includes Storybook 11</td>
+</tr>
+<tr>
+<td><code>@msw/playwright</code></td>
+<td>0.7.0</td>
+<td>2026-09-28</td>
+<td><strong>Flag</strong>: a 0.x line, and it cannot stream SSE (see Q5)</td>
+</tr>
+<tr>
+<td><code>lighthouse</code> / <code>@lhci/cli</code></td>
+<td>13.7.0 / 0.16.1</td>
+<td>2026-12-02 / 2026-11-11</td>
+<td>Passes; <code>@lhci/cli</code> has never had a 1.0 release</td>
+</tr>
+<tr>
+<td><code>web-vitals</code></td>
+<td>6.2.3</td>
+<td>2026-10-05</td>
+<td>Passes</td>
+</tr>
+</tbody></table></div>
+<h3 id="ui-testing-findings">Findings</h3>
+<h4 id="ui-testing-1-public-collections">1. Public collections</h4>
+<ul>
+<li><strong>Storybook&#39;s official skills</strong> (MIT) include <code>test-stories</code>. It runs the Vitest addon, fixes only the accessibility violations the change caused, asks before changing a design to fix contrast, and never lowers the accessibility test level. These skills are installed by Storybook, so <strong>install them; do not copy them</strong>.</li>
+<li><strong>Playwright</strong> ships a <code>playwright-component-testing</code> skill through <code>npx playwright init-skills</code>. Its new stable <code>mount(storyId)</code> fixture opens a story gallery that you write yourself and returns a <code>Locator</code>. Its stories are <code>*.story.tsx</code> files, not Storybook CSF. <strong>Install it; learn from it.</strong></li>
+<li><strong>petrkindlmann <code>visual-testing</code></strong> (MIT) says the same as we found: Lost Pixel is archived, and you can capture Storybook stories with Playwright without Chromatic (<code>recipes.md</code>). Its tool table points mostly to paid services. <strong>Learn only.</strong></li>
+<li><strong>testdino <code>websockets-and-realtime.md</code></strong> (MIT) says that <code>route.fulfill</code> &quot;returns a streaming response&quot; for SSE. That is not true: the whole body is sent at once, the connection closes, and <code>EventSource</code> reconnects. Currents uses the same pattern. <strong>Treat it as an anti-pattern.</strong></li>
+<li><strong>voidmatcha memo</strong> (Apache-2.0): &quot;rollback after rejection&quot; and &quot;pending state&quot; are already in the always-loaded failure classes. <strong>Reuse it</strong> (already planned).</li>
+<li>Anthropic&#39;s <code>webapp-testing</code> waits for <code>networkidle</code>. Avoid it (already noted in <code>testing-and-qa.md</code>).</li>
+</ul>
+<p>No collection covers COM-against-every-story, SSE push without reload, or INP budgets. Those parts are ours to write.</p>
+<h4 id="ui-testing-2-stories-as-browser-tests-and-a-com-against-every-story">2. Stories as browser tests, and a COM against every story</h4>
+<ul>
+<li><code>@storybook/addon-vitest</code> turns every story with the <code>test</code> tag into a Vitest browser test (Chromium via Playwright). It renders the story and runs its <code>play</code> function. Add the <code>projects</code> entry <code>storybook</code> and run <code>vitest --project=storybook</code>.</li>
+<li><code>initialGlobals</code> in <code>storybookTest()</code> pins a global for a whole project. One project per theme (light, dark) tests every story in both. This is documented.</li>
+<li>CSF 4 factories (<code>preview.meta</code>, <code>meta.story</code>) are stable. <code>Story.test()</code> is <strong>experimental</strong>, so keep assertions in <code>play</code> for now.</li>
+<li>Portable stories (<code>composeStories</code>, <code>Story.run()</code>) work for React, but Storybook now recommends the addon instead.</li>
+<li><strong>COM fit.</strong> A COM takes a Playwright <code>Locator</code>, while Vitest browser mode uses <code>vitest/browser</code> locators. So run COMs in a Playwright project over the built Storybook:<ol>
+<li><code>storybook build</code>, then <code>storybook index -o stories.json</code>, which lists each story&#39;s <code>id</code>, <code>title</code> and <code>tags</code>.</li>
+<li>For each COM, its static <code>storyTitle</code> selects its stories.</li>
+<li>For each story, open <code>iframe.html?id=&lt;id&gt;&amp;viewMode=story</code>, build the COM on <code>#storybook-root</code>, then call <code>rendered()</code>, check keyboard reachability and take the screenshot.</li>
+<li>A coverage check fails when a story title has no COM, or a COM matches no story. That is the drift check.</li>
+</ol>
+</li>
+</ul>
+<figure class="code"><figcaption><span>TypeScript</span><button type="button" class="copy" aria-label="Copy TypeScript code">Copy</button></figcaption><pre><code class="hljs"><span class="hljs-comment">// test/functional/stories.spec.ts</span>
+<span class="hljs-keyword">for</span> (<span class="hljs-keyword">const</span> <span class="hljs-title class_">Com</span> <span class="hljs-keyword">of</span> allComs) <span class="hljs-keyword">for</span> (<span class="hljs-keyword">const</span> story <span class="hljs-keyword">of</span> <span class="hljs-title function_">storiesByTitle</span>(<span class="hljs-title class_">Com</span>.<span class="hljs-property">storyTitle</span>)) {
+  <span class="hljs-title function_">test</span>(<span class="hljs-string">`<span class="hljs-subst">${story.id}</span> @regression`</span>, <span class="hljs-title function_">async</span> ({ page }) =&gt; {
+    <span class="hljs-keyword">await</span> page.<span class="hljs-title function_">goto</span>(<span class="hljs-string">`/iframe.html?id=<span class="hljs-subst">${story.id}</span>&amp;viewMode=story`</span>);
+    <span class="hljs-keyword">const</span> com = <span class="hljs-keyword">new</span> <span class="hljs-title class_">Com</span>(page.<span class="hljs-title function_">locator</span>(<span class="hljs-string">&#x27;#storybook-root&#x27;</span>));
+    <span class="hljs-keyword">await</span> com.<span class="hljs-title function_">rendered</span>();
+    <span class="hljs-keyword">await</span> <span class="hljs-title function_">expectKeyboardReachable</span>(page, com.<span class="hljs-title function_">actions</span>());
+    <span class="hljs-keyword">await</span> <span class="hljs-title function_">expect</span>(page.<span class="hljs-title function_">locator</span>(<span class="hljs-string">&#x27;#storybook-root&#x27;</span>)).<span class="hljs-title function_">toHaveScreenshot</span>(<span class="hljs-string">`<span class="hljs-subst">${story.id}</span>.png`</span>);
+  });
+}</code></pre></figure>
+<ul>
+<li>Alternative to spike: a Playwright <code>mount</code> gallery that loads Storybook CSF through <code>composeStories</code>. That would give one runner and no static build, but nobody has documented it.</li>
+</ul>
+<h4 id="ui-testing-3-accessibility-and-keyboard-reachability">3. Accessibility and keyboard reachability</h4>
+<ul>
+<li><strong>Stories:</strong> <code>@storybook/addon-a11y</code> with <code>parameters.a11y.test = &#39;error&#39;</code> in <code>preview.ts</code> fails Vitest on any violation. <code>&#39;todo&#39;</code> only warns, and <code>&#39;off&#39;</code> is &quot;only&quot; for anti-pattern demos. The addon turns off axe&#39;s <code>region</code> rule for stories. This covers &quot;axe on every story&quot; without a second scan in Playwright.</li>
+<li><strong>Pages:</strong> one <code>@axe-core/playwright</code> fixture, <code>withTags([&#39;wcag2a&#39;,&#39;wcag2aa&#39;,&#39;wcag21a&#39;,&#39;wcag21aa&#39;,&#39;wcag22aa&#39;])</code>, applied to every page test. Attach the full results with <code>testInfo.attach</code>. Allow known issues only through Playwright&#39;s documented fingerprint snapshot (rule id and targets), never a snapshot of the whole <code>violations</code> array. Report <code>incomplete</code> results; do not drop them.</li>
+<li><strong>Keyboard:</strong> no tool proves that every action is reachable. Each COM exposes <code>actions()</code>, a list of named <code>Locator</code>s. The helper presses Tab from the root until it has focused every action or has gone around twice, then fails and names the actions it never reached. Owner decision: every action also has a shortcut. Test each shortcut once through the ⌘K palette COM.</li>
+</ul>
+<figure class="code"><figcaption><span>TypeScript</span><button type="button" class="copy" aria-label="Copy TypeScript code">Copy</button></figcaption><pre><code class="hljs"><span class="hljs-keyword">export</span> <span class="hljs-keyword">async</span> <span class="hljs-keyword">function</span> <span class="hljs-title function_">expectKeyboardReachable</span>(<span class="hljs-params"><span class="hljs-attr">page</span>: <span class="hljs-title class_">Page</span>, <span class="hljs-attr">actions</span>: <span class="hljs-title class_">NamedLocator</span>[]</span>) {
+  <span class="hljs-keyword">const</span> unseen = <span class="hljs-keyword">new</span> <span class="hljs-title class_">Map</span>(actions.<span class="hljs-title function_">map</span>(<span class="hljs-function">(<span class="hljs-params">a</span>) =&gt;</span> [a.<span class="hljs-property">name</span>, a.<span class="hljs-property">locator</span>]));
+  <span class="hljs-keyword">for</span> (<span class="hljs-keyword">let</span> i = <span class="hljs-number">0</span>; i &lt; <span class="hljs-variable constant_">MAX_TABS</span> &amp;&amp; unseen.<span class="hljs-property">size</span>; i++) {
+    <span class="hljs-keyword">await</span> page.<span class="hljs-property">keyboard</span>.<span class="hljs-title function_">press</span>(<span class="hljs-string">&#x27;Tab&#x27;</span>);
+    <span class="hljs-keyword">for</span> (<span class="hljs-keyword">const</span> [name, loc] <span class="hljs-keyword">of</span> unseen) <span class="hljs-keyword">if</span> (<span class="hljs-keyword">await</span> loc.<span class="hljs-title function_">evaluate</span>(<span class="hljs-function">(<span class="hljs-params">el</span>) =&gt;</span> el === <span class="hljs-variable language_">document</span>.<span class="hljs-property">activeElement</span>)) unseen.<span class="hljs-title function_">delete</span>(name);
+  }
+  <span class="hljs-title function_">expect</span>([...unseen.<span class="hljs-title function_">keys</span>()], <span class="hljs-string">&#x27;actions never reached by Tab&#x27;</span>).<span class="hljs-title function_">toEqual</span>([]);
+}</code></pre></figure>
+<h4 id="ui-testing-4-free-visual-regression">4. Free visual regression</h4>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Verdict</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Playwright <code>toHaveScreenshot</code> in <code>mcr.microsoft.com/playwright:v1.65.2-noble</code></td>
+<td><strong>Recommended.</strong> Mature. Turns off animations and hides the caret by default. Supports <code>stylePath</code>, <code>mask</code> and <code>snapshotPathTemplate</code>. The same runner covers stories and pages</td>
+</tr>
+<tr>
+<td>Vitest <code>toMatchScreenshot</code></td>
+<td>Works, with a stable-screenshot retry loop and pluggable comparators. Its guide calls a self-hosted container &quot;complex&quot;, and running it in the container needs <code>connectOptions.wsEndpoint</code> to a <code>playwright run-server</code> (not yet tried)</td>
+</tr>
+<tr>
+<td>Lost Pixel OSS</td>
+<td>Repo archived 2026-04-22; last npm release 2024-11. Reject</td>
+</tr>
+<tr>
+<td>reg-suit</td>
+<td>Compares only and needs a capture tool. Baselines go to S3 or GCS. Reject</td>
+</tr>
+<tr>
+<td>BackstopJS</td>
+<td>Last npm release 2024-09. Its own config format. Reject</td>
+</tr>
+<tr>
+<td>Chromatic, Percy, Argos cloud</td>
+<td>Paid SaaS. Out of scope</td>
+</tr>
+</tbody></table></div>
+<p>How to make screenshots deterministic:</p>
+<ul>
+<li>Run captures <strong>only</strong> in the pinned container, with <code>--ipc=host --init</code>. Run it as a CI job image or as <code>run-server</code> with <code>PW_TEST_CONNECT_WS_ENDPOINT</code> for local runs. CI fails when the image tag and <code>@playwright/test</code> versions differ.</li>
+<li>Self-host the fonts in the app and <code>await document.fonts.ready</code> inside <code>rendered()</code>.</li>
+<li>Freeze time with <code>page.clock.setFixedTime</code>. Use fixed data from MSW handlers.</li>
+<li>A <code>screenshot.css</code> passed through <code>stylePath</code> hides carets and spinners.</li>
+<li>Baselines: Chromium only, with the platform in the file name. Commit them to the repo; use Git LFS once the total passes about 50 MB.</li>
+</ul>
+<p>Review flow on a PR:</p>
+<ol>
+<li>A failing check uploads the Playwright HTML report as an artifact. It shows expected, actual and diff images, with a slider.</li>
+<li>To accept a change, a person runs a <code>workflow_dispatch</code> &quot;update screenshots&quot; job (or adds a label). It runs <code>--update-snapshots=changed</code> in the container and pushes a bot commit to the PR branch. Never on <code>main</code>. This is Vitest&#39;s documented flow.</li>
+<li>Reviewers see the PNG changes in GitHub&#39;s image diff view.</li>
+<li>A script fails when a PNG has no test, because neither runner deletes old screenshots.</li>
+</ol>
+<h4 id="ui-testing-5-sse-pushes-and-optimistic-rollback">5. SSE pushes and optimistic rollback</h4>
+<ul>
+<li><strong>MSW 3 has <code>sse()</code></strong> with <code>client.send({ data })</code>, served through the browser worker. In a story, a module-level controller keeps the <code>client</code> so that <code>play</code> can push an event and then assert the change. Using it through <code>msw-storybook-addon</code> has not been tested.</li>
+<li><strong><code>@msw/playwright</code> cannot stream SSE.</strong> Its fixture fulfills <code>page.route</code> with <code>await response.arrayBuffer()</code>, so an open stream never resolves.</li>
+<li><strong>Playwright E2E, real stack:</strong> change the data through the API from a second request context, then assert the UI updated. Prove there was no reload: count <code>framenavigated</code> events on the main frame after <code>goto</code>, and check that a <code>window</code> marker set after load survives. Prove there was no polling: count list-endpoint requests after the first load, which must be 0.</li>
+<li><strong>Playwright with mocks only:</strong> hold the SSE <code>route</code> open until the test releases one event. The response has <code>retry: 100</code> and one <code>data:</code> line. <code>EventSource</code> then reconnects and waits again. This idea is ours and has not been run yet.</li>
+<li><strong>Optimistic rollback:</strong> hold the mutation&#39;s response behind a gate. Assert the optimistic state, release a 409, then assert the old value came back <strong>and</strong> a <code>role=&quot;alert&quot;</code> or <code>status</code> message is visible. Use the same gate pattern in a story (an MSW <code>http.patch</code> handler that awaits the gate) and in E2E (<code>page.route</code>).</li>
+</ul>
+<figure class="code"><figcaption><span>TypeScript</span><button type="button" class="copy" aria-label="Copy TypeScript code">Copy</button></figcaption><pre><code class="hljs"><span class="hljs-keyword">const</span> gate = <span class="hljs-title function_">deferred</span>();
+<span class="hljs-keyword">await</span> page.<span class="hljs-title function_">route</span>(<span class="hljs-string">&#x27;**/api/issues/*&#x27;</span>, <span class="hljs-title function_">async</span> (r) =&gt; { <span class="hljs-keyword">await</span> gate.<span class="hljs-property">promise</span>; <span class="hljs-keyword">await</span> r.<span class="hljs-title function_">fulfill</span>({ <span class="hljs-attr">status</span>: <span class="hljs-number">409</span>, <span class="hljs-attr">json</span>: { <span class="hljs-attr">code</span>: <span class="hljs-string">&#x27;conflict&#x27;</span> } }); });
+<span class="hljs-keyword">await</span> issue.<span class="hljs-title function_">setStatus</span>(<span class="hljs-string">&#x27;Done&#x27;</span>);
+<span class="hljs-keyword">await</span> expect.<span class="hljs-title function_">poll</span>(<span class="hljs-function">() =&gt;</span> issue.<span class="hljs-title function_">status</span>()).<span class="hljs-title function_">toBe</span>(<span class="hljs-string">&#x27;Done&#x27;</span>);     <span class="hljs-comment">// optimistic</span>
+gate.<span class="hljs-title function_">resolve</span>();
+<span class="hljs-keyword">await</span> expect.<span class="hljs-title function_">poll</span>(<span class="hljs-function">() =&gt;</span> issue.<span class="hljs-title function_">status</span>()).<span class="hljs-title function_">toBe</span>(<span class="hljs-string">&#x27;Todo&#x27;</span>);     <span class="hljs-comment">// rolled back</span>
+<span class="hljs-keyword">await</span> <span class="hljs-title function_">expect</span>(page.<span class="hljs-title function_">getByRole</span>(<span class="hljs-string">&#x27;alert&#x27;</span>)).<span class="hljs-title function_">toContainText</span>(<span class="hljs-string">&#x27;not saved&#x27;</span>);</code></pre></figure>
+<h4 id="ui-testing-6-inp-lighthouse-release-gate-browser-matrix">6. INP, Lighthouse, release gate, browser matrix</h4>
+<ul>
+<li><strong>Lighthouse navigation mode has no interactions, and timespan mode gives no score</strong> (<code>user-flows.md</code>). Lighthouse CI runs navigation only. So INP cannot come from LHCI.</li>
+<li><strong>INP:</strong> a nightly Playwright <code>perf</code> project runs against a production build. It injects the <code>web-vitals</code> IIFE with <code>addInitScript</code>, calls <code>onINP(cb, { reportAllChanges: true })</code>, then runs the actions tagged <code>@perf</code> from the COMs. It sets the page hidden to finalize the value, takes the median of 5 runs, and fails when the value is 200 ms or more. <code>INPThresholds</code> is <code>[200, 500]</code>. <code>onINP</code> now works in Chromium, Firefox and Safari. Chromium also gets 4x CPU throttling through CDP <code>Emulation.setCPUThrottlingRate</code>, because CI hardware gives optimistic numbers.</li>
+<li><strong>Lighthouse CI:</strong> <code>lhci autorun</code> with <code>upload.target: &#39;filesystem&#39;</code>. The default <code>temporary-public-storage</code> makes reports public to anyone with the link. Use <code>error</code>-level assertions (<code>categories:performance</code> minScore, LCP, CLS, <code>total-blocking-time</code> as the lab stand-in for INP). <code>error</code> makes the run exit non-zero.</li>
+<li><strong>Blocking the release:</strong> a failed nightly cannot block anything by itself. Make <code>perf</code> and <code>lhci</code> required jobs in the release workflow, run on the release candidate commit. Nightly runs the same jobs to warn early. This belongs in <code>release-train</code>.</li>
+<li><strong>Matrix:</strong> pull requests run Chromium only (Vitest stories, the COM/story project, E2E <code>@smoke</code>). Nightly runs <code>@regression</code>, <code>@probe</code> and the story project in Chromium, Firefox and WebKit, as three Playwright projects. Visual baselines stay Chromium only, or the baseline count triples. Cost: about three times the Chromium nightly time. Standard GitHub-hosted runners are free for public repos; private repos use Linux minutes.</li>
+</ul>
+<h4 id="ui-testing-7-what-the-skill-should-say-and-what-a-machine-can-check">7. What the skill should say, and what a machine can check</h4>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Machine check</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Every exported component has a stories file covering its states</td>
+<td>Script: exports of <code>packages/ui</code> against <code>*.stories.tsx</code></td>
+</tr>
+<tr>
+<td>Every story title has a COM, and every COM has a story</td>
+<td>Script over <code>storybook index</code> JSON and the COM registry</td>
+</tr>
+<tr>
+<td><code>a11y.test: &#39;error&#39;</code> is set globally</td>
+<td>Grep <code>preview.ts</code>. <code>&#39;off&#39;</code> needs a <code>a11y-off:</code> reason comment. <code>&#39;todo&#39;</code> only from an allowlist with a ticket and an expiry date</td>
+</tr>
+<tr>
+<td>Every E2E spec has exactly one tag: <code>@smoke</code>, <code>@regression</code> or <code>@probe</code></td>
+<td><code>playwright test --list --reporter=json</code>, then a check</td>
+</tr>
+<tr>
+<td>No sleeps and no <code>networkidle</code></td>
+<td><code>eslint-plugin-playwright</code> <code>no-wait-for-timeout</code>, <code>no-networkidle</code></td>
+</tr>
+<tr>
+<td>Screenshots come from the container only</td>
+<td>Image tag matches <code>@playwright/test</code>. Baseline PNGs change only in bot commits</td>
+</tr>
+<tr>
+<td>No orphan baselines</td>
+<td>Script</td>
+</tr>
+<tr>
+<td>Lighthouse reports are never public</td>
+<td>Doctor check: <code>upload.target</code> is not <code>temporary-public-storage</code></td>
+</tr>
+<tr>
+<td>INP &lt; 200 ms, Lighthouse assertions pass</td>
+<td>Required release jobs</td>
+</tr>
+<tr>
+<td>Realtime and rollback cases exist for every optimistic mutation and SSE topic</td>
+<td>Review only. The test reviewer asks for the gate pattern</td>
+</tr>
+</tbody></table></div>
+<h3 id="ui-testing-reuse-adapt-install-write">Reuse, adapt, install, write</h3>
+<p>Profile: <strong><code>app-ts</code></strong> for all of it.</p>
+<ul>
+<li><strong>Install:</strong> Storybook&#39;s official skills (they come with Storybook 11), Playwright&#39;s <code>init-skills</code> (<code>playwright-component-testing</code>), <code>@storybook/addon-vitest</code>, <code>@storybook/addon-a11y</code>, <code>msw-storybook-addon</code>, <code>@axe-core/playwright</code>, <code>@lhci/cli</code>, <code>web-vitals</code>, and the official Playwright image. Pin every version.</li>
+<li><strong>Reuse with credit:</strong> the voidmatcha failure classes (Apache-2.0, already planned). Playwright&#39;s axe fingerprint function from <code>accessibility-testing-js.md</code> (Apache-2.0). Vitest&#39;s update-screenshots workflow design (MIT), rewritten for Playwright.</li>
+<li><strong>Adapt:</strong> petrkindlmann&#39;s &quot;Storybook without Chromatic&quot; recipe (MIT), turned into the index-driven loop.</li>
+<li><strong>Write:</strong><ul>
+<li>A new <code>ui-testing</code> skill, under 300 lines, with references <code>stories-and-coms.md</code>, <code>visual.md</code>, <code>realtime-and-optimistic.md</code> and <code>performance-budget.md</code>.</li>
+<li>Helpers in <code>@corado-mx/testkit-ui</code>: <code>expectKeyboardReachable</code>, the <code>deferred</code> gate, <code>noReload</code>, the axe fixture and <code>measureInp</code>.</li>
+<li>The coverage, tag, a11y-level, orphan-baseline and image-pin checks, run by <code>atelier doctor</code>.</li>
+<li>Extend <code>testing-strategy</code> with one row pointing to <code>ui-testing</code>. It currently excludes page models.</li>
+</ul>
+</li>
+</ul>
+<h3 id="ui-testing-unconfirmed">Unconfirmed</h3>
+<ul>
+<li>The Vitest browser provider connecting to <code>playwright run-server</code> in the container.</li>
+<li>An MSW <code>sse()</code> handler through <code>msw-storybook-addon</code> 3.0.3 with MSW 3.0.8.</li>
+<li>The held-route SSE pattern with <code>retry:</code> reconnects. Apps that wrap <code>fetch</code> instead of <code>EventSource</code> may not reconnect.</li>
+<li>How WebKit handles Tab focus on links in Playwright on Linux. The keyboard helper may need a WebKit-only setting.</li>
+<li><code>#storybook-root</code> as the story root id in Storybook 11. Seen in older docs; not re-read in v11.</li>
+<li>The nightly matrix cost for private repos. Not measured.</li>
+</ul>
+</div>
+</details>
+<details class="area" id="generative-ui">
+<summary><span>Generative UI</span></summary>
+<div class="area-body">
+<p>Generative UI means a model picks which of our components to show in an answer and fills their props. Owner rules: the model composes only <code>@corado-mx/ui</code> components, every prop passes a zod schema, it never emits HTML, and a streamed answer shows first content in under 1 s. This file adds to <a href="#openui">OpenUI</a> and <a href="#ui-sdk-and-guidelines">UI SDK and UI guidelines</a>. Nothing is adopted. It prepares a spike.</p>
+<h3 id="generative-ui-sources">Sources</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Source (commit or tag read)</th>
+<th>License</th>
+<th>What we read</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><a rel="noopener" href="https://github.com/vercel/ai/tree/768cd3ac4d4940cfe989a32d48dd3701d2ab835e">vercel/ai</a> (<code>ai</code> 7.1.1, <code>@ai-sdk/react</code> 4.0.196, <code>@ai-sdk/rsc</code> 3.0.191)</td>
+<td>Apache-2.0</td>
+<td>Docs: <code>04-generative-user-interfaces</code>, <code>03-chatbot-tool-usage</code> (parts), <code>03-chatbot-message-persistence</code> (validation), <code>08-object-generation</code>, <code>17-mcp-apps</code> (top), <code>05-ai-sdk-rsc/01-overview</code>. Source: <code>parse-tool-call.ts</code>, the tool-part types in <code>ui-messages.ts</code>, tool typing, the <code>ai/test</code> exports, the peer dependencies</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/thesysdev/openui/tree/92307648fdb8ff353349eebf9ea90f199c1df0b1">thesysdev/openui</a></td>
+<td>MIT</td>
+<td>Same commit as <code>openui.md</code>. New: <code>spec/language.md</code> sections 4 (streaming), 8.2 and 8.4 (errors, validation), 10 (client checklist); grep of <code>spec/prompt.md</code></td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/vercel-labs/json-render/tree/bd7e2b8f187764626ab9908b82a93b753e558f29">vercel-labs/json-render</a> (0.23.2)</td>
+<td>Apache-2.0</td>
+<td><code>README.md</code> in full; <code>schema.ts</code> <code>validate()</code>; the component lookup in <code>react/src/renderer.tsx</code>; peer dependencies</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/google/A2UI/tree/aaf3b14ece0688a1818bd968cf2991ed85899d8e">google/A2UI</a> (<code>@a2ui/react</code> 0.17.0)</td>
+<td>Apache-2.0</td>
+<td>First 80 lines of <code>README.md</code>, <code>specification/versions.json</code>, <code>catalogs/README.md</code>, the file lists</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/modelcontextprotocol/ext-apps/tree/87bcdc8cb626d214917f7485595169d1540db61d">modelcontextprotocol/ext-apps</a> (2.0.4)</td>
+<td>Apache-2.0, with older parts still MIT (license transition)</td>
+<td><code>LICENSE</code> header, first 40 lines of <code>README.md</code></td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/MCP-UI-Org/mcp-ui/tree/2b10490910943640deeb2d9012ad417d4c0e9025">MCP-UI-Org/mcp-ui</a></td>
+<td>Apache-2.0</td>
+<td>README lines about MCP Apps</td>
+</tr>
+<tr>
+<td><a rel="noopener" href="https://github.com/CopilotKit/CopilotKit/tree/bd8b22b29fddae1132198838da577115eac9cfbc">CopilotKit/CopilotKit</a> (1.91.0)</td>
+<td>MIT</td>
+<td>First 60 lines of <code>README.md</code></td>
+</tr>
+<tr>
+<td>npm registry and GitHub API, 2026-12-06</td>
+<td>not pinned</td>
+<td>versions, dates, dist-tags, release counts, licenses (also <code>@assistant-ui/react</code>, <code>@tambo-ai/react</code>, <code>@ag-ui/core</code>, <code>zod</code>)</td>
+</tr>
+</tbody></table></div>
+<h3 id="generative-ui-1-vercel-ai-sdk-ui-today">1. Vercel AI SDK UI today</h3>
+<p><strong>The pattern is &quot;tools are components&quot;.</strong> The server passes tools with zod <code>inputSchema</code> to <code>streamText</code>. The client&#39;s <code>useChat</code> gets <code>message.parts</code>. A call to tool <code>x</code> arrives as a part of type <code>tool-x</code>, and the app maps that type to a component. Unknown or invalid calls arrive as <code>dynamic-tool</code> parts.</p>
+<p><strong>Typed parts.</strong> <code>InferUITools&lt;typeof tools&gt;</code> types each part&#39;s <code>input</code> and <code>output</code> from the zod schemas. A tool may also declare <code>outputSchema</code>. A part moves through states: <code>input-streaming</code>, <code>input-available</code>, <code>approval-requested</code>, <code>approval-responded</code>, <code>output-available</code>, <code>output-error</code>, <code>output-denied</code>. The docs say to handle all of them, even for tools without approval.</p>
+<p><strong>Streaming partial objects.</strong> During <code>input-streaming</code>, <code>part.input</code> is a <code>DeepPartial</code> of the schema and is not validated. The stream sends <code>tool-input-start</code> (with the tool name) before any argument text, so the app can draw that component&#39;s skeleton early. <code>useObject</code> streams one partial object outside chat; it is also exported as <code>experimental_useObject</code>.</p>
+<p><strong>Validation.</strong> Tool input is checked against the zod schema before <code>execute</code> runs (<code>parse-tool-call.ts</code>). If the tool name is unknown or the input fails, the SDK does not throw. It emits a tool call marked <code>invalid: true</code>, which becomes an error part. The error goes back to the model on the next step, so it can correct itself. An optional <code>repairToolCall</code> hook can rewrite a bad call. On the server, <code>validateUIMessages({ messages, tools })</code> checks stored or client-sent messages before they reach the model.</p>
+<p><strong>RSC <code>streamUI</code>.</strong> <code>@ai-sdk/rsc</code> still ships with v7 (3.0.191), but its docs mark it experimental and point to AI SDK UI for production, with a migration guide. Do not use it.</p>
+<p><strong>Also in v7.</strong> <code>@ai-sdk/mcp</code> and <code>@ai-sdk/react</code> can host MCP Apps (HTML in a sandboxed iframe). Tool approval is set with <code>toolApproval</code> on <code>streamText</code>; <code>needsApproval</code> on a tool is deprecated.</p>
+<h3 id="generative-ui-2-openui-changes-since-openuimd">2. OpenUI: changes since <code>openui.md</code></h3>
+<p>No version change. <code>main</code> is still at <code>92307648</code> (2026-12-06 23:41 UTC). <code>lang-core</code> and <code>react-lang</code> are still 1.2.1 (2026-12-04); <code>react-ui</code> is 0.20.3. New facts from the parts we had not read:</p>
+<ul>
+<li>Props are checked against JSON Schema generated from zod, not by zod at run time. zod refinements (<code>.refine</code>, <code>.transform</code>) do not reach the check.</li>
+<li>Recovery is by rule: an unknown component is dropped; a bad optional prop is removed; a bad required prop drops the component. Enum checks wait for the end of the stream. A renderer that throws keeps the last good render.</li>
+<li>The client must &quot;not let generated content crash the host&quot; and should offer a hook for unknown components.</li>
+<li>Programs can run queries and mutations against the app&#39;s tools, but not while streaming.</li>
+</ul>
+<h3 id="generative-ui-3-other-approaches">3. Other approaches</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Approach</th>
+<th>Version, license</th>
+<th>Fit for us</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Vercel <code>json-render</code></td>
+<td>0.23.2, Apache-2.0, Vercel Labs</td>
+<td>Closest to the owner rules: a zod catalog of our components, a flat JSON spec, streamed as RFC 6902 patches, works with AI SDK. But 0.x, and its <code>Renderer</code> does not validate props; the app must call <code>catalog.validate()</code></td>
+</tr>
+<tr>
+<td>Google A2UI</td>
+<td>protocol v1.0 &quot;current&quot;; <code>@a2ui/react</code> 0.17.0, Apache-2.0</td>
+<td>Built for remote or third-party agents across a trust boundary. JSON catalogs, React renderer. More protocol than one app needs. A good reference for the trust model</td>
+</tr>
+<tr>
+<td>MCP Apps (<code>ext-apps</code>) and MCP-UI</td>
+<td>2.0.4 and <code>@mcp-ui/client</code> 7.1.1, Apache-2.0</td>
+<td>The server sends HTML that runs in a sandboxed iframe. It breaks &quot;never arbitrary HTML&quot; inside our apps. Relevant only if we expose our tools to Claude or ChatGPT. MCP-UI is now an SDK for MCP Apps</td>
+</tr>
+<tr>
+<td>CopilotKit (with AG-UI)</td>
+<td>1.91.0, MIT</td>
+<td>A full agent front end with its own runtime and protocol, and a paid tier in the README. It overlaps AI SDK. Too much stack for one feature</td>
+</tr>
+<tr>
+<td>assistant-ui</td>
+<td>0.15.38, MIT</td>
+<td>Chat UI parts on top of AI SDK. 0.x. Maybe later for chat chrome, not for the catalog</td>
+</tr>
+<tr>
+<td>Tambo</td>
+<td>1.4.0, MIT</td>
+<td>Registers components with zod schemas. Not read; whether it needs its hosted backend is unknown</td>
+</tr>
+</tbody></table></div>
+<h3 id="generative-ui-4-ai-sdk-ui-against-openui">4. AI SDK UI against OpenUI</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Criterion</th>
+<th>AI SDK UI (typed tool parts)</th>
+<th>OpenUI Lang</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Allowlist and zod</td>
+<td>The tool set is the allowlist. zod checks input on the server; a client <code>safeParse</code> before render is cheap. Full zod, refinements included</td>
+<td>The library is the allowlist. Checks run on generated JSON Schema, so refinements are lost. Built-in recovery rules</td>
+</tr>
+<tr>
+<td>Streaming, first content</td>
+<td>Text deltas and <code>tool-input-start</code> arrive with the first tokens. Partial input is unvalidated, so show a skeleton, not partial props</td>
+<td>Renders after every chunk; the layout statement comes first and data fills in. Better progressive layouts; same first-token latency</td>
+</tr>
+<tr>
+<td>Catalog token cost</td>
+<td>Every tool&#39;s JSON Schema is sent as input. Our estimate: 150 to 250 tokens per small component, so 3,000 to 5,000 for 20. Cacheable</td>
+<td>Generated prompt with language rules plus each component. The vendor claims about 52% fewer output tokens than JSON. Input size not measured</td>
+</tr>
+<tr>
+<td>Security</td>
+<td>React escapes text. No HTML path unless we add one. Props from data tools come from our code, not the model</td>
+<td>Same escaping. Programs can bind clicks to mutations on app tools, a wider surface for injected instructions</td>
+</tr>
+<tr>
+<td>Maturity, versions</td>
+<td>7.x stable since 2026-06-25. 55 stable releases in 30 days across the v5, v6 and v7 lines, so cooldown matters. Node 22 or later; zod <code>^3.25.76 || ^4.1.8</code></td>
+<td>Core 1.2.1, eight weeks past 1.0; UI packages 0.x; one company; install script with telemetry</td>
+</tr>
+<tr>
+<td>Lock-in</td>
+<td>Low. Parts are plain JSON. The component map is our code</td>
+<td>Medium. Stored programs use positional props, so prop order is append-only forever</td>
+</tr>
+</tbody></table></div>
+<h3 id="generative-ui-5-measuring-first-content-and-testing-generated-ui">5. Measuring first content and testing generated UI</h3>
+<p><strong>Definition.</strong> First content is the time from the user&#39;s send to the first assistant text or component skeleton in the DOM. The app marks both ends with <code>performance.mark</code>:</p>
+<figure class="code"><figcaption><span>tsx</span><button type="button" class="copy" aria-label="Copy tsx code">Copy</button></figcaption><pre><code class="hljs"><span class="hljs-comment">// On submit</span>
+performance.<span class="hljs-title function_">mark</span>(<span class="hljs-string">&#x27;genui:send&#x27;</span>);
+<span class="hljs-comment">// In the part renderer, once per message</span>
+<span class="hljs-title function_">useEffect</span>(<span class="hljs-function">() =&gt;</span> {
+  performance.<span class="hljs-title function_">mark</span>(<span class="hljs-string">&#x27;genui:first-content&#x27;</span>);
+  performance.<span class="hljs-title function_">measure</span>(<span class="hljs-string">&#x27;genui:ttfc&#x27;</span>, <span class="hljs-string">&#x27;genui:send&#x27;</span>, <span class="hljs-string">&#x27;genui:first-content&#x27;</span>);
+}, []);</code></pre></figure>
+<p><strong>Two budgets, two lanes.</strong></p>
+<ol>
+<li><em>Our stack, every PR.</em> Playwright runs the chat against <code>MockLanguageModelV4</code> with <code>simulateReadableStream</code> and no delay. It reads <code>genui:ttfc</code> from the page. Budget: 200 ms. This catches our own slow paths, such as awaiting a database before <code>streamText</code> starts.</li>
+<li><em>Real model, nightly and in production.</em> Send the same measure to OpenTelemetry. Alert when p95 exceeds 1 s. The nightly lane runs 20 fixed prompts against the real model.</li>
+</ol>
+<p>Levers: start <code>streamText</code> before any slow work; keep the catalog small and cached; write a short text line before the first tool call; draw the skeleton on <code>tool-input-start</code>; make sure the proxy flushes <code>text/event-stream</code> responses.</p>
+<p><strong>Testing.</strong></p>
+<ul>
+<li><em>Schema fuzzing.</em> For each catalog entry, a fast-check property: every value the schema accepts renders without throwing and passes axe. Every mutated value fails <code>safeParse</code> and renders the fallback. We did not find a maintained zod 4 to fast-check bridge; write the arbitraries by hand.</li>
+<li><em>Story per component and per recorded layout.</em> Each component gets a story per state, including <code>Skeleton</code> and <code>Fallback</code>. Real model answers, saved as <code>parts</code> JSON in <code>test/fixtures/genui/</code>, each get a story through the same part renderer, with axe and a screenshot.</li>
+<li><em>Contract snapshot.</em> Commit the catalog&#39;s JSON Schema. A removed or renamed prop breaks stored messages, so a diff to it needs review.</li>
+<li><em>Validity rate.</em> The nightly lane records the share of tool calls that pass validation. A drop is a regression.</li>
+</ul>
+<h3 id="generative-ui-6-skill-draft-generative-ui">6. Skill draft: <code>generative-ui</code></h3>
+<p><strong>Label:</strong> write, with ideas from the AI SDK docs (Apache-2.0) and the OpenUI error table (MIT), credited. <strong>Profile:</strong> <code>app-ts</code>. <strong>Wave:</strong> Platform: UI, after <code>component-states</code>.</p>
+<p><strong>Description:</strong> &quot;Builds generative UI where a model composes the app&#39;s own @corado-mx/ui components through typed AI SDK tool parts with zod-checked props. Use when adding or changing a component the model may show, or when a chat answer should render UI instead of text.&quot;</p>
+<p><strong>Outline.</strong></p>
+<ol>
+<li>Two kinds of tools. <em>Data tools</em> run our code and return typed output; the component renders that output, so the model never writes its props. <em>Display tools</em> let the model fill props. Prefer data tools.</li>
+<li>Catalog: one file, one zod schema per component, <code>.strict()</code>, every string bounded, URLs limited to our hosts.</li>
+<li>Validate twice: on the server (the SDK, plus <code>validateUIMessages</code>) and on the client (<code>safeParse</code> before render).</li>
+<li>Fallback for unknown types, invalid calls and bad props.</li>
+<li>Security rules: no <code>dangerouslySetInnerHTML</code>, markdown without raw HTML, no model-written image URLs off our hosts (a common data-leak path after prompt injection), actions as an enum of our own ids, side effects behind tool approval.</li>
+<li>Tests from section 5, and the check that ends the skill: <code>pnpm test:genui</code> plus the first-content budget.</li>
+</ol>
+<p><strong>Catalog.</strong></p>
+<figure class="code"><figcaption><span>TypeScript</span><button type="button" class="copy" aria-label="Copy TypeScript code">Copy</button></figcaption><pre><code class="hljs"><span class="hljs-keyword">import</span> { tool, <span class="hljs-keyword">type</span> <span class="hljs-title class_">InferUITools</span>, <span class="hljs-keyword">type</span> <span class="hljs-title class_">UIMessage</span> } <span class="hljs-keyword">from</span> <span class="hljs-string">&#x27;ai&#x27;</span>;
+<span class="hljs-keyword">import</span> { z } <span class="hljs-keyword">from</span> <span class="hljs-string">&#x27;zod&#x27;</span>;
+
+<span class="hljs-keyword">const</span> ourUrl = z.<span class="hljs-title function_">url</span>({ <span class="hljs-attr">protocol</span>: <span class="hljs-regexp">/^https$/</span>, <span class="hljs-attr">hostname</span>: <span class="hljs-regexp">/^([a-z0-9-]+\.)*corado\.mx$/</span> });
+
+<span class="hljs-keyword">export</span> <span class="hljs-keyword">const</span> statCardProps = z.<span class="hljs-title function_">strictObject</span>({
+  <span class="hljs-attr">label</span>: z.<span class="hljs-title function_">string</span>().<span class="hljs-title function_">max</span>(<span class="hljs-number">40</span>),
+  <span class="hljs-attr">value</span>: z.<span class="hljs-title function_">string</span>().<span class="hljs-title function_">max</span>(<span class="hljs-number">24</span>),
+  <span class="hljs-attr">trend</span>: z.<span class="hljs-title function_">enum</span>([<span class="hljs-string">&#x27;up&#x27;</span>, <span class="hljs-string">&#x27;down&#x27;</span>, <span class="hljs-string">&#x27;flat&#x27;</span>]).<span class="hljs-title function_">optional</span>(),
+  <span class="hljs-attr">href</span>: ourUrl.<span class="hljs-title function_">optional</span>(),
+});
+
+<span class="hljs-keyword">export</span> <span class="hljs-keyword">const</span> uiTools = {
+  <span class="hljs-attr">show_stat_card</span>: <span class="hljs-title function_">tool</span>({
+    <span class="hljs-attr">description</span>: <span class="hljs-string">&#x27;One headline number with a short label.&#x27;</span>,
+    <span class="hljs-attr">inputSchema</span>: statCardProps,
+    <span class="hljs-attr">outputSchema</span>: statCardProps,
+    <span class="hljs-attr">execute</span>: <span class="hljs-title function_">async</span> (props) =&gt; props, <span class="hljs-comment">// display tool: echo the checked props</span>
+  }),
+  <span class="hljs-attr">list_invoices</span>: <span class="hljs-title function_">tool</span>({ <span class="hljs-comment">// data tool: our code builds the props</span>
+    <span class="hljs-attr">description</span>: <span class="hljs-string">&#x27;Show the customer\&#x27;s open invoices as a table.&#x27;</span>,
+    <span class="hljs-attr">inputSchema</span>: z.<span class="hljs-title function_">strictObject</span>({ <span class="hljs-attr">customerId</span>: z.<span class="hljs-title function_">uuid</span>() }),
+    <span class="hljs-attr">outputSchema</span>: invoiceTableProps,
+    <span class="hljs-attr">execute</span>: <span class="hljs-function">(<span class="hljs-params">{ customerId }</span>) =&gt;</span> invoices.<span class="hljs-title function_">openTable</span>(customerId),
+  }),
+};
+
+<span class="hljs-keyword">export</span> <span class="hljs-keyword">type</span> <span class="hljs-title class_">GenUiMessage</span> = <span class="hljs-title class_">UIMessage</span>&lt;<span class="hljs-built_in">never</span>, <span class="hljs-built_in">never</span>, <span class="hljs-title class_">InferUITools</span>&lt;<span class="hljs-keyword">typeof</span> uiTools&gt;&gt;;</code></pre></figure>
+<p><strong>Render with validation and fallback.</strong></p>
+<figure class="code"><figcaption><span>tsx</span><button type="button" class="copy" aria-label="Copy tsx code">Copy</button></figcaption><pre><code class="hljs"><span class="hljs-keyword">const</span> registry = {
+  <span class="hljs-string">&#x27;tool-show_stat_card&#x27;</span>: { <span class="hljs-attr">schema</span>: statCardProps, <span class="hljs-title class_">View</span>: <span class="hljs-title class_">StatCard</span>, <span class="hljs-title class_">Skeleton</span>: <span class="hljs-title class_">StatCardSkeleton</span> },
+  <span class="hljs-string">&#x27;tool-list_invoices&#x27;</span>: { <span class="hljs-attr">schema</span>: invoiceTableProps, <span class="hljs-title class_">View</span>: <span class="hljs-title class_">InvoiceTable</span>, <span class="hljs-title class_">Skeleton</span>: <span class="hljs-title class_">TableSkeleton</span> },
+} <span class="hljs-keyword">as</span> <span class="hljs-keyword">const</span>;
+
+<span class="hljs-keyword">export</span> <span class="hljs-keyword">function</span> <span class="hljs-title function_">Part</span>(<span class="hljs-params">{ part }: { part: GenUiMessage[<span class="hljs-string">&#x27;parts&#x27;</span>][<span class="hljs-built_in">number</span>] }</span>) {
+  <span class="hljs-keyword">if</span> (part.<span class="hljs-property">type</span> === <span class="hljs-string">&#x27;text&#x27;</span>) <span class="hljs-keyword">return</span> <span class="language-xml"><span class="hljs-tag">&lt;<span class="hljs-name">SafeMarkdown</span> <span class="hljs-attr">text</span>=<span class="hljs-string">{part.text}</span> /&gt;</span></span>;
+  <span class="hljs-keyword">if</span> (part.<span class="hljs-property">type</span> === <span class="hljs-string">&#x27;dynamic-tool&#x27;</span>) <span class="hljs-keyword">return</span> <span class="language-xml"><span class="hljs-tag">&lt;<span class="hljs-name">BlockFallback</span> <span class="hljs-attr">reason</span>=<span class="hljs-string">&quot;unknown-or-invalid&quot;</span> /&gt;</span></span>;
+  <span class="hljs-keyword">const</span> entry = registry[part.<span class="hljs-property">type</span> <span class="hljs-keyword">as</span> keyof <span class="hljs-keyword">typeof</span> registry];
+  <span class="hljs-keyword">if</span> (!entry) <span class="hljs-keyword">return</span> <span class="hljs-literal">null</span>; <span class="hljs-comment">// reasoning, sources and other non-UI parts</span>
+  <span class="hljs-keyword">switch</span> (part.<span class="hljs-property">state</span>) {
+    <span class="hljs-keyword">case</span> <span class="hljs-string">&#x27;input-streaming&#x27;</span>:
+    <span class="hljs-keyword">case</span> <span class="hljs-string">&#x27;input-available&#x27;</span>:
+      <span class="hljs-keyword">return</span> <span class="language-xml"><span class="hljs-tag">&lt;<span class="hljs-name">entry.Skeleton</span> /&gt;</span></span>;
+    <span class="hljs-keyword">case</span> <span class="hljs-string">&#x27;output-available&#x27;</span>: {
+      <span class="hljs-keyword">const</span> parsed = entry.<span class="hljs-property">schema</span>.<span class="hljs-title function_">safeParse</span>(part.<span class="hljs-property">output</span>);
+      <span class="hljs-keyword">if</span> (!parsed.<span class="hljs-property">success</span>) <span class="hljs-keyword">return</span> <span class="language-xml"><span class="hljs-tag">&lt;<span class="hljs-name">BlockFallback</span> <span class="hljs-attr">reason</span>=<span class="hljs-string">&quot;bad-props&quot;</span> /&gt;</span></span>;
+      <span class="hljs-keyword">return</span> (
+        <span class="language-xml"><span class="hljs-tag">&lt;<span class="hljs-name">ErrorBoundary</span> <span class="hljs-attr">fallback</span>=<span class="hljs-string">{</span>&lt;<span class="hljs-attr">BlockFallback</span> <span class="hljs-attr">reason</span>=<span class="hljs-string">&quot;render-error&quot;</span> /&gt;</span>}&gt;
+          <span class="hljs-tag">&lt;<span class="hljs-name">entry.View</span> {<span class="hljs-attr">...parsed.data</span>} /&gt;</span>
+        <span class="hljs-tag">&lt;/<span class="hljs-name">ErrorBoundary</span>&gt;</span></span>
+      );
+    }
+    <span class="hljs-attr">default</span>:
+      <span class="hljs-keyword">return</span> <span class="language-xml"><span class="hljs-tag">&lt;<span class="hljs-name">BlockFallback</span> <span class="hljs-attr">reason</span>=<span class="hljs-string">{part.state}</span> /&gt;</span></span>;
+  }
+}</code></pre></figure>
+<p><code>BlockFallback</code> is a neutral notice (&quot;This part of the answer could not be shown&quot;) with a test id, and it reports the reason to telemetry. It never shows raw input. The model already sees the error on the next step, so <code>stopWhen: isStepCount(3)</code> gives it one or two chances to correct.</p>
+<p><strong>Server.</strong></p>
+<figure class="code"><figcaption><span>TypeScript</span><button type="button" class="copy" aria-label="Copy TypeScript code">Copy</button></figcaption><pre><code class="hljs"><span class="hljs-keyword">const</span> checked = <span class="hljs-keyword">await</span> validateUIMessages&lt;<span class="hljs-title class_">GenUiMessage</span>&gt;({ messages, <span class="hljs-attr">tools</span>: uiTools });
+<span class="hljs-keyword">const</span> result = <span class="hljs-title function_">streamText</span>({
+  model,
+  <span class="hljs-attr">instructions</span>: <span class="hljs-variable constant_">SYSTEM</span>, <span class="hljs-comment">// includes: &quot;Answer with text first, then at most 3 components.&quot;</span>
+  <span class="hljs-attr">messages</span>: <span class="hljs-keyword">await</span> <span class="hljs-title function_">convertToModelMessages</span>(checked),
+  <span class="hljs-attr">tools</span>: uiTools,
+  <span class="hljs-attr">stopWhen</span>: <span class="hljs-title function_">isStepCount</span>(<span class="hljs-number">3</span>),
+});
+<span class="hljs-keyword">return</span> <span class="hljs-title function_">createUIMessageStreamResponse</span>({ <span class="hljs-attr">stream</span>: <span class="hljs-title function_">toUIMessageStream</span>({ <span class="hljs-attr">stream</span>: result.<span class="hljs-property">stream</span> }) });</code></pre></figure>
+<p><strong>Eval case.</strong> Given a catalog with <code>StatCard</code> and a request to add <code>Callout</code>, the result adds a strict zod schema with bounded strings, a registry entry with <code>Skeleton</code>, a story per state including <code>Fallback</code>, and no <code>dangerouslySetInnerHTML</code>. Graders: regex on the catalog and story files, judge-free.</p>
+<h3 id="generative-ui-reuse-adapt-install-write">Reuse, adapt, install, write</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Label</th>
+<th>Where</th>
+<th>Profile</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>generative-ui</code> skill (outline above)</td>
+<td>write, with credited ideas from AI SDK docs and the OpenUI error table</td>
+<td><code>skills/generative-ui/</code>, references: <code>catalog.md</code>, <code>fallback.md</code>, <code>security.md</code>, <code>first-content.md</code></td>
+<td><code>app-ts</code>, Platform: UI wave, ticketed only when the spike passes</td>
+</tr>
+<tr>
+<td>AI SDK (<code>ai</code>, <code>@ai-sdk/react</code>)</td>
+<td>dependency of the app, not the kit</td>
+<td>stable 7.x, newest release at least 3 days old</td>
+<td>app</td>
+</tr>
+<tr>
+<td><code>@ai-sdk/rsc</code></td>
+<td>skip</td>
+<td>experimental by its own docs</td>
+<td>none</td>
+</tr>
+<tr>
+<td><code>json-render</code></td>
+<td>watch</td>
+<td>spike plan B if layouts need nesting</td>
+<td>none</td>
+</tr>
+<tr>
+<td>OpenUI Lang</td>
+<td>watch (unchanged)</td>
+<td>none</td>
+<td>none</td>
+</tr>
+<tr>
+<td>A2UI, MCP Apps, CopilotKit, assistant-ui, Tambo</td>
+<td>skip</td>
+<td>none</td>
+<td>none</td>
+</tr>
+</tbody></table></div>
+<h3 id="generative-ui-recommendation">Recommendation</h3>
+<p>Run the spike on AI SDK UI with typed tool parts. It is stable, Apache-2.0, already the transport the others plug into, and it keeps full zod checks and our own component map. Start with flat blocks in the chat flow, not nested layouts, and prefer data tools. If the spike needs nested layouts, try <code>json-render</code> as plan B and pin it exactly. Keep OpenUI on watch. Pass criteria: p95 first content under 1 s against the real model, at least 98% valid tool calls on the fixed prompt set, and zero raw-HTML paths in the code.</p>
+<h3 id="generative-ui-unconfirmed">Unconfirmed</h3>
+<ul>
+<li>We ran nothing. Token figures are our estimate; OpenUI&#39;s figures are the vendor&#39;s.</li>
+<li>That invalid tool calls reach the client as <code>dynamic-tool</code> parts in <code>output-error</code> comes from reading <code>parse-tool-call.ts</code>, not from a run.</li>
+<li>Recursive zod schemas (nested layouts) as tool input were not checked with each provider.</li>
+<li><code>ai</code> 7.1.1 is two days old on 2026-12-06; 7.1.0 reaches the 3-day mark that evening.</li>
+<li>Not checked: whether Caddy flushes <code>text/event-stream</code> without config, Tambo&#39;s backend needs, A2UI&#39;s v1.0 release date, and a maintained zod 4 to fast-check bridge.</li>
+<li>The <code>MockLanguageModelV4</code> lane measures our stack only, not the model.</li>
 </ul>
 </div>
 </details>
