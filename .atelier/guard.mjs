@@ -488,7 +488,10 @@ var Parser = class {
 			op,
 			target
 		});
-		if (op === "<<<" && target !== void 0) this.current.heredoc = target.value;
+		if (op === "<<<" && target !== void 0) {
+			this.current.heredoc = target.value;
+			this.current.heredocDynamic = target.dynamic;
+		}
 		if ((op === "<<" || op === "<<-") && target !== void 0) this.pending.push({
 			delimiter: target.value,
 			literal: target.raw !== target.value || /['"\\]/.test(target.raw),
@@ -535,6 +538,7 @@ var Parser = class {
 			}
 			const body = lines.join("\n");
 			doc.owner.heredoc = body;
+			doc.owner.heredocDynamic = !doc.literal && /[$`]/.test(body);
 			if (!doc.literal) this.nested.push(...substitutionsIn(body, this.depth));
 		}
 	}
@@ -705,6 +709,7 @@ function newBuilder(piped) {
 		words: [],
 		redirects: [],
 		heredoc: void 0,
+		heredocDynamic: false,
 		piped
 	};
 }
@@ -718,6 +723,7 @@ function freeze(cmd) {
 		words: cmd.words,
 		redirects: cmd.redirects,
 		heredoc: cmd.heredoc,
+		heredocDynamic: cmd.heredocDynamic,
 		piped: cmd.piped
 	};
 }
@@ -1128,6 +1134,7 @@ function invocations(source) {
 		env: /* @__PURE__ */ new Map(),
 		redirects: [],
 		heredoc: void 0,
+		heredocDynamic: false,
 		openArgs: false,
 		piped: false
 	});
@@ -1163,6 +1170,7 @@ function fromCommand(cmd, outer) {
 		env,
 		redirects: [...outer.redirects, ...cmd.redirects],
 		heredoc: cmd.heredoc ?? outer.heredoc,
+		heredocDynamic: cmd.heredoc === void 0 ? outer.heredocDynamic : cmd.heredocDynamic,
 		piped: cmd.piped || outer.piped
 	};
 	return fromWords(words, frame);
@@ -1183,6 +1191,7 @@ function fromWords(words, frame) {
 		via: frame.via,
 		openArgs: frame.openArgs,
 		heredoc: frame.heredoc,
+		heredocDynamic: frame.heredocDynamic,
 		piped: frame.piped
 	};
 	if (first === void 0) return frame.redirects.length > 0 ? [plain] : [];
@@ -1348,6 +1357,7 @@ function fromShell(args, frame, plain) {
 	if (operands.length === 0 && frame.heredoc !== void 0) return fromSource(frame.heredoc, {
 		...frame,
 		heredoc: void 0,
+		heredocDynamic: false,
 		depth: frame.depth + 1,
 		via: [...frame.via, `${plain.name} <<`]
 	});
@@ -2679,12 +2689,21 @@ const ticketBranch = {
 };
 
 // src/rules/interactive.ts
-/** A shell: `-c` gives the script. */
+/** Options most programs answer and then exit. */
+const HELP = ["--version", "--help"];
+/** A POSIX shell: `-c` gives the script, `-o` and `-O` take a value. */
 const SHELL = {
 	script: ["-c"],
-	repl: []
+	values: [
+		"-o",
+		"-O",
+		"--rcfile",
+		"--init-file"
+	],
+	exits: HELP,
+	stay: ["-i"]
 };
-/** Shells and interpreters that read commands from a terminal when given nothing to run. */
+/** Shells and interpreters, by program name. */
 const INTERPRETERS = {
 	sh: SHELL,
 	bash: SHELL,
@@ -2693,29 +2712,87 @@ const INTERPRETERS = {
 	ksh: SHELL,
 	mksh: SHELL,
 	ash: SHELL,
-	fish: SHELL,
 	csh: SHELL,
 	tcsh: SHELL,
+	fish: {
+		script: ["-c", "--command"],
+		values: ["-C", "--init-command"],
+		exits: [
+			...HELP,
+			"-v",
+			"-h",
+			"-n",
+			"--no-execute"
+		],
+		stay: ["-i", "--interactive"]
+	},
 	pwsh: {
 		script: [
 			"-c",
 			"-command",
+			"-f",
 			"-file",
-			"-f"
+			"-e",
+			"-ec",
+			"-encodedcommand",
+			"-cwa",
+			"-commandwithargs"
 		],
-		repl: []
+		values: [
+			"-ex",
+			"-ep",
+			"-executionpolicy",
+			"-wd",
+			"-workingdirectory",
+			"-of",
+			"-outputformat",
+			"-if",
+			"-inputformat",
+			"-w",
+			"-windowstyle",
+			"-settingsfile",
+			"-configurationname"
+		],
+		exits: [
+			"-v",
+			"-version",
+			"-h",
+			"-help",
+			"-?"
+		],
+		stay: [
+			"-noexit",
+			"-i",
+			"-interactive"
+		],
+		words: true
 	},
 	python: {
 		script: ["-c", "-m"],
-		repl: []
+		values: ["-W", "-X"],
+		exits: [
+			...HELP,
+			"-h",
+			"-V",
+			"-?"
+		],
+		stay: ["-i"]
 	},
 	python3: {
 		script: ["-c", "-m"],
-		repl: []
+		values: ["-W", "-X"],
+		exits: [
+			...HELP,
+			"-h",
+			"-V",
+			"-?"
+		],
+		stay: ["-i"]
 	},
 	ipython: {
 		script: ["-c", "-m"],
-		repl: []
+		exits: [...HELP, "-h"],
+		stay: ["-i"]
 	},
 	node: {
 		script: [
@@ -2724,10 +2801,35 @@ const INTERPRETERS = {
 			"--eval",
 			"--print"
 		],
-		repl: []
+		values: [
+			"-r",
+			"--require",
+			"--import",
+			"--loader",
+			"--experimental-loader",
+			"--input-type",
+			"-C",
+			"--conditions"
+		],
+		exits: [
+			...HELP,
+			"-v",
+			"-h",
+			"-c",
+			"--check",
+			"--test",
+			"--run",
+			"--v8-options"
+		],
+		stay: ["-i", "--interactive"]
 	},
 	deno: {
 		script: [],
+		exits: [
+			...HELP,
+			"-V",
+			"-h"
+		],
 		repl: ["repl"]
 	},
 	bun: {
@@ -2737,71 +2839,206 @@ const INTERPRETERS = {
 			"-p",
 			"--print"
 		],
-		repl: ["repl"]
+		exits: [
+			...HELP,
+			"-v",
+			"-h"
+		],
+		repl: ["repl"],
+		idle: false
 	},
 	ruby: {
 		script: ["-e"],
-		repl: [],
-		stay: []
+		values: [
+			"-I",
+			"-r",
+			"-C",
+			"-E"
+		],
+		exits: [
+			...HELP,
+			"-v",
+			"-h",
+			"-c"
+		]
 	},
 	irb: {
 		script: [],
-		repl: []
+		exits: [
+			...HELP,
+			"-v",
+			"-h"
+		]
 	},
 	perl: {
 		script: ["-e", "-E"],
-		repl: [],
-		stay: []
+		values: [
+			"-I",
+			"-M",
+			"-m"
+		],
+		exits: [
+			...HELP,
+			"-v",
+			"-V",
+			"-h",
+			"-c"
+		]
 	},
 	php: {
-		script: ["-r"],
-		repl: [],
+		script: ["-r", "-f"],
+		values: [
+			"-c",
+			"-d",
+			"-z"
+		],
+		exits: [
+			...HELP,
+			"-v",
+			"-h",
+			"-i",
+			"-m",
+			"-l"
+		],
 		stay: ["-a", "--interactive"]
 	},
 	lua: {
 		script: ["-e"],
-		repl: []
+		values: ["-l"],
+		exits: ["-v"],
+		stay: ["-i"]
 	}
 };
-/** Options that keep most interpreters interactive even with something to run. */
-const INTERACTIVE = ["-i", "--interactive"];
 /**
-* Tells whether a program waits for commands on a terminal: it has no script, no file to run and
-* nothing on its standard input, or it is told to stay interactive.
-* @param inv The program.
-* @returns True for an interactive shell or REPL.
+* Reads a program's options up to its first operand: options after it belong to the script.
+* @param args The arguments.
+* @param valued Options that take a value: the script options and the other valued ones.
+* @param words True when options are whole words in any case, as in PowerShell.
+* @returns The options and the first operand.
 */
-function interactive(inv) {
-	const interpreter = INTERPRETERS[inv.name];
-	if (interpreter === void 0) return false;
-	const words = inv.args.map((arg) => arg.value.toLowerCase());
-	const split = splitArgs(inv.args, {
-		short: "",
-		long: []
-	});
-	const operands = split.operands.map((word) => word.value);
-	const scripted = interpreter.script.some((option) => words.includes(option));
-	const stay = interpreter.stay ?? INTERACTIVE;
-	if (words.some((word) => stay.includes(word)) && !scripted) return true;
-	if (operands.some((word) => interpreter.repl.includes(word))) return true;
-	if (scripted || operands.length > 0 || hasOption(split, "--version", "--help", "-v", "-V")) return false;
-	return !(inv.piped || inv.heredoc !== void 0 || inv.redirects.some((redirect) => [
+function leading(args, valued, words = false) {
+	const options = [];
+	for (let i = 0; i < args.length; i += 1) {
+		const text = args[i]?.value ?? "";
+		if (text === "--") return {
+			options,
+			operand: args[i + 1]?.value
+		};
+		if (text === "-" || !/^[-+]./.test(text)) return {
+			options,
+			operand: text
+		};
+		if (words) {
+			const name = (text.split(":")[0] ?? text).toLowerCase();
+			options.push(name);
+			if (valued.includes(name)) i += 1;
+		} else if (text.startsWith("--")) {
+			const name = text.split("=")[0] ?? text;
+			options.push(name);
+			if (!text.includes("=") && valued.includes(name)) i += 1;
+		} else for (let j = 1; j < text.length; j += 1) {
+			const name = `-${text.charAt(j)}`;
+			options.push(name);
+			if (valued.includes(name)) {
+				if (j === text.length - 1) i += 1;
+				break;
+			}
+		}
+	}
+	return {
+		options,
+		operand: void 0
+	};
+}
+/**
+* Tells whether a program reads its standard input from somewhere other than the terminal.
+* @param inv The program.
+* @returns True for a pipe, a here-document or an input redirect.
+*/
+function fedInput(inv) {
+	return inv.piped || inv.heredoc !== void 0 || inv.redirects.some((redirect) => [
 		"<",
 		"<<",
 		"<<-",
 		"<<<",
 		"<>"
-	].includes(redirect.op)));
+	].includes(redirect.op));
+}
+/**
+* Tells whether a shell or interpreter waits for commands on a terminal.
+* @param inv The program.
+* @param interpreter What its options mean.
+* @returns True for an interactive shell or REPL.
+*/
+function interpreterWaits(inv, interpreter) {
+	const { options, operand } = leading(inv.args, [...interpreter.script, ...interpreter.values ?? []], interpreter.words);
+	/** Tells whether any leading option is one of the names. */
+	const has = (names) => options.some((name) => (names ?? []).includes(name));
+	if (has(interpreter.script) || has(interpreter.exits)) return false;
+	if (has(interpreter.stay)) return true;
+	if (operand !== void 0 && operand !== "-") return (interpreter.repl ?? []).includes(operand);
+	if (operand === void 0 && interpreter.idle === false) return false;
+	return !fedInput(inv);
+}
+/** `ssh` options that take a value. */
+const SSH_VALUED = "BbcDEeFIiJLlmOopQRSWw".split("").map((letter) => `-${letter}`);
+/** `ssh` options that run no remote shell: no command, print and exit, or forward only. */
+const SSH_NO_SHELL = [
+	"-N",
+	"-V",
+	"-G",
+	"-O",
+	"-Q",
+	"-W"
+];
+/** `sudo` options that take a value. */
+const SUDO_VALUED = "ugCDhprtTUR".split("").map((letter) => `-${letter}`);
+/**
+* Tells whether a remote or switched-user shell waits for commands on a terminal. The unwrapper
+* returns `ssh` and `sudo` as programs only when they name no command.
+* @param inv The program.
+* @returns True for `ssh <host>`, `sudo -i`, `sudo -s` or `su` with no command.
+*/
+function shellWaits(inv) {
+	if (fedInput(inv)) return false;
+	switch (inv.name) {
+		case "ssh": {
+			const { options, operand } = leading(inv.args, SSH_VALUED);
+			return operand !== void 0 && !options.some((o) => SSH_NO_SHELL.includes(o));
+		}
+		case "sudo":
+		case "doas": {
+			const { options, operand } = leading(inv.args, inv.name === "sudo" ? SUDO_VALUED : ["-u", "-C"]);
+			const shell = [
+				"-i",
+				"-s",
+				"--login",
+				"--shell"
+			];
+			return operand === void 0 && options.some((o) => shell.includes(o));
+		}
+		case "su": return !inv.args.map((arg) => arg.value).some((word) => /^-[a-zA-Z]*[chV]/.test(word) || /^--(?:command|session-command|help|version)(?:=|$)/.test(word));
+		default: return false;
+	}
+}
+/**
+* Tells whether a program waits for commands typed in later.
+* @param inv The program.
+* @returns True for an interactive shell, REPL or login.
+*/
+function interactive(inv) {
+	const interpreter = INTERPRETERS[inv.name];
+	return interpreter === void 0 ? shellWaits(inv) : interpreterWaits(inv, interpreter);
 }
 /** Denies a shell or REPL that would wait for commands no hook can see. */
 const noInteractive = {
 	id: "no-interactive-shells",
-	title: "Deny interactive shells and REPLs, whose later input no hook sees",
+	title: "Deny interactive shells, REPLs and logins, whose later input no hook sees",
 	profile: "core",
 	event: "PreToolUse",
 	tools: ["shell"],
 	check(call) {
-		return call.programs.filter(interactive).map((inv) => `${inv.name} with no script waits for commands typed in later, which no hook checks. Run one command, or give it a script (\`bash -c '...'\`, \`python script.py\`).`);
+		return call.programs.filter(interactive).map((inv) => `${inv.name} with nothing to run waits for commands typed in later, which no hook checks. Run one command, or give it a script (\`bash -c '...'\`, \`python script.py\`, \`ssh host 'cmd'\`).`);
 	}
 };
 
@@ -3662,10 +3899,20 @@ function writtenPaths(inv) {
 	}
 	paths.push(...inPlaceFiles(inv).map((word) => written(word)));
 	if (PATCHERS.has(inv.name)) {
-		const patch = inv.heredoc ?? inv.args[0]?.value ?? "";
-		const files = patchPaths(patch);
-		const names = files.length > 0 || patch !== "" ? files : [".atelier/unknown-patch"];
-		paths.push(...names.map((value) => written({
+		const arg = inv.args[0];
+		const patch = inv.heredoc ?? arg?.value ?? "";
+		if ((inv.heredoc === void 0 ? arg?.dynamic ?? false : inv.heredocDynamic) || patch === "") {
+			const value = "the patch";
+			paths.push({
+				...written({
+					value,
+					raw: value,
+					dynamic: true,
+					variables: []
+				}),
+				unknown: true
+			});
+		} else paths.push(...patchPaths(patch).map((value) => written({
 			value,
 			raw: value,
 			dynamic: false,
@@ -3700,6 +3947,7 @@ function writtenPaths(inv) {
 * @returns The reason, or undefined when the path may be written.
 */
 function refusal(path, folder, ctx) {
+	if (path.unknown === true) return "the patch is built at run time or read from elsewhere, so the files it changes are unknown";
 	const home = ctx.ports.env["HOME"];
 	const absolute = resolvePath(path.word.value, folder, home);
 	const root = rootOrNothing(ctx);

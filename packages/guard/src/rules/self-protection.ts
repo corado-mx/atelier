@@ -55,6 +55,8 @@ interface Written {
   readonly removes: boolean;
   /** For a copy or move target that may be a folder: the sources that land inside it. */
   readonly sources: readonly Word[];
+  /** True when the target cannot be read, such as a patch built at run time. */
+  readonly unknown?: boolean;
 }
 
 /**
@@ -160,13 +162,23 @@ function writtenPaths(inv: Invocation): Written[] {
   }
   paths.push(...inPlaceFiles(inv).map((word) => written(word)));
   if (PATCHERS.has(inv.name)) {
-    const patch = inv.heredoc ?? inv.args[0]?.value ?? '';
-    // A patch fed some other way is unknown, so it counts as writing the guard files.
-    const files = patchPaths(patch);
-    const names = files.length > 0 || patch !== '' ? files : ['.atelier/unknown-patch'];
-    paths.push(
-      ...names.map((value) => written({ value, raw: value, dynamic: false, variables: [] }, true)),
-    );
+    const arg = inv.args[0];
+    const patch = inv.heredoc ?? arg?.value ?? '';
+    const dynamic = inv.heredoc === undefined ? (arg?.dynamic ?? false) : inv.heredocDynamic;
+    // A patch built at run time, or fed some other way, names files no one can read beforehand.
+    if (dynamic || patch === '') {
+      const value = 'the patch';
+      paths.push({
+        ...written({ value, raw: value, dynamic: true, variables: [] }),
+        unknown: true,
+      });
+    } else {
+      paths.push(
+        ...patchPaths(patch).map((value) =>
+          written({ value, raw: value, dynamic: false, variables: [] }, true),
+        ),
+      );
+    }
   }
   if (inv.name === 'dd') {
     for (const arg of inv.args) {
@@ -189,6 +201,9 @@ function writtenPaths(inv: Invocation): Written[] {
  * @returns The reason, or undefined when the path may be written.
  */
 function refusal(path: Written, folder: string, ctx: Context): string | undefined {
+  if (path.unknown === true) {
+    return 'the patch is built at run time or read from elsewhere, so the files it changes are unknown';
+  }
   const home = ctx.ports.env['HOME'];
   const absolute = resolvePath(path.word.value, folder, home);
   const root = rootOrNothing(ctx);

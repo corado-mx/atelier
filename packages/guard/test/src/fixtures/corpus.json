@@ -1292,6 +1292,194 @@
     {
       "input": "php -a",
       "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "python x.py -i f",
+      "denies": []
+    },
+    {
+      "input": "bash install.sh -i",
+      "denies": []
+    },
+    {
+      "input": "node server.js --interactive",
+      "denies": []
+    },
+    {
+      "input": "python -i x.py",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "node --test",
+      "denies": []
+    },
+    {
+      "input": "node --eval=\"1\"",
+      "denies": []
+    },
+    {
+      "input": "node --eval=1",
+      "denies": []
+    },
+    {
+      "input": "node -e1",
+      "denies": []
+    },
+    {
+      "input": "node --print 1",
+      "denies": []
+    },
+    {
+      "input": "node -p 1",
+      "denies": []
+    },
+    {
+      "input": "node --version",
+      "denies": []
+    },
+    {
+      "input": "node -v",
+      "denies": []
+    },
+    {
+      "input": "python -h",
+      "denies": []
+    },
+    {
+      "input": "python --version",
+      "denies": []
+    },
+    {
+      "input": "python -V",
+      "denies": []
+    },
+    {
+      "input": "python3 -W ignore",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "bash -o vi",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "pwsh -NoProfile -NonInteractive -Command Get-Date",
+      "denies": []
+    },
+    {
+      "input": "pwsh -NoProfile",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "bun",
+      "denies": []
+    },
+    {
+      "input": "bun repl",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "ruby -i.bak -pe 1 f.txt",
+      "denies": []
+    },
+    {
+      "input": "bash -",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "sh -",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "python -",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "echo ls | bash -",
+      "denies": []
+    },
+    {
+      "input": "ssh host",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "ssh -p 2222 -i key host",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "ssh -T host",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "ssh host uptime",
+      "denies": []
+    },
+    {
+      "input": "ssh -N -L 8080:localhost:80 host",
+      "denies": []
+    },
+    {
+      "input": "ssh -V",
+      "denies": []
+    },
+    {
+      "input": "ssh host < setup.sh",
+      "denies": []
+    },
+    {
+      "input": "sudo -i",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "sudo -s",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "sudo -u deploy -i",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "sudo -l",
+      "denies": []
+    },
+    {
+      "input": "sudo -i whoami",
+      "denies": []
+    },
+    {
+      "input": "su",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "su -",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "su - deploy",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "su - deploy -c 'id'",
+      "denies": []
+    },
+    {
+      "input": "doas -s",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "apply_patch \"$(cat p.patch)\"",
+      "denies": ["guard-self-protection"]
+    },
+    {
+      "input": "apply_patch \"$PATCH\"",
+      "denies": ["guard-self-protection"]
+    },
+    {
+      "input": "apply_patch <<EOF\n$(cat p.patch)\nEOF",
+      "denies": ["guard-self-protection"]
+    },
+    {
+      "input": "apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: run.sh\n@@\n-echo $A\n+echo $B\n*** End Patch\nEOF",
+      "denies": []
     }
   ]
 }

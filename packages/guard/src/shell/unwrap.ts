@@ -22,6 +22,8 @@ export interface Invocation {
   readonly openArgs: boolean;
   /** The here-document the program reads, if any, such as a patch for `apply_patch`. */
   readonly heredoc: string | undefined;
+  /** True when that here-document expands variables or substitutions, so its text is not final. */
+  readonly heredocDynamic: boolean;
   /** True when the program reads a pipe on its standard input. */
   readonly piped: boolean;
 }
@@ -114,6 +116,8 @@ interface Frame {
   readonly redirects: readonly Redirect[];
   /** Here-document body of the outer command. */
   readonly heredoc: string | undefined;
+  /** True when that body expands variables or substitutions. */
+  readonly heredocDynamic: boolean;
   /** True once an `xargs` was peeled off. */
   readonly openArgs: boolean;
   /** True when the outer command reads a pipe. */
@@ -133,6 +137,7 @@ export function invocations(source: string): Invocation[] {
     env: new Map(),
     redirects: [],
     heredoc: undefined,
+    heredocDynamic: false,
     openArgs: false,
     piped: false,
   });
@@ -176,6 +181,7 @@ function fromCommand(cmd: SimpleCommand, outer: Frame): Invocation[] {
     env,
     redirects: [...outer.redirects, ...cmd.redirects],
     heredoc: cmd.heredoc ?? outer.heredoc,
+    heredocDynamic: cmd.heredoc === undefined ? outer.heredocDynamic : cmd.heredocDynamic,
     piped: cmd.piped || outer.piped,
   };
   return fromWords(words, frame);
@@ -197,6 +203,7 @@ function fromWords(words: readonly Word[], frame: Frame): Invocation[] {
     via: frame.via,
     openArgs: frame.openArgs,
     heredoc: frame.heredoc,
+    heredocDynamic: frame.heredocDynamic,
     piped: frame.piped,
   };
   if (first === undefined) return frame.redirects.length > 0 ? [plain] : [];
@@ -369,6 +376,7 @@ function fromShell(args: readonly Word[], frame: Frame, plain: Invocation): Invo
     return fromSource(frame.heredoc, {
       ...frame,
       heredoc: undefined,
+      heredocDynamic: false,
       depth: frame.depth + 1,
       via: [...frame.via, `${plain.name} <<`],
     });
