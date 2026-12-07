@@ -1,5 +1,5 @@
-// `atelier install`: writes the kit into this repository for both hosts, commits nothing itself,
-// and writes `atelier.lock.json`.
+// `atelier install`: writes the kit into this repository for both hosts, merges the hook and MCP
+// entries into shared files, commits nothing itself, and writes `atelier.lock.json`.
 
 import { join } from 'node:path';
 import type { Command, Outcome } from '../cli/command.ts';
@@ -24,12 +24,14 @@ interface InstallData {
   readonly removed: readonly string[];
   /** Files already as planned. */
   readonly unchanged: number;
+  /** Shared files that hold kit entries. */
+  readonly merged: readonly string[];
   /** How headless runs load the skills. */
   readonly headless: string;
 }
 
 /** What headless runs must do, because they skip the project's plugin folder. */
-const HEADLESS = `Headless runs (claude -p, CI, evals) and untrusted clones do not load ${HOST_TREES.claude}; pass --plugin-dir ${HOST_TREES.claude} or set CLAUDE_CODE_PLUGIN_DIRS.`;
+const HEADLESS = `Headless runs (claude -p, CI, evals) and untrusted clones do not load ${HOST_TREES.claude}; pass --plugin-dir ${HOST_TREES.claude} or set CLAUDE_CODE_PLUGIN_DIRS. The guards run either way.`;
 
 /** The install command. */
 export const install: Command<InstallRequest, InstallData> = {
@@ -72,6 +74,7 @@ export const install: Command<InstallRequest, InstallData> = {
         written: plan.changes.filter((c) => c.data !== undefined).map((c) => c.path),
         removed: plan.changes.filter((c) => c.data === undefined).map((c) => c.path),
         unchanged: plan.unchanged,
+        merged: plan.merged,
         headless: HEADLESS,
       },
       refusals: [],
@@ -83,6 +86,7 @@ export const install: Command<InstallRequest, InstallData> = {
     const lines = [
       `atelier ${data.version}, profile ${data.profile ?? 'none (core only)'}, ${String(data.skills.length)} skills`,
       `${verb} ${String(data.written.length)} files, ${data.dryRun ? 'would remove' : 'removed'} ${String(data.removed.length)}, ${String(data.unchanged)} unchanged`,
+      `entries merged into ${data.merged.join(', ')}`,
       data.headless,
     ];
     if (data.dryRun) lines.push('Dry run: nothing was written.');

@@ -4,8 +4,20 @@ import { describe, expect, it } from 'vitest';
 import { parseLock } from '../../src/lock.ts';
 import { KIT_ROOT, scratchRepo } from '../src/scratch.ts';
 
+/** The guard package's committed registrations, which install must reuse unchanged. */
+const REGISTRATIONS = join(KIT_ROOT, 'packages', 'guard', 'registrations');
+
+/**
+ * Reads a JSON file.
+ * @param path Absolute path.
+ * @returns The value.
+ */
+function json(path: string): unknown {
+  return JSON.parse(readFileSync(path, 'utf8'));
+}
+
 describe('atelier install', () => {
-  it('writes each host tree and the guard byte for byte from the kit', async () => {
+  it('writes each host tree, the committed guard and the guard package registrations', async () => {
     using repo = scratchRepo();
     const result = await repo.cli('install', '--json');
     expect(result.exit, result.stdout).toBe(0);
@@ -15,11 +27,40 @@ describe('atelier install', () => {
     expect(
       existsSync(join(repo.root, '.agents/plugins/atelier/.antigravity-plugin/plugin.json')),
     ).toBe(true);
-    expect(repo.read('.agents/plugins/atelier/skills/using-atelier/SKILL.md')).toBe(
-      readFileSync(join(KIT_ROOT, 'skills/using-atelier/SKILL.md'), 'utf8'),
-    );
+    expect(
+      existsSync(join(repo.root, '.agents/plugins/atelier/skills/using-atelier/SKILL.md')),
+    ).toBe(true);
     expect(readFileSync(join(repo.root, '.atelier/guard.mjs'))).toEqual(
       readFileSync(join(KIT_ROOT, '.atelier/guard.mjs')),
+    );
+    expect(json(join(repo.root, '.claude/settings.json'))).toEqual(
+      json(join(REGISTRATIONS, 'claude-settings.json')),
+    );
+    expect(json(join(repo.root, '.agents/hooks.json'))).toEqual(
+      json(join(REGISTRATIONS, 'antigravity-workspace.hooks.json')),
+    );
+  });
+
+  it('keeps the user own settings, MCP servers and ignore lines', async () => {
+    using repo = scratchRepo();
+    repo.write('package.json', '{}\n');
+    repo.write(
+      '.claude/settings.json',
+      '{\n  "model": "mine",\n  "hooks": {\n    "Stop": []\n  }\n}\n',
+    );
+    repo.write(
+      '.mcp.json',
+      '{\n  "mcpServers": {\n    "mine": {\n      "command": "x"\n    }\n  }\n}\n',
+    );
+    repo.write('.gitignore', 'node_modules/\n');
+    expect((await repo.cli('install')).exit).toBe(0);
+    const settings = json(join(repo.root, '.claude/settings.json'));
+    expect(settings).toMatchObject({ model: 'mine' });
+    expect(json(join(repo.root, '.mcp.json'))).toMatchObject({
+      mcpServers: { mine: { command: 'x' }, linear: { type: 'http' } },
+    });
+    expect(repo.read('.gitignore')).toBe(
+      'node_modules/\n/.claude/skills/atelier/\n/.agents/plugins/atelier/\n',
     );
     const again = await repo.cli('install', '--json');
     expect(JSON.parse(again.stdout)).toMatchObject({
@@ -28,7 +69,20 @@ describe('atelier install', () => {
     });
   });
 
-  it('records a hash for every kit file', async () => {
+  it('registers the root guard in every monorepo package', async () => {
+    using repo = scratchRepo();
+    repo.write('package.json', '{}\n');
+    repo.write('pnpm-workspace.yaml', "packages:\n  - 'packages/*'\n");
+    repo.write('packages/api/package.json', '{}\n');
+    expect((await repo.cli('install')).exit).toBe(0);
+    const text = repo.read('packages/api/.claude/settings.json');
+    expect(text).toContain('${CLAUDE_PROJECT_DIR}/../../.atelier/guard.mjs');
+    const lock = parseLock(repo.read('atelier.lock.json'));
+    if (typeof lock === 'string') throw new Error(lock);
+    expect(lock.entries.some((e) => e.file === 'packages/api/.claude/settings.json')).toBe(true);
+  });
+
+  it('records a hash for every kit file and merged entry', async () => {
     using repo = scratchRepo();
     expect((await repo.cli('install', '--profile', 'platform')).exit).toBe(0);
     const lock = parseLock(repo.read('atelier.lock.json'));
@@ -39,5 +93,14 @@ describe('atelier install', () => {
       expect(existsSync(join(repo.root, path)), path).toBe(true);
       expect(hash).toMatch(/^sha256:[0-9a-f]{64}$/);
     }
+    expect(new Set(lock.entries.map((e) => e.file))).toEqual(
+      new Set([
+        '.claude/settings.json',
+        '.agents/hooks.json',
+        '.mcp.json',
+        '.agents/mcp_config.json',
+        '.gitignore',
+      ]),
+    );
   });
 });

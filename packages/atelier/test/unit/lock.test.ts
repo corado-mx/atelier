@@ -9,6 +9,11 @@ const LOCK = makeLock({
   removed: [],
   skills: ['core-a', 'extra'],
   files: { '.atelier/b.txt': 'sha256:b', '.atelier/a.txt': 'sha256:a' },
+  entries: [
+    { kind: 'json-key', file: '.mcp.json', at: ['mcpServers'], key: 'linear', hash: 'sha256:c' },
+    { kind: 'line', file: '.gitignore', at: [], hash: 'sha256:d' },
+  ],
+  created: ['.mcp.json'],
 });
 
 describe('lock', () => {
@@ -24,6 +29,10 @@ describe('lock', () => {
     [JSON.stringify({ ...LOCK, lockfileVersion: 2 }), 'lockfileVersion'],
     [JSON.stringify({ ...LOCK, version: 'latest' }), 'x.y.z'],
     [JSON.stringify({ ...LOCK, profile: 'web' }), 'unknown'],
+    [
+      JSON.stringify({ ...LOCK, entries: [{ kind: 'json-key', file: 'x', at: [], hash: 'h' }] }),
+      'wrong shape',
+    ],
   ])('refuses %s', (text, message) => {
     expect(parseLock(text)).toContain(message);
   });

@@ -1,9 +1,35 @@
-// `atelier.lock.json`: the kit version, the skill selection and a hash for every file the kit
-// owns. It is committed, so every clone knows what to install and what to remove.
+// `atelier.lock.json`: the kit version, the skill selection, a hash for every file the kit owns
+// and for every entry it merged into a shared file. It is committed, so every clone knows what
+// to install and what to remove.
 
 import { createHash } from 'node:crypto';
 import { isObject } from './json.ts';
 import { isProfile, type Profile } from './kit/profiles.ts';
+
+/** An entry merged into a shared file, as the lock records it. */
+export interface LockedEntry {
+  /** `json-key` for a key in an object, `json-item` for an array item, `line` for a text line. */
+  readonly kind: 'json-key' | 'json-item' | 'line';
+  /** The file, relative to the repository root. */
+  readonly file: string;
+  /** Keys of the holding object or array; empty for a line. */
+  readonly at: readonly string[];
+  /** The key, for a `json-key` entry. */
+  readonly key?: string;
+  /** `sha256:` and the hex digest of the value's canonical JSON, or of the line. */
+  readonly hash: string;
+  /** How many of the last keys in `at` the kit created, so removal prunes only those. */
+  readonly owns?: number;
+}
+
+/**
+ * Hashes bytes or text.
+ * @param data The content.
+ * @returns `sha256:` and the hex digest.
+ */
+export function sha256(data: Uint8Array | string): string {
+  return `sha256:${createHash('sha256').update(data).digest('hex')}`;
+}
 
 /** The lock file, at the repository root. */
 export const LOCK_PATH = 'atelier.lock.json';
@@ -27,15 +53,10 @@ export interface Lock {
   readonly skills: readonly string[];
   /** Hash of every file the kit owns, by path relative to the root. */
   readonly files: Readonly<Record<string, string>>;
-}
-
-/**
- * Hashes bytes or text.
- * @param data The content.
- * @returns `sha256:` and the hex digest.
- */
-export function sha256(data: Uint8Array | string): string {
-  return `sha256:${createHash('sha256').update(data).digest('hex')}`;
+  /** Every entry merged into a shared file. */
+  readonly entries: readonly LockedEntry[];
+  /** Shared files the kit created, removed again once they are empty. */
+  readonly created: readonly string[];
 }
 
 /** Folders that hold every file the kit owns, relative to the repository root. */
@@ -91,6 +112,26 @@ function isStrings(value: unknown): value is string[] {
 }
 
 /**
+ * Reads one locked entry.
+ * @param value Any value.
+ * @returns The entry, or undefined when its shape is wrong.
+ */
+function readEntry(value: unknown): LockedEntry | undefined {
+  if (!isObject(value)) return undefined;
+  const { kind, file, at, key, hash, owns } = value;
+  if (kind !== 'json-key' && kind !== 'json-item' && kind !== 'line') return undefined;
+  if (typeof file !== 'string' || typeof hash !== 'string' || !isStrings(at)) return undefined;
+  const ownsOk =
+    owns === undefined ||
+    (typeof owns === 'number' && Number.isInteger(owns) && owns > 0 && owns <= at.length);
+  if (!ownsOk) return undefined;
+  const base: LockedEntry =
+    owns === undefined ? { kind, file, at, hash } : { kind, file, at, hash, owns };
+  if (kind === 'json-key') return typeof key === 'string' ? { ...base, key } : undefined;
+  return base;
+}
+
+/**
  * Parses the lock file.
  * @param text The file.
  * @returns The lock, or a message saying what is wrong.
@@ -103,15 +144,16 @@ export function parseLock(text: string): Lock | string {
     return 'it is not valid JSON';
   }
   if (!isObject(value)) return 'it is not a JSON object';
-  const { lockfileVersion, version, profile, added, removed, skills, files } = value;
+  const { lockfileVersion, version, profile, added, removed, skills, files, entries, created } =
+    value;
   if (lockfileVersion !== LOCKFILE_VERSION) {
     return `lockfileVersion is ${JSON.stringify(lockfileVersion)}, not ${String(LOCKFILE_VERSION)}`;
   }
   if (typeof version !== 'string' || !isVersion(version)) return 'version is not x.y.z';
   if (profile !== null && !isProfile(profile))
     return `profile ${JSON.stringify(profile)} is unknown`;
-  if (!isStrings(added) || !isStrings(removed) || !isStrings(skills)) {
-    return 'added, removed and skills must be lists of names';
+  if (!isStrings(added) || !isStrings(removed) || !isStrings(skills) || !isStrings(created)) {
+    return 'added, removed, skills and created must be lists of names';
   }
   const badName = [...added, ...removed, ...skills].find((name) => !SKILL_NAME.test(name));
   if (badName !== undefined) return `${JSON.stringify(badName)} is not a skill name`;
@@ -127,6 +169,10 @@ export function parseLock(text: string): Lock | string {
       typeof hash === 'string' ? [[path, hash]] : [],
     ),
   );
+  if (!Array.isArray(entries)) return 'entries must be a list';
+  const read = entries.map(readEntry);
+  const parsed = read.filter((entry) => entry !== undefined);
+  if (parsed.length !== read.length) return 'an entry has the wrong shape';
   return {
     lockfileVersion: LOCKFILE_VERSION,
     version,
@@ -135,6 +181,8 @@ export function parseLock(text: string): Lock | string {
     removed,
     skills,
     files: fileHashes,
+    entries: parsed,
+    created,
   };
 }
 

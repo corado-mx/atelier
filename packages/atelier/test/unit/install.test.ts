@@ -54,6 +54,20 @@ describe('install', () => {
     expect(lock.profile).toBe('app-python');
     expect(lock.skills).toEqual(['adapted', 'python', 'writing']);
     expect(Object.keys(lock.files)).toContain('.atelier/guard.mjs');
+    expect(lock.created).toEqual([
+      '.agents/hooks.json',
+      '.agents/mcp_config.json',
+      '.claude/settings.json',
+      '.gitignore',
+      '.mcp.json',
+    ]);
+  });
+
+  it('registers the root guard in every workspace package', async () => {
+    const files = machine({ 'package.json': '{}', 'packages/api/package.json': '{}' });
+    await run(files);
+    const settings = files.text(`${REPO}/packages/api/.claude/settings.json`) ?? '';
+    expect(settings).toContain('${CLAUDE_PROJECT_DIR}/../../.atelier/guard.mjs');
   });
 
   it('writes nothing on a second run', async () => {
@@ -103,12 +117,18 @@ describe('install', () => {
       'a lock from a newer kit',
       {
         'atelier.lock.json':
-          '{"lockfileVersion":1,"version":"9.0.0","profile":null,"added":[],"removed":[],"skills":[],"files":{}}',
+          '{"lockfileVersion":1,"version":"9.0.0","profile":null,"added":[],"removed":[],"skills":[],"files":{},"entries":[],"created":[]}',
       },
       [],
       'lock-newer',
     ],
     ['an unreadable lock', { 'atelier.lock.json': '{' }, [], 'lock-invalid'],
+    [
+      'a settings file that is not JSON',
+      { '.claude/settings.json': '{ nope' },
+      [],
+      'shared-file-unreadable',
+    ],
     ['removing a core skill', {}, ['--remove', 'writing'], 'core-skill'],
   ])('refuses %s and writes nothing', async (_name, repo, argv, code) => {
     const files = machine(

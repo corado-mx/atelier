@@ -1,4 +1,5 @@
-// Plans an install without writing anything: which kit files change, and the new lock. Preflight turns the plan's problems into refusals; run applies
+// Plans an install without writing anything: which kit files change, which shared files get
+// which entries, and the new lock. Preflight turns the plan's problems into refusals; run applies
 // the same plan.
 
 import { join } from 'node:path';
@@ -15,8 +16,12 @@ import {
   renderLock,
   sha256,
   type Lock,
+  type LockedEntry,
 } from '../lock.ts';
+import { plannedEntries } from './entries.ts';
+import { mergeFile, type Entry } from './merge.ts';
 import { ownedFiles } from './trees.ts';
+import { workspacePackages } from './workspace.ts';
 
 /** What the user asked for. */
 export interface InstallRequest {
@@ -40,10 +45,12 @@ interface FileChange {
 export interface InstallPlan {
   /** The new lock. */
   readonly lock: Lock;
-  /** Kit files to write or remove, then the lock. */
+  /** Kit files to write or remove, then shared files, then the lock. */
   readonly changes: readonly FileChange[];
   /** Files already as planned. */
   readonly unchanged: number;
+  /** Shared files that get entries. */
+  readonly merged: readonly string[];
   /** Why the install cannot go on. */
   readonly refusals: readonly Notice[];
   /** Things worth knowing. */
@@ -147,9 +154,12 @@ export function planInstall(ctx: Context, request: InstallRequest): InstallPlan 
       removed: [],
       skills: [],
       files: {},
+      entries: [],
+      created: [],
     }),
     changes: [],
     unchanged: 0,
+    merged: [],
     refusals: problems,
     warnings: [],
   });
@@ -195,6 +205,37 @@ export function planInstall(ctx: Context, request: InstallRequest): InstallPlan 
     else refusals.push(edited(path));
   }
 
+  const add = plannedEntries(selection.profile, workspacePackages(files, root));
+  const byFile = new Map<string, { add: Entry[]; remove: LockedEntry[] }>();
+  for (const entry of add)
+    byFile.set(entry.file, { add: [...(byFile.get(entry.file)?.add ?? []), entry], remove: [] });
+  for (const entry of old?.entries ?? []) {
+    const slot = byFile.get(entry.file) ?? { add: [], remove: [] };
+    byFile.set(entry.file, { add: slot.add, remove: [...slot.remove, entry] });
+  }
+  const entries: LockedEntry[] = [];
+  const created: string[] = [];
+  const merged: string[] = [];
+  for (const [file, { add: adds, remove }] of byFile) {
+    const data = files.read(join(root, file));
+    const text = data === undefined ? undefined : new TextDecoder().decode(data);
+    const wasCreated = text === undefined || (old?.created.includes(file) ?? false);
+    const result = mergeFile(file, text, remove, adds, wasCreated);
+    if (typeof result === 'string') {
+      refusals.push({
+        code: 'shared-file-unreadable',
+        message: `${file}: ${result}; fix it by hand, then run install again`,
+      });
+      continue;
+    }
+    warnings.push(...result.kept);
+    entries.push(...result.recorded);
+    if (result.recorded.length > 0) merged.push(file);
+    if (wasCreated && result.text !== undefined) created.push(file);
+    if (result.changed) changes.push({ path: file, data: result.text });
+    else unchanged += 1;
+  }
+
   const lock = makeLock({
     version: ctx.kit.version,
     profile: selection.profile,
@@ -202,6 +243,8 @@ export function planInstall(ctx: Context, request: InstallRequest): InstallPlan 
     removed: selection.removed,
     skills: resolved.skills,
     files: hashes,
+    entries,
+    created: created.sort(),
   });
   const lockText = renderLock(lock);
   const currentLock = files.read(join(root, LOCK_PATH));
@@ -214,7 +257,7 @@ export function planInstall(ctx: Context, request: InstallRequest): InstallPlan 
       refusals.push({ code: 'unsafe-path', message: `will not write ${change.path}: ${reason}` });
     }
   }
-  return { lock, changes, unchanged, refusals, warnings };
+  return { lock, changes, unchanged, merged, refusals, warnings };
 }
 
 /**
