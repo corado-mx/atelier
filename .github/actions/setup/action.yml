@@ -12,21 +12,22 @@ runs:
     - name: Setup pnpm
       shell: bash
       env:
-        # Update both together with packageManager in package.json.
+        # Keep the tag equal to packageManager in package.json; Renovate updates both in one PR.
         # The checksum is the sha256 digest of the release asset pnpm-linux-x64.tar.gz.
-        PNPM_VERSION: 12.26.0
+        # renovate: datasource=github-release-attachments depName=pnpm/pnpm
+        PNPM_VERSION: v12.26.0
         PNPM_SHA256: 1b27412c9d86763b5722a6e563c34f894e9ddcfa8f613d8778a476633b4e4402
       run: |
         set -euo pipefail
         want="$(node -p 'require("./package.json").packageManager.split("@")[1]')"
-        if [ "$want" != "$PNPM_VERSION" ]; then
+        if [ "v$want" != "$PNPM_VERSION" ]; then
           echo "::error::package.json pins pnpm@${want} but .github/actions/setup pins ${PNPM_VERSION}; update PNPM_VERSION and PNPM_SHA256 together"
           exit 1
         fi
         dir="${RUNNER_TEMP}/pnpm"
         mkdir -p "$dir"
         archive="${dir}/pnpm.tar.gz"
-        curl -fsSL "https://github.com/pnpm/pnpm/releases/download/v${PNPM_VERSION}/pnpm-linux-x64.tar.gz" -o "$archive"
+        curl -fsSL "https://github.com/pnpm/pnpm/releases/download/${PNPM_VERSION}/pnpm-linux-x64.tar.gz" -o "$archive"
         echo "${PNPM_SHA256}  ${archive}" | sha256sum -c -
         tar -xzf "$archive" -C "$dir"
         # Job containers run as root and have no sudo.
