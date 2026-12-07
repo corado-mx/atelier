@@ -104,14 +104,17 @@ node <this-skill-folder>/scripts/check-states.mjs src/components --json
 ```
 
 `check-states.mjs` reads each `.tsx` component file (not stories, tests, `index` files or shadcn's
-generated `components/ui/`, unless `--include-ui` is given) and the props type it uses, with
-`Readonly<>` unwrapped and the types it names in the same file. It exits 1 and names the rule for:
+generated `components/ui/`, unless `--include-ui` is given) and its props: the `<Name>Props` type,
+the type argument of `FC` or `forwardRef`, or the first parameter's type. It unwraps `Readonly<>`,
+reads the `&` parts and `extends` parents declared in the same file, and the union behind a variant
+alias; a type used inside a member (`items: Member[]`) is not read as props. It exits 1 and names
+the rule for:
 
 - `play-missing`: an interactive component whose stories have no `play`;
 - `stories-missing`: a component with no stories file beside it;
 - `state-missing`: a row of the table with no story of its own. A story counts when the state's
-  words appear in its name as whole PascalCase words, not after `No`, `Not` or `Without`, and each
-  story covers one state only.
+  words appear in its name as whole PascalCase words in any case (`RTL` counts for `Rtl`), not after
+  `No`, `Not` or `Without`, and each story covers one state only.
 
 A file that renders no UI of its own, such as a context provider, is skipped with a
 `// component-states: no-stories <reason>` comment. `--json` prints each component's state list and

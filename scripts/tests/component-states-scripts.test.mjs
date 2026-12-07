@@ -292,7 +292,7 @@ export function Badge(props: BadgeProps) { return null; }`;
 type ChipProps = Readonly<Base & { label: string }>;
 export function Chip(props: ChipProps) { return null; }`;
     assert.deepEqual(states(source, 'Chip'), {
-      states: ['Default', 'LongText', 'Disabled'],
+      states: ['Default', 'Disabled', 'LongText'],
       interactive: false,
     });
     const inline = `type Opts = { error?: string };
@@ -397,5 +397,58 @@ export function NoteField(props: NoteProps) { return null; }`;
     const none = run(join(dir, 'none-a'), join(dir, 'none-b'));
     assert.equal(none.status, 1);
     assert.match(none.stdout, /^\.:0 no-components: no component files under .*none-a, .*none-b$/m);
+  });
+});
+
+describe('check-states review round 2', () => {
+  it('never reads the fields of a type used inside a member', () => {
+    const source = `type Member = { status: 'active' | 'left'; disabled: boolean; onClick: () => void };
+type RosterProps = { members: Member[]; heading: string };
+export function Roster(props: RosterProps) { return null; }`;
+    assert.deepEqual(states(source, 'Roster'), {
+      states: ['Default', 'Empty', 'LongText'],
+      interactive: false,
+    });
+  });
+
+  it('does not read a type-parameter constraint as props', () => {
+    const source = `type PickerProps<T extends { title: string; disabled: boolean }> = { items: T[] };
+export function Picker<T extends { title: string; disabled: boolean }>(props: PickerProps<T>) { return null; }`;
+    assert.deepEqual(states(source, 'Picker'), {
+      states: ['Default', 'Empty'],
+      interactive: false,
+    });
+  });
+
+  it('skips a multi-line type import of the props name', () => {
+    const source = `import {
+  type CardProps,
+} from './card-base';
+type CardProps = { loading?: boolean };
+export function Card(props: CardProps) { return null; }`;
+    assert.deepEqual(states(source, 'Card'), {
+      states: ['Default', 'Loading'],
+      interactive: false,
+    });
+  });
+
+  it('reads Readonly inside FC and forwardRef type arguments', () => {
+    const fc = `type Opts = { error?: string };
+export const Notice: FC<Readonly<Opts>> = (props) => null;`;
+    assert.deepEqual(states(fc, 'Notice'), { states: ['Default', 'Error'], interactive: false });
+    const ref = `type Opts = { loading?: boolean };
+export const Field = forwardRef<HTMLInputElement, Readonly<Opts>>((props, ref) => null);`;
+    assert.deepEqual(states(ref, 'Field'), { states: ['Default', 'Loading'], interactive: false });
+  });
+
+  it('matches story names without regard to case', () => {
+    const component =
+      "type BadgeProps = { tone: 'vip' | 'plain'; dir?: 'ltr' | 'rtl' };\nexport function Badge(props: BadgeProps) { return null; }";
+    const stories =
+      'export const Default = {};\nexport const VIP = {};\nexport const Plain = {};\nexport const RTL = {};';
+    assert.deepEqual(
+      codesOf(checkComponent('badge.tsx', component, 'badge.stories.tsx', stories)),
+      [],
+    );
   });
 });

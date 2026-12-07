@@ -310,63 +310,187 @@ function componentName(file, code) {
 }
 
 /**
- * Reads the text of a type or interface declaration by name.
+ * Skips a type-parameter list such as `<T extends { id: string }>` at an offset.
+ * @param {string} code Masked code.
+ * @param {number} at Offset of the first character after a name.
+ * @returns {number} Offset after the list, or `at` when there is none.
+ */
+function skipTypeParams(code, at) {
+  let k = at;
+  while (/\s/.test(code[k] ?? '')) k += 1;
+  if (code[k] !== '<') return at;
+  let angle = 0;
+  for (; k < code.length; k += 1) {
+    const c = code[k] ?? '';
+    if (c === '{' || c === '(' || c === '[') k = matchClose(code, k);
+    else if (c === '<') angle += 1;
+    else if (c === '>' && code[k - 1] !== '=') {
+      angle -= 1;
+      if (angle === 0) return k + 1;
+    }
+  }
+  return code.length;
+}
+
+/**
+ * Reads a type or interface declaration by name, past its type parameters. A type alias gives the
+ * text after its `=`; an interface gives its `extends` clause and body. A name that only appears in
+ * an import, or anywhere not followed by `=`, `extends` or `{`, is not a declaration.
  * @param {string} code Masked code.
  * @param {string} bare Code without comments.
  * @param {string} name Type name.
- * @returns {string | null} The declaration's text after its name, or null.
+ * @returns {{ kind: 'type' | 'interface', text: string } | null} The declaration, or null.
  */
-function typeText(code, bare, name) {
-  const m = new RegExp(
+function declaration(code, bare, name) {
+  const pattern = new RegExp(
     `^[ \\t]*(?:export\\s+)?(?:declare\\s+)?(type|interface)\\s+${name}\\b`,
-    'm',
-  ).exec(code);
-  if (m === null) return null;
-  const from = m.index + m[0].length;
+    'gm',
+  );
+  for (const m of code.matchAll(pattern)) {
+    const kind = m[1] === 'interface' ? 'interface' : 'type';
+    let from = skipTypeParams(code, m.index + m[0].length);
+    while (/\s/.test(code[from] ?? '')) from += 1;
+    if (kind === 'type') {
+      if (code[from] !== '=') continue;
+      return { kind, text: bare.slice(from + 1, aliasEnd(code, from + 1)).trim() };
+    }
+    if (code[from] !== '{' && !code.startsWith('extends', from)) continue;
+    const open = code.indexOf('{', from);
+    if (open === -1) continue;
+    return { kind, text: bare.slice(from, matchClose(code, open) + 1) };
+  }
+  return null;
+}
+
+/**
+ * Finds where a type alias's value ends: a top-level `;`, or a new declaration on the next line.
+ * @param {string} code Masked code.
+ * @param {number} from Offset after the `=`.
+ * @returns {number} Offset after the value.
+ */
+function aliasEnd(code, from) {
   let angle = 0;
   for (let k = from; k < code.length; k += 1) {
     const c = code[k] ?? '';
-    if (c === '<') angle += 1;
+    if (c === '{' || c === '(' || c === '[') k = matchClose(code, k);
+    else if (c === '<') angle += 1;
     else if (c === '>' && code[k - 1] !== '=') angle -= 1;
-    else if (c === '{' && angle <= 0 && m[1] === 'interface') {
-      return bare.slice(from, matchClose(code, k) + 1);
-    } else if (c === '{' || c === '(' || c === '[') k = matchClose(code, k);
     else if (
-      m[1] === 'type' &&
       angle <= 0 &&
       (c === ';' ||
         (c === '\n' && /^\s*(?:export|type|interface|function|const)\b/.test(code.slice(k + 1))))
     ) {
-      return bare.slice(from, k);
+      return k;
     }
   }
-  return bare.slice(from);
+  return code.length;
 }
 
 /**
- * Adds the text of every type the props text names that the file declares, so inherited props,
- * intersections and aliased unions are read too.
+ * Splits a type expression at its top-level `&` signs.
+ * @param {string} text Type text.
+ * @returns {string[]} The parts, trimmed.
+ */
+function intersectionParts(text) {
+  const { code } = mask(text);
+  /** @type {string[]} */
+  const parts = [];
+  let angle = 0;
+  let from = 0;
+  for (let k = 0; k < code.length; k += 1) {
+    const c = code[k] ?? '';
+    if (c === '{' || c === '(' || c === '[') k = matchClose(code, k);
+    else if (c === '<') angle += 1;
+    else if (c === '>' && code[k - 1] !== '=') angle -= 1;
+    else if (c === '&' && angle <= 0) {
+      parts.push(text.slice(from, k).trim());
+      from = k + 1;
+    }
+  }
+  parts.push(text.slice(from).trim());
+  return parts.filter(Boolean);
+}
+
+/**
+ * Turns a props type expression into the text of its members: wrappers such as `Readonly<>` are
+ * unwrapped, top-level `&` parts and named props types declared in the file are read, and an
+ * interface's `extends` names are followed. Types used inside a member (`items: Member[]`) are
+ * never inlined, so their fields are not read as props.
+ * @param {string} code Masked code.
+ * @param {string} bare Code without comments.
+ * @param {string} expr Type expression.
+ * @param {number} depth Nesting left.
+ * @returns {string} Props text.
+ */
+function resolveProps(code, bare, expr, depth = 4) {
+  if (depth === 0) return expr;
+  return intersectionParts(expr)
+    .map((part) => {
+      const wrapped = /^(?:Readonly|Required|Partial)\s*<([\s\S]*)>$/.exec(part);
+      if (wrapped !== null) return resolveProps(code, bare, wrapped[1] ?? '', depth - 1);
+      const named = /^([A-Z]\w*)(?:\s*<[\s\S]*>)?$/.exec(part);
+      const found = named === null ? null : declaration(code, bare, named[1] ?? '');
+      if (found === null) return part;
+      if (found.kind === 'type') return resolveProps(code, bare, found.text, depth - 1);
+      const body = found.text.slice(found.text.indexOf('{'));
+      const parents = /^extends\s+([\s\S]*?)\s*\{/.exec(found.text)?.[1] ?? '';
+      const inherited = parents
+        .split(',')
+        .map((p) => p.trim())
+        .filter(Boolean)
+        .map((p) => resolveProps(code, bare, p, depth - 1));
+      return [body, ...inherited].join('\n');
+    })
+    .join('\n');
+}
+
+/**
+ * Adds the union behind each variant prop typed by an alias, such as `tone?: Tone`, so the
+ * members of `type Tone = 'info' | 'warning'` become states.
  * @param {string} code Masked code.
  * @param {string} bare Code without comments.
  * @param {string} text Props text.
- * @returns {string} The props text followed by the named types' text.
+ * @returns {string} The props text with `type <Alias> = <union>;` lines added.
  */
-function withNamedTypes(code, bare, text) {
-  const seen = new Set();
+function withVariantAliases(code, bare, text) {
   let all = text;
-  for (let round = 0; round < 3; round += 1) {
-    let added = '';
-    for (const m of all.matchAll(/\b([A-Z]\w*)\b/g)) {
-      const name = m[1] ?? '';
-      if (seen.has(name)) continue;
-      seen.add(name);
-      const found = typeText(code, bare, name);
-      if (found !== null) added += `\ntype ${name}${found};`;
-    }
-    if (added === '') break;
-    all += added;
+  for (const member of members(text)) {
+    if (!VARIANT_PROPS.has(member.name)) continue;
+    const alias = /^([A-Z]\w*)$/.exec(member.type.replace(/\s*\|\s*undefined$/, ''))?.[1];
+    const found = alias === undefined ? null : declaration(code, bare, alias);
+    if (found?.kind === 'type') all += `\ntype ${alias} = ${found.text};`;
   }
   return all;
+}
+
+/**
+ * Reads the balanced type argument list after an offset of `<`.
+ * @param {string} code Masked code.
+ * @param {string} bare Code without comments.
+ * @param {number} open Offset of the `<`.
+ * @returns {string[]} The top-level arguments.
+ */
+function typeArgs(code, bare, open) {
+  /** @type {string[]} */
+  const args = [];
+  let angle = 0;
+  let from = open + 1;
+  for (let k = open; k < code.length; k += 1) {
+    const c = code[k] ?? '';
+    if (c === '{' || c === '(' || c === '[') k = matchClose(code, k);
+    else if (c === '<') angle += 1;
+    else if (c === '>' && code[k - 1] !== '=') {
+      angle -= 1;
+      if (angle === 0) {
+        args.push(bare.slice(from, k).trim());
+        return args;
+      }
+    } else if (c === ',' && angle === 1) {
+      args.push(bare.slice(from, k).trim());
+      from = k + 1;
+    }
+  }
+  return args;
 }
 
 /**
@@ -377,13 +501,29 @@ function withNamedTypes(code, bare, text) {
  * @returns {string} The props text, empty when none is found.
  */
 export function propsText(code, bare, name) {
-  const own = typeText(code, bare, `${name}Props`);
-  if (own !== null) return withNamedTypes(code, bare, own);
-  const annotated = new RegExp(
-    `\\bconst\\s+${name}\\s*:\\s*(?:React\\.)?(?:FC|FunctionComponent)\\s*<\\s*(\\w+)|\\bconst\\s+${name}\\s*=\\s*(?:React\\.)?forwardRef\\s*<[^,>]+,\\s*(\\w+)`,
+  return withVariantAliases(code, bare, propsExpr(code, bare, name));
+}
+
+/**
+ * Finds a component's props and resolves them: its `<Name>Props` type, the type argument of `FC`
+ * or `forwardRef`, or the type of its first parameter.
+ * @param {string} code Masked code.
+ * @param {string} bare Code without comments.
+ * @param {string} name Component name.
+ * @returns {string} The props text, empty when none is found.
+ */
+function propsExpr(code, bare, name) {
+  if (declaration(code, bare, `${name}Props`) !== null) {
+    return resolveProps(code, bare, `${name}Props`);
+  }
+  const fc = new RegExp(
+    `\\bconst\\s+${name}\\s*:\\s*(?:React\\.)?(?:FC|FunctionComponent)\\s*<`,
   ).exec(code);
-  const generic = annotated?.[1] ?? annotated?.[2];
-  if (generic !== undefined) return withNamedTypes(code, bare, generic);
+  if (fc !== null)
+    return resolveProps(code, bare, typeArgs(code, bare, fc.index + fc[0].length - 1)[0] ?? '');
+  const ref = new RegExp(`\\bconst\\s+${name}\\s*=\\s*(?:React\\.)?forwardRef\\s*<`).exec(code);
+  if (ref !== null)
+    return resolveProps(code, bare, typeArgs(code, bare, ref.index + ref[0].length - 1)[1] ?? '');
   const sig = new RegExp(
     `\\b(?:function\\s+${name}\\s*(?:<[^>]*>)?\\s*\\(|const\\s+${name}\\s*=\\s*(?:[\\w.]+\\s*(?:<[^>]*>)?\\s*\\(\\s*)*(?:function\\s*\\w*\\s*)?\\()`,
   ).exec(code);
@@ -395,7 +535,7 @@ export function propsText(code, bare, name) {
     if (c === '{' || c === '[' || c === '(') k = matchClose(code, k);
     else if (c === ',') return '';
     else if (c === ':')
-      return withNamedTypes(code, bare, bare.slice(k + 1, paramEnd(code, k + 1, close)).trim());
+      return resolveProps(code, bare, bare.slice(k + 1, paramEnd(code, k + 1, close)).trim());
   }
   return '';
 }
@@ -561,8 +701,8 @@ function namesState(story, state) {
   const want = words(state);
   for (let i = 0; i + want.length <= have.length; i += 1) {
     if (
-      want.every((w, j) => have[i + j] === w) &&
-      !['No', 'Not', 'Without'].includes(have[i - 1] ?? '')
+      want.every((w, j) => have[i + j]?.toLowerCase() === w.toLowerCase()) &&
+      !['no', 'not', 'without'].includes(have[i - 1]?.toLowerCase() ?? '')
     ) {
       return true;
     }
