@@ -137,9 +137,10 @@ first fix.
 Do not store plaintext secrets in Quadlet files, Compose files, container image
 layers, Git, or shell history.
 
-Here the source is Bitwarden Secrets Manager: the `bws-secrets` skill moves
-each value into a Podman runtime secret during deployment, without the value
-reaching a file, a log or the agent's context.
+Here the source is Bitwarden Secrets Manager: a `bws run` child process
+creates each Podman runtime secret during deployment, so the value never reaches
+a file, a log or the agent's context (the `bws-secrets` skill covers this where
+installed).
 
 Prefer file exposure:
 

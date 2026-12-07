@@ -7,6 +7,7 @@
 // Exit codes: 0 ready, 1 not ready (the report names why), 2 usage error.
 
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 /**
@@ -37,14 +38,34 @@ function resticVersion(env) {
 }
 
 /**
+ * Reads the first line of a repository file, or null when it cannot be read. The value is used
+ * only for its backend prefix and never printed.
+ * @param {string} path The file named by RESTIC_REPOSITORY_FILE.
+ * @returns {string | null} The first line.
+ */
+function readFirstLine(path) {
+  try {
+    return readFileSync(path, 'utf8').split('\n')[0].trim();
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Checks restic's version and which variables are set.
  * @param {object} options Inputs.
  * @param {NodeJS.ProcessEnv} options.env Environment to read names from.
  * @param {string | null} options.want The exact version expected, or null for any.
  * @param {(env: NodeJS.ProcessEnv) => string | null} [options.version] Reads the version line.
+ * @param {(path: string) => string | null} [options.readRepositoryFile] Reads the repository file.
  * @returns {Report} The report.
  */
-export function preflight({ env, want, version = resticVersion }) {
+export function preflight({
+  env,
+  want,
+  version = resticVersion,
+  readRepositoryFile = readFirstLine,
+}) {
   /** @type {string[]} */
   const codes = [];
   const line = version(env);
@@ -65,9 +86,15 @@ export function preflight({ env, want, version = resticVersion }) {
   if (password === 'unset') codes.push('password-unset');
 
   let backend = 'unknown';
-  if (repository === 'RESTIC_REPOSITORY') {
-    const prefix = /^([a-z0-9]+):/.exec(env.RESTIC_REPOSITORY ?? '')?.[1];
-    backend = prefix ?? 'local';
+  /** @type {string | null} */
+  let location = null;
+  if (repository === 'RESTIC_REPOSITORY') location = env.RESTIC_REPOSITORY ?? '';
+  if (repository === 'RESTIC_REPOSITORY_FILE') {
+    location = readRepositoryFile(env.RESTIC_REPOSITORY_FILE ?? '');
+    if (location === null || location === '') codes.push('repository-unreadable');
+  }
+  if (location !== null && location !== '') {
+    backend = /^([a-z0-9]+):/.exec(location)?.[1] ?? 'local';
   }
   const keys = BACKEND_KEYS[/** @type {keyof typeof BACKEND_KEYS} */ (backend)] ?? [];
   if (keys.some((name) => !set(name))) codes.push('backend-keys-missing');

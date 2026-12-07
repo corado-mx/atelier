@@ -7,21 +7,21 @@ description: Writes, reviews and validates Podman Quadlet units (.container, .vo
 
 # Podman Quadlet
 
-Part of the infra skills; start from `infra-ops`, which picks the skill and the preview step. This
-skill designs and checks units. It never deploys, restarts, prunes or deletes unless the person asked
+Part of the infra skills. Where the `infra-ops` hub is installed, start there; without it, this skill
+stands alone. This skill designs and checks units. It never deploys, restarts, prunes or deletes unless the person asked
 for execution, not a plan or a review.
 
 ## Rules agents get wrong
 
-| Wrong                                                                      | Right                                                                                     |
-| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `podman generate systemd`, or `systemctl enable` on a generated service    | A Quadlet unit with an `[Install]` section, then `daemon-reload`                          |
-| A tag, or a digest plus `AutoUpdate=`                                      | Production: a digest and no `AutoUpdate=`; a pull request bumps the digest                |
-| `PublishPort=8080:8080` (all interfaces)                                   | `PublishPort=127.0.0.1:8080:8080` behind the proxy, or a named tailnet address            |
-| A health check that systemd ignores                                        | `HealthCmd=` that tests the service, plus `Notify=healthy`                                |
-| A password in `Environment=` or in the unit                                | `Secret=<name>,type=mount` and the app reads the file                                     |
-| `podman system prune --volumes`, `volume rm`, `volume prune` to "clean up" | Never run them on your own; the infrastructure guard asks, and a person approves each one |
-| `User=` in `[Service]` to make a system unit rootless                      | Put the unit in the service user's search path                                            |
+| Wrong                                                                      | Right                                                                                  |
+| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `podman generate systemd`, or `systemctl enable` on a generated service    | A Quadlet unit with an `[Install]` section, then `daemon-reload`                       |
+| A tag, or a digest plus `AutoUpdate=`                                      | Production: a digest and no `AutoUpdate=`; a pull request bumps the digest             |
+| `PublishPort=8080:8080` (all interfaces)                                   | `PublishPort=127.0.0.1:8080:8080` behind the proxy, or a named tailnet address         |
+| A health check that systemd ignores                                        | `HealthCmd=` that tests the service, plus `Notify=healthy`                             |
+| A password in `Environment=` or in the unit                                | `Secret=<name>,type=mount` and the app reads the file                                  |
+| `podman system prune --volumes`, `volume rm`, `volume prune` to "clean up" | Never run them on your own; ask the person in words and wait for a yes before each one |
+| `User=` in `[Service]` to make a system unit rootless                      | Put the unit in the service user's search path                                         |
 
 ## Sources, in order
 
@@ -102,8 +102,11 @@ still owed on the server. Podman 6 reads vendor defaults from `/usr/share/contai
 4. **Health.** The check must prove the service works (an HTTP readiness path, `pg_isready`), not
    that the process lives. `Notify=healthy` makes systemd wait for it; dependents then start on a
    ready service, and a failed rollout shows as a failed start.
-5. **Secrets.** Secret values come from `bws-secrets` into a Podman secret; the unit names only the
-   secret. Podman's file driver protects access but is not encryption at rest. See
+5. **Secrets.** Create each Podman secret as the service user, inside a `bws run` child, so the
+   value comes from Bitwarden Secrets Manager and never reaches a file, a log or the reply:
+   `bws run -- sh -c 'printf %s "$API_DB_PASSWORD" | podman secret create api-db-password -'`.
+   The unit names only the secret (`bws-secrets` covers this in depth where installed). Podman's
+   file driver protects access but is not encryption at rest. See
    [references/security-storage-secrets.md](references/security-storage-secrets.md).
 6. **Validate before live.** Run the generator dry-run on the staged folder and fix every error,
    then the checker (last section). See [references/validation.md](references/validation.md):
@@ -115,11 +118,11 @@ still owed on the server. Podman 6 reads vendor defaults from `/usr/share/contai
 
    Drop `--user` for rootful units. On the server, `systemd-analyze --user --generators=true verify <name>.service`.
 
-7. **Apply, only when asked.** Ansible writes the files with `--check --diff` first
-   (`ansible-change`); then `systemctl --user -M <user>@ daemon-reload` and
-   `systemctl --user -M <user>@ start <name>.service`. Record the digest from `podman inspect`, the
-   unit state and the health status as evidence. Keep the previous digest for rollback;
-   `podman image prune -a` deletes it.
+7. **Apply, only when asked.** Ansible writes the files: run it with `--check --diff` first and
+   read the diff before the real run (`ansible-change` has the details where installed). Then
+   `systemctl --user -M <user>@ daemon-reload` and `systemctl --user -M <user>@ start <name>.service`.
+   Record the digest from `podman inspect`, the unit state and the health status as evidence. Keep
+   the previous digest for rollback; `podman image prune -a` deletes it.
 
 ## Gotchas
 
@@ -142,8 +145,8 @@ still owed on the server. Podman 6 reads vendor defaults from `/usr/share/contai
 `podman system prune`, `system reset`, `volume rm`, `volume prune`, `rm -f`, `rmi`, `secret rm`,
 `network rm`, `quadlet rm` and `auto-update` without `--dry-run` destroy state or images. Do not run
 them as cleanup. When a person asks for one, list exactly what it removes first (`podman volume ls`,
-`podman image ls --digests`), and let the infrastructure guard ask. If the guard is not installed,
-ask the person in words and wait.
+`podman image ls --digests`), then ask the person in words and wait for a yes. Once the
+infrastructure guard is installed it asks as well; until then, this question is the only gate.
 
 ## References
 

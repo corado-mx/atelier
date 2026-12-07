@@ -7,9 +7,9 @@ description: Sets up and reviews restic backups of one Linux server to Backblaze
 
 # restic backup
 
-Part of the infra skills; start from `infra-ops`, which picks the skill and the preview step. A backup
-is good only when a restore from it has been proven: this skill makes the backup, and
-`restore-drill` (started by a person) proves it.
+Part of the infra skills. Where the `infra-ops` hub is installed, start there; without it, this skill
+stands alone. A backup is good only when a restore from it has been proven: this skill makes the
+backup, and `restore-drill` (started by a person) proves it.
 
 ## Rules agents get wrong
 
@@ -21,7 +21,7 @@ is good only when a restore from it has been proven: this skill makes the backup
 | Expecting `forget` to free space                                          | Only `prune` (or `forget --prune`) removes data; both need delete rights                        |
 | Copying `/var/lib/postgresql` or the volume folder                        | Back up a `pg_dump -Fc` stream; a live data folder is not a consistent copy                     |
 | Calling the backup good because it exited 0                               | `restic check` after maintenance, and a restore drill on a schedule                             |
-| `unlock` because a job is blocked                                         | Find the running restic process first; unlock only a stale lock, and the guard asks             |
+| `unlock` because a job is blocked                                         | Find the running restic process first; unlock a stale lock only after the person says yes       |
 
 ## Install
 
@@ -102,12 +102,14 @@ RandomizedDelaySec=10m
 WantedBy=timers.target
 ```
 
-The `bws` access token reaches the unit the way `bws-secrets` says; it never appears in a unit,
-script or runbook. Never add `set -x`: it prints expanded values.
+The `bws` machine-account token reaches the unit from wherever the person set it up (`bws-secrets`
+covers this where installed); never write the token into a unit, script, runbook or reply. Never
+add shell tracing (`set -x`, `set -o xtrace`): it prints expanded values.
 
 ## Turn it on
 
-1. Write the files with Ansible (`ansible-change`, `--check --diff` first).
+1. Write the files with Ansible: run it with `--check --diff` first, read the diff, then run it for
+   real.
 2. On the server, run the preflight (needs Node; otherwise run `restic version` and
    `restic snapshots --latest 1` by hand). It prints which variables are set, never their values:
    `bws run --project-id <id> -- node <this-skill-folder>/scripts/restic-preflight.mjs --want 0.20.0 --json`
@@ -124,8 +126,10 @@ Repeat step 4 whenever the keep rules change. More on retention and check tiers:
 ## Destructive commands
 
 `forget`, `prune`, `unlock`, `key remove`, `repair`, `rewrite` and `migrate` change or delete
-history; the infrastructure guard asks for each. `forget --unsafe-allow-remove-all`, `cat masterkey`
-and a password on the command line are never run. Never restore over a live path; restores go to a
+history: ask the person in words and wait for a yes before each one. Once the infrastructure guard
+is installed it asks as well; until then, this question is the only gate.
+`forget --unsafe-allow-remove-all`, `cat masterkey` and a password on the command line are never
+run. Never restore over a live path; restores go to a
 scratch folder through `restore-drill`.
 
 ## Check

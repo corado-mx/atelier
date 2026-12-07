@@ -13,7 +13,11 @@ import {
 } from '../../skills/podman-quadlet/scripts/check-quadlet.mjs';
 import { checkRestic } from '../../skills/restic-backup/scripts/check-restic.mjs';
 import { preflight } from '../../skills/restic-backup/scripts/restic-preflight.mjs';
-import { checkDrill, readFields } from '../../skills/restore-drill/scripts/check-drill.mjs';
+import {
+  checkDrill,
+  isScratch,
+  readFields,
+} from '../../skills/restore-drill/scripts/check-drill.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'infra-runtime-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -330,5 +334,126 @@ describe('check-drill', () => {
       'named-volume-mounted',
     ]);
     assert.deepEqual(drillCodes(`${GOOD_RECORD}POSTGRES_PASSWORD=hunter2222\n`), ['secret']);
+  });
+});
+
+describe('review fixes (PR #20)', () => {
+  it('1: finds restic after ExecStart= and ExecStartPost=', () => {
+    const units = `ExecStart=restic backup --host a --tag b /srv\nExecStartPost=restic forget --keep-daily 7 --prune\nExecStartPost=restic check\n`;
+    assert.deepEqual(resticCodes(units), ['forget-unscoped', 'forget-not-previewed']);
+  });
+
+  it('2: checks every restic command on one line, each with its own flags', () => {
+    const line = `restic backup --host a --tag b /srv && restic forget --keep-daily 7 --prune && restic check\n`;
+    assert.deepEqual(resticCodes(line), ['forget-unscoped', 'forget-not-previewed']);
+    const scoped = `restic forget --host a --tag b --keep-daily 7 --dry-run && restic forget --keep-daily 7 --prune\nrestic check\n`;
+    assert.deepEqual(resticCodes(scoped), ['forget-unscoped']);
+  });
+
+  it('3: rejects .. and the bare scratch root, anchored at the start', () => {
+    assert.equal(isScratch('/tmp/../var/lib/postgresql'), false);
+    assert.equal(isScratch('/var/tmp/drill/../../lib'), false);
+    assert.equal(isScratch('/var/tmp'), false);
+    assert.equal(isScratch('/srv/tmp/x'), false);
+    assert.equal(isScratch('"/var/tmp/restore-drill-$(date'), true);
+    assert.deepEqual(drillCodes(GOOD_RECORD.replace('T=/var/tmp/', 'T=/tmp/../var/lib/')), [
+      'restore-target-unsafe',
+    ]);
+    assert.deepEqual(
+      drillCodes(GOOD_RECORD.replace('Target: /var/tmp/', 'Target: /tmp/../var/lib/')),
+      ['target-unsafe'],
+    );
+  });
+
+  it('4: catches combined tracing flags and -o xtrace', () => {
+    for (const trace of ['set -euxo pipefail', 'set -ex', 'set -o xtrace', '#!/bin/bash -x']) {
+      assert.deepEqual(resticCodes(`${trace}\n${GOOD_RUNBOOK}`), ['secret-printed'], trace);
+    }
+    assert.deepEqual(resticCodes(`set -euo pipefail\n${GOOD_RUNBOOK}`), []);
+  });
+
+  it('5: keeps the rest of the path after a scratch variable', () => {
+    assert.deepEqual(drillCodes(GOOD_RECORD.replace('--target "$T"', '--target "$T/restore"')), []);
+    assert.deepEqual(
+      drillCodes(GOOD_RECORD.replace('--target "$T"', '--target "${T}/../../srv"')),
+      ['restore-target-unsafe'],
+    );
+  });
+
+  it('6: catches every way to publish a port or mount a named volume', () => {
+    for (const flag of [
+      '-p5432:5432',
+      '-P',
+      '--publish-all',
+      '--publish=5432:5432',
+      '-dp 5432:5432',
+    ]) {
+      assert.deepEqual(
+        drillCodes(GOOD_RECORD.replace('--network none', flag)),
+        ['scratch-db-published'],
+        flag,
+      );
+    }
+    assert.deepEqual(
+      drillCodes(
+        GOOD_RECORD.replace('--network none', '--mount type=volume,src=app-db-data,dst=/x'),
+      ),
+      ['named-volume-mounted'],
+    );
+    assert.deepEqual(
+      drillCodes(GOOD_RECORD.replace('--network none', '--mount type=bind,src=/var/tmp/d,dst=/x')),
+      [],
+    );
+  });
+
+  it('7: flags the auto-update label in Label= and PodmanArgs=', () => {
+    for (const line of [
+      'Label=io.containers.autoupdate=registry',
+      'PodmanArgs=--label io.containers.autoupdate=local',
+    ]) {
+      assert.deepEqual(
+        unitCodes(
+          'api.container',
+          GOOD_CONTAINER.replace('Notify=healthy', `Notify=healthy\n${line}`),
+        ),
+        ['auto-update-on'],
+        line,
+      );
+    }
+    assert.deepEqual(
+      unitCodes(
+        'api.container',
+        GOOD_CONTAINER.replace('Notify=healthy', 'Notify=healthy\nLabel=app=api'),
+      ),
+      [],
+    );
+  });
+
+  it('8: reads the backend from a repository file without printing it, and fails when unreadable', () => {
+    const version = () => 'restic 0.20.0 compiled';
+    const env = { RESTIC_REPOSITORY_FILE: '/run/repo', RESTIC_PASSWORD_COMMAND: 'x' };
+    const fromFile = preflight({
+      env,
+      want: null,
+      version,
+      readRepositoryFile: () => 's3:https://h/b/p',
+    });
+    assert.equal(fromFile.backend, 's3');
+    assert.deepEqual(fromFile.codes, ['backend-keys-missing']);
+    assert.doesNotMatch(JSON.stringify(fromFile), /https:\/\/h/);
+    assert.deepEqual(
+      preflight({ env, want: null, version, readRepositoryFile: () => null }).codes,
+      ['repository-unreadable'],
+    );
+  });
+
+  it('9: accepts 12m and 1h30m as timings', () => {
+    for (const d of ['12m', '1h30m', '2 hours', '95 sec']) {
+      assert.deepEqual(drillCodes(GOOD_RECORD.replace(/- Duration:.*/, `- Duration: ${d}`)), [], d);
+    }
+    assert.deepEqual(
+      drillCodes(GOOD_RECORD.replace(/- Duration:.*/, '- Duration: 12 months ago')),
+      ['passed-without-timing'],
+    );
   });
 });

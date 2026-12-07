@@ -135,10 +135,14 @@ export function checkUnit(file, text) {
       add('image-not-pinned', `Image=${image} is not pinned by a full sha256 digest`);
     }
   }
-  if (values(unit, 'Container', 'AutoUpdate').length > 0) {
+  const autoUpdateLabel = [
+    ...values(unit, 'Container', 'Label'),
+    ...values(unit, 'Container', 'PodmanArgs'),
+  ].some((v) => /io\.containers\.autoupdate/i.test(v));
+  if (values(unit, 'Container', 'AutoUpdate').length > 0 || autoUpdateLabel) {
     add(
       'auto-update-on',
-      'AutoUpdate= is set; production pins a digest and leaves auto-update off',
+      'AutoUpdate= or the io.containers.autoupdate label is set; production pins a digest and leaves auto-update off',
     );
   }
   for (const port of values(unit, 'Container', 'PublishPort')) {

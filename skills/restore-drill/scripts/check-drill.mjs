@@ -14,8 +14,20 @@ export const FIELDS = ['Date', 'Snapshot', 'Target', 'Duration', 'Compare', 'Res
 /** Results a record may state. */
 export const RESULTS = ['PASSED', 'FAILED', 'PARTIAL', 'NOT RUN'];
 
-/** Folders a drill may restore under. */
-const SCRATCH = /^["']?\/(?:var\/)?tmp\/[^\s"'/]+/;
+/**
+ * Tells whether a path is a folder inside /var/tmp or /tmp. A `.` or `..` part, a relative path,
+ * or the scratch root itself fails, so `/tmp/../var/lib/postgresql` cannot pass.
+ * @param {string} path The path, with any quotes or backticks.
+ * @returns {boolean} True for a scratch folder.
+ */
+export function isScratch(path) {
+  const clean = path.replace(/["'`]/g, '').trim();
+  if (!clean.startsWith('/')) return false;
+  const parts = clean.split('/').filter((part) => part !== '');
+  if (parts.some((part) => part === '.' || part === '..')) return false;
+  if (parts[0] === 'tmp') return parts.length >= 2;
+  return parts[0] === 'var' && parts[1] === 'tmp' && parts.length >= 3;
+}
 
 /** Patterns that look like credentials. */
 const SECRET_PATTERNS = [
@@ -77,7 +89,11 @@ export function checkDrill(text) {
     if (!/\b[0-9a-f]{8,64}\b/.test(fields.get('Snapshot') ?? '')) {
       add('passed-without-snapshot', 'PASSED needs the snapshot ID that was restored');
     }
-    if (!/\d+\s*(?:s|sec|seconds|min|minutes|h)\b/i.test(fields.get('Duration') ?? '')) {
+    if (
+      !/\d+\s*(?:h(?:ours?)?|m(?:in(?:utes?)?)?|s(?:ec(?:onds?)?)?)(?![a-z])/i.test(
+        fields.get('Duration') ?? '',
+      )
+    ) {
       add('passed-without-timing', 'PASSED needs measured times in Duration');
     }
     if (/\(filled on the run\)/i.test(text))
@@ -85,7 +101,7 @@ export function checkDrill(text) {
   }
 
   const target = fields.get('Target') ?? '';
-  if (target !== '' && !SCRATCH.test(target.replace(/`/g, ''))) {
+  if (target !== '' && !isScratch(target.split(/\s/)[0])) {
     add('target-unsafe', `Target ${target} is not a folder under /var/tmp or /tmp`);
   }
 
@@ -102,18 +118,21 @@ export function checkDrill(text) {
       add('restore-no-target', `restore without --target: ${line.trim()}`);
       continue;
     }
-    const name = /^["']?\$\{?(\w+)\}?["']?$/.exec(t[1])?.[1];
-    const value = name === undefined ? t[1] : (vars.get(name) ?? '');
-    if (!SCRATCH.test(value))
+    const ref = /^["']?\$\{?(\w+)\}?(.*?)["']?$/.exec(t[1]);
+    const value = ref === null ? t[1] : `${vars.get(ref[1]) ?? ''}${ref[2]}`;
+    if (!isScratch(value))
       add('restore-target-unsafe', `restore target ${t[1]} is not under /var/tmp or /tmp`);
     if (!/--verify\b/.test(line))
       add('restore-not-verified', `restore without --verify: ${line.trim()}`);
   }
   for (const line of lines) {
     if (!/\bpodman\s+run\b/.test(line)) continue;
-    if (/\s(?:-p|--publish)[ =]/.test(line))
+    if (/\s(?:-[a-zA-Z]*[pP](?=[\s=\d["'$[]|$)|--publish(?:-all)?\b)/.test(line))
       add('scratch-db-published', 'the scratch database publishes a port');
-    if (/\s(?:-v|--volume)[ =]+["']?[A-Za-z][\w.-]*:/.test(line)) {
+    if (
+      /\s(?:-v|--volume)[ =]+["']?[A-Za-z][\w.-]*:/.test(line) ||
+      /\s--mount[ =]+["']?\S*\btype=volume\b/.test(line)
+    ) {
       add(
         'named-volume-mounted',
         'the scratch database mounts a named volume; mount the restored folder read-only',

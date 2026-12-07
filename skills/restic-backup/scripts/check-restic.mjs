@@ -54,7 +54,9 @@ export function logicalLines(text) {
 }
 
 /**
- * Finds restic invocations and their subcommands.
+ * Finds every restic invocation, including several on one line and ones after `=` in a unit key
+ * such as `ExecStart=`. Each command keeps only its own part of the line: up to the next `&&`,
+ * `||`, `;` or restic invocation.
  * @param {string[]} lines Logical lines.
  * @returns {Command[]} One entry per invocation.
  */
@@ -62,11 +64,15 @@ export function resticCommands(lines) {
   /** @type {Command[]} */
   const commands = [];
   for (const line of lines) {
-    const at = line.search(/(?:^|[\s/`'"(])restic\s/);
-    if (at === -1) continue;
-    const words = line.slice(at).trim().split(/\s+/).slice(1);
-    const sub = words.find((w) => SUBCOMMANDS.includes(w));
-    if (sub !== undefined) commands.push({ sub, line });
+    const starts = [...line.matchAll(/(?:^|[\s/`'"(=])restic\s/g)].map(
+      (m) => m.index + m[0].indexOf('restic'),
+    );
+    starts.forEach((start, i) => {
+      const segment = line.slice(start, starts[i + 1] ?? line.length).split(/&&|\|\||;/)[0];
+      const words = segment.trim().split(/\s+/).slice(1);
+      const sub = words.find((w) => SUBCOMMANDS.includes(w));
+      if (sub !== undefined) commands.push({ sub, line: segment });
+    });
   }
   return commands;
 }
@@ -110,11 +116,14 @@ export function checkRestic(text) {
     add('secret-printed', '`bws secret get` or `list` prints values; use `bws run --`');
   }
   if (
-    /(?:^|[\s;|&`(])(?:printenv|set\s+-x)\b|echo\s+["']?\$\{?(?:RESTIC_PASSWORD|AWS_SECRET_ACCESS_KEY|B2_ACCOUNT_KEY)/m.test(
+    /(?:^|[\s;|&`(/])(?:printenv\b|set\s+-[A-Za-z]*x|set\s+-o\s+xtrace\b|(?:ba)?sh\s+-[A-Za-z]*x)|echo\s+["']?\$\{?(?:RESTIC_PASSWORD|AWS_SECRET_ACCESS_KEY|B2_ACCOUNT_KEY)/m.test(
       text,
     )
   ) {
-    add('secret-printed', 'printenv, set -x or an echo of a secret would print it');
+    add(
+      'secret-printed',
+      'printenv, shell tracing (set -x, -o xtrace) or an echo of a secret would print it',
+    );
   }
   if (/--unsafe-allow-remove-all\b/.test(text))
     add('remove-all', '--unsafe-allow-remove-all deletes every snapshot');
