@@ -1,14 +1,18 @@
 // The real machine behind the ports.
 
 import {
+  closeSync,
+  constants,
   existsSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmdirSync,
   rmSync,
-  writeFileSync,
+  writeSync,
 } from 'node:fs';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import type { DirEntry, Files, Ports } from './ports.ts';
@@ -58,6 +62,49 @@ function assertSafe(path: string, root: string): void {
   if (reason !== undefined) throw new Error(`refusing to change ${path}: ${reason}`);
 }
 
+/**
+ * Confirms a file's folder, with every link resolved, is still inside the root. This closes most
+ * of the gap between the symbolic link check and the write, when something else on the machine
+ * swaps a folder for a link in between.
+ * @param path Absolute path of a file whose folder exists.
+ * @param root The folder the path must be inside.
+ * @throws {Error} When the resolved folder is outside the root.
+ */
+function assertParentInside(path: string, root: string): void {
+  const parent = realpathSync(dirname(path));
+  const base = realpathSync(root);
+  if (parent !== base && segmentsBelow(parent, base) === undefined) {
+    throw new Error(
+      `refusing to change ${path}: its folder resolves to ${parent}, outside ${base}`,
+    );
+  }
+}
+
+/**
+ * Writes a file without following a symbolic link at the file itself, once its folder is
+ * confirmed inside the root. `O_NOFOLLOW` is 0 where the platform has no such flag (Windows).
+ * @param path Absolute path.
+ * @param data The content.
+ * @param root The folder the path must be inside.
+ * @internal Exported for the tests: the race it guards against cannot be staged reliably.
+ */
+export function writeNoFollow(path: string, data: Uint8Array | string, root: string): void {
+  assertParentInside(path, root);
+  // O_NOFOLLOW is missing on Windows, where the folder check above is the only guard.
+  const noFollow: unknown = Reflect.get(constants, 'O_NOFOLLOW');
+  const flags =
+    constants.O_WRONLY |
+    constants.O_CREAT |
+    constants.O_TRUNC |
+    (typeof noFollow === 'number' ? noFollow : 0);
+  const fd = openSync(path, flags, 0o666);
+  try {
+    writeSync(fd, typeof data === 'string' ? Buffer.from(data) : data);
+  } finally {
+    closeSync(fd);
+  }
+}
+
 /** The real file system. */
 const realFiles: Files = {
   read(path) {
@@ -85,10 +132,11 @@ const realFiles: Files = {
   write(path, data, root) {
     assertSafe(path, root);
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, data);
+    writeNoFollow(path, data, root);
   },
   remove(path, root) {
     assertSafe(path, root);
+    if (existsSync(dirname(path))) assertParentInside(path, root);
     rmSync(path, { force: true });
     let dir = dirname(path);
     while (segmentsBelow(dir, root) !== undefined) {

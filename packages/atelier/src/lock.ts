@@ -57,7 +57,12 @@ function isKitPath(path: string): boolean {
  * @returns True for a plain relative path.
  */
 function isPlainPath(path: string): boolean {
-  if (path === '' || path.startsWith('/') || /[\\:\0]/.test(path)) return false;
+  if (path === '' || path.startsWith('/') || /[\\:]/.test(path)) return false;
+  // No control character: NUL, ESC, CR and the rest could hide a path in terminal output.
+  for (let i = 0; i < path.length; i += 1) {
+    const code = path.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return false;
+  }
   return path.split('/').every((part) => part !== '' && part !== '.' && part !== '..');
 }
 

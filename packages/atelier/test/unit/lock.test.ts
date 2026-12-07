@@ -38,7 +38,11 @@ describe('lock', () => {
     '.claude/skills/other/x',
     '.atelier\\..\\x',
     'C:/x',
-  ])('refuses a lock that lists the file %s', (path) => {
+    '.atelier/\u001b[2Jx',
+    '.atelier/a\rb',
+    '.atelier/a\u0000b',
+    '.atelier/a\u007fb',
+  ])('refuses a lock that lists the file %j', (path) => {
     const text = JSON.stringify({ ...LOCK, files: { [path]: 'sha256:x' } });
     expect(parseLock(text)).toContain('is not inside');
   });
