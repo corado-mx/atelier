@@ -9,6 +9,7 @@ import { after, describe, it } from 'node:test';
 import {
   RULES,
   checkApp,
+  catalogVersion,
   checkLhci,
   checkPreview,
   checkSpecTags,
@@ -474,5 +475,58 @@ describe('check-ui-tests review round 1', () => {
     write('cli/lighthouserc.json', '{ "ci": { "collect": { "numberOfRuns": 3 } } }');
     write('cli/.github/workflows/ci.yml', GOOD_CI);
     assert.deepEqual(codesOf(checkApp(join(dir, 'cli'), TODAY).failures), []);
+  });
+});
+
+describe('check-ui-tests review round 2', () => {
+  /**
+   * Writes a file under the temp folder.
+   * @param {string} path Relative path.
+   * @param {string} text Contents.
+   */
+  const write = (path, text) => {
+    const full = join(dir, path);
+    mkdirSync(dirname(full), { recursive: true });
+    writeFileSync(full, text);
+  };
+  const json = (level) =>
+    JSON.stringify({
+      ci: {
+        assert: { assertions: { 'categories:performance': [level, { minScore: 0.9 }] } },
+        upload: { target: 'filesystem', outputDir: './lhci-report' },
+      },
+    });
+
+  it('passes a valid .lighthouserc.json and fails a JSON warn assertion', () => {
+    assert.deepEqual(codesOf(checkLhci('.lighthouserc.json', json('error'))), []);
+    assert.deepEqual(codesOf(checkLhci('.lighthouserc.json', json('warn'))), ['lhci-warn']);
+  });
+
+  it('ignores a key name inside a string value', () => {
+    const config =
+      "module.exports = { ci: { collect: { note: \"upload: { target: 'filesystem' }\" }, upload: { target: 'temporary-public-storage' } } };";
+    assert.deepEqual(codesOf(checkLhci('lighthouserc.cjs', config)), ['lhci-public']);
+  });
+
+  it('reads the marker above the story, not a const inside its play function', () => {
+    const stories = [
+      '// a11y-off: shows the broken pattern on purpose',
+      'export const Broken = {',
+      '  play: async ({ canvasElement }) => {',
+      '    const canvas = within(canvasElement);',
+      '    await expect(canvas.getByRole("textbox")).toBeVisible();',
+      '  },',
+      "  parameters: { a11y: { test: 'off' } },",
+      '};',
+    ].join('\n');
+    assert.deepEqual(codesOf(checkStoryLevels('a.stories.tsx', stories, TODAY)), []);
+  });
+
+  it('reads a named catalog with blank lines in it', () => {
+    write(
+      'blank/pnpm-workspace.yaml',
+      "catalogs:\n\n  tools:\n    vitest: 5.1.2\n\n  e2e:\n\n    '@playwright/test': 1.65.2\n",
+    );
+    assert.equal(catalogVersion(join(dir, 'blank'), 'e2e', '@playwright/test'), '1.65.2');
   });
 });

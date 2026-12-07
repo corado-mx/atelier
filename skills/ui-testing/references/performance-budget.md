@@ -37,10 +37,9 @@ declare global {
   }
 }
 
-const webVitals = readFileSync(
-  createRequire(import.meta.url).resolve('web-vitals/dist/web-vitals.iife.js'),
-  'utf8',
-);
+// The package exports its UMD build to `require`; in a page with no module system it sets the
+// `webVitals` global. Deep paths such as `dist/web-vitals.iife.js` are not exported.
+const webVitals = readFileSync(createRequire(import.meta.url).resolve('web-vitals'), 'utf8');
 
 /** Runs one action on a fresh page with the CPU slowed 4x, and returns its INP in ms. */
 export async function measureInp(
@@ -87,7 +86,7 @@ test('moving an issue stays under the INP budget @probe', async ({ browser }) =>
 });
 ```
 
-`measureInp` loads the `web-vitals` IIFE before the page's own scripts, slows the CPU 4x through the
+`measureInp` loads the `web-vitals` browser build before the page's own scripts, slows the CPU 4x through the
 Chrome DevTools Protocol, because CI machines are faster than users' phones, and runs one action. The
 first interaction on a page always counts, so `reportAllChanges` reports it as soon as it paints.
 The test takes the median of five fresh pages. Run against a production build; a dev build is many

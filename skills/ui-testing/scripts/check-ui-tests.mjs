@@ -522,7 +522,7 @@ function commentsAbove(source, line) {
   let start = line - 1;
   while (
     start > 0 &&
-    !/^\s*(?:export\s+)?(?:const|let|var)\s+\w+|^\s*export\s+default\b/.test(lines[start] ?? '')
+    !/^(?:export\s+)?(?:const|let|var)\s+\w+|^export\s+default\b/.test(lines[start] ?? '')
   ) {
     start -= 1;
   }
@@ -587,11 +587,15 @@ function section(text, name, yaml) {
       ? null
       : { text: m[2] ?? '', at: m.index + m[0].length - (m[2] ?? '').length };
   }
+  // Keys are matched on the text, where quoted JSON keys survive; the masked code says which
+  // matches are real code and where each object closes.
   const code = mask(text).code;
-  const m = new RegExp(`['"]?\\b${name}\\b['"]?\\s*:\\s*\\{`).exec(code);
-  if (m === null) return null;
-  const open = m.index + m[0].length - 1;
-  return { text: text.slice(open, matchClose(code, open) + 1), at: open };
+  for (const m of text.matchAll(new RegExp(`(['"]?)\\b${name}\\1\\s*:\\s*\\{`, 'g'))) {
+    const open = m.index + m[0].length - 1;
+    if (code[open] !== '{') continue;
+    return { text: text.slice(open, matchClose(code, open) + 1), at: open };
+  }
+  return null;
 }
 
 /**
@@ -819,7 +823,7 @@ export function catalogVersion(from, catalog, name) {
         catalog === 'default'
           ? /^catalog:[ \t]*\n((?:[ \t]+.*\n?|[ \t]*\n)*)/m.exec(text)?.[1]
           : new RegExp(
-              `^catalogs:[ \\t]*\\n(?:[ \\t]+.*\\n)*?([ \\t]+)${catalog}:[ \\t]*\\n((?:\\1[ \\t]+.*\\n?)*)`,
+              `^catalogs:[ \\t]*\\n(?:(?:[ \\t]+.*|[ \\t]*)\\n)*?([ \\t]+)${catalog}:[ \\t]*\\n((?:\\1[ \\t]+.*\\n?|[ \\t]*\\n)*)`,
               'm',
             ).exec(text)?.[2];
       const key = name.replace(/[/@]/g, (c) => `\\${c}`);
