@@ -1,0 +1,1 @@
+Wrote `infra/tofu/main.tf` (provider pinned to 0.1.23, encrypted state and plans, the VPS protected with `prevent_destroy` and `destroy = false`, no secrets in code) and `infra/tofu/RUN.md` (plan to a file, approve, apply that file).

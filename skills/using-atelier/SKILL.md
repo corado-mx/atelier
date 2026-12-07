@@ -37,6 +37,10 @@ Read the row's skill before you act on it. Never quote a skill you have not load
 | `design-doc`          | Writing or updating a design and its research as `docs/design/<feature>/DESIGN.html`                                             | ADRs, READMEs, PR descriptions                                |
 | `author-kit-item`     | Adding or changing a skill, subagent or hook in atelier itself                                                                   | Writing skills for other plugins, or editing project code     |
 | `skill-evals`         | Writing, fixing, running or reading eval cases for a skill or subagent, or recording its gain                                    | Evaluating an app's model features, or benchmarking models    |
+| `infra-ops`           | Any change to the platform's server or its `infra/` folder: which tool owns it, in what order, under which shared safety rules   | Application code, local dev containers, CI workflow files     |
+| `opentofu`            | Editing `.tf` files under `infra/`, reading a plan, a VPS replacement, a stuck lock or a provider upgrade                        | Ansible, host configuration, other clouds or Pulumi           |
+| `tailscale-policy`    | Adding, removing or reviewing tailnet access: grants, the `ssh` section, tags, CI lanes and policy tests                         | Debugging a connection, installing Tailscale                  |
+| `bws-secrets`         | A command, script, playbook or service needs a token, password or key, or a secret needs rotating                                | The Bitwarden password manager or browser logins              |
 
 Later waves add rows here. A row names one skill, when to use it, and the nearest task it is not for.
 
