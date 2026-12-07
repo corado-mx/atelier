@@ -4,19 +4,19 @@ Public MIT repository (`corado-mx/atelier`) for the shared agent kit used across
 
 ## Layout
 
-| Path                                | Purpose                                                                                       |
-| ----------------------------------- | --------------------------------------------------------------------------------------------- |
-| `.claude-plugin/plugin.json`        | Plugin manifest (the repository root is the plugin root)                                      |
-| `skills/<name>/SKILL.md`            | One folder per skill (`references/` and `scripts/` opt.)                                      |
-| `agents/<name>.md`                  | Subagent definitions                                                                          |
-| `evals/<skill>.<case>/`             | Eval cases (`prompt.md` and `graders/<check>.md`)                                             |
-| `docs/design/<feature>/DESIGN.html` | Self-contained design pages (generated, do not hand-edit)                                     |
-| `docs/evidence.md`                  | Per-skill eval evidence ledger                                                                |
-| `NOTICE.md`                         | Credits for every copied or adapted third-party file                                          |
-| `packages/<name>/`                  | Shared configs published as `@corado-mx/<name>` ([packages/README.md](packages/README.md))    |
-| `packages/guard/`                   | Guard hooks source (TypeScript), corpus and registrations; private, not published             |
-| `.atelier/guard.mjs`                | The bundled guard (generated, do not hand-edit)                                               |
-| `packages/atelier/`                 | The `atelier` CLI (`install`, `doctor`), published as `@corado-mx/atelier`; not published yet |
+| Path                                | Purpose                                                                                                    |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `.claude-plugin/plugin.json`        | Plugin manifest (the repository root is the plugin root)                                                   |
+| `skills/<name>/SKILL.md`            | One folder per skill (`references/` and `scripts/` opt.)                                                   |
+| `agents/<name>.md`                  | Subagent definitions                                                                                       |
+| `evals/<skill>.<case>/`             | Eval cases (`prompt.md` and `graders/<check>.md`)                                                          |
+| `docs/design/<feature>/DESIGN.html` | Self-contained design pages (generated, do not hand-edit)                                                  |
+| `docs/evidence.md`                  | Per-skill eval evidence ledger                                                                             |
+| `NOTICE.md`                         | Credits for every copied or adapted third-party file                                                       |
+| `packages/<name>/`                  | Shared configs published as `@corado-mx/<name>` ([packages/README.md](packages/README.md))                 |
+| `packages/guard/`                   | Guard hooks source (TypeScript), corpus and registrations; private, not published                          |
+| `.atelier/guard.mjs`                | The bundled guard (generated, do not hand-edit)                                                            |
+| `packages/atelier/`                 | The `atelier` CLI (`install`, `doctor`, `uninstall`), published as `@corado-mx/atelier`; not published yet |
 
 ## Commands
 
@@ -38,7 +38,7 @@ Public MIT repository (`corado-mx/atelier`) for the shared agent kit used across
 
 The guard package has its own commands, each run as `pnpm --filter @corado-mx/guard <script>`: `build` (writes `.atelier/guard.mjs` and `packages/guard/registrations/`), `build:check`, `typecheck`, `test:unit` and `test:functional`. Rebuild after every change under `packages/guard/src`; CI fails when the committed bundle differs from a fresh build. `packages/guard/README.md` lists what the guard catches and what it does not.
 
-The CLI package runs `pnpm --filter @corado-mx/atelier <script>`: `build` (bundles `dist/atelier.mjs` and copies the kit into `kit/`; `pnpm pack` runs it), `typecheck`, `test:unit`, `test:integration` and `test:functional`. A skill names its install profiles in its frontmatter with `# profiles: <names>`; a skill without the line is core. `atelier install` installs only for the providers it is given (`--claude`, `--antigravity`, `--codex`) and adds no MCP servers.
+The CLI package runs `pnpm --filter @corado-mx/atelier <script>`: `build` (bundles `dist/atelier.mjs` and copies the kit into `kit/`; `pnpm pack` runs it), `typecheck`, `test:unit`, `test:integration`, `test:functional` and `test:e2e` (packs the tarball). A skill names its install profiles in its frontmatter with `# profiles: <names>`; a skill without the line is core. `atelier install` installs only for the providers it is given (`--claude`, `--antigravity`, `--codex`) and adds no MCP servers.
 
 ## Pull requests
 

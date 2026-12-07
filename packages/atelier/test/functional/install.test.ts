@@ -132,3 +132,23 @@ describe('atelier doctor', () => {
     });
   });
 });
+
+describe('atelier uninstall', () => {
+  it('leaves a monorepo with user settings as it was, byte for byte', async () => {
+    using repo = scratchRepo();
+    const user: Record<string, string> = {
+      'package.json': '{}\n',
+      'pnpm-workspace.yaml': "packages:\n  - 'packages/*'\n",
+      'packages/api/package.json': '{}\n',
+      '.gitignore': 'node_modules/\n',
+      '.claude/settings.json': '{\n  "hooks": {\n    "PreToolUse": []\n  }\n}\n',
+    };
+    for (const [path, text] of Object.entries(user)) repo.write(path, text);
+    const before = repo.snapshot();
+    expect((await repo.cli('install', '--claude', '--antigravity', '--codex')).exit).toBe(0);
+    expect(repo.snapshot()).not.toEqual(before);
+    const result = await repo.cli('uninstall', '--json');
+    expect(result.exit, result.stdout).toBe(0);
+    expect(repo.snapshot()).toEqual(before);
+  });
+});

@@ -9,6 +9,8 @@ npx @corado-mx/atelier@<version> install --claude                    # detects t
 npx @corado-mx/atelier@<version> install --claude --codex --profile app-python
 npx @corado-mx/atelier@<version> install --claude --codex --add author-kit-item --remove codex:tdd
 npx @corado-mx/atelier@<version> install --dry-run --json --antigravity
+npx @corado-mx/atelier@<version> doctor --json
+npx @corado-mx/atelier@<version> uninstall
 ```
 
 Use the scoped name with a pinned version for one-off runs. Plain `npx atelier` is right only inside
@@ -96,6 +98,15 @@ repository as untrusted:
 - the skill files are installed: a clone with none of them is "not installed", a warning; one with
   only some of them fails and lists the missing paths;
 - the repository type matches the installed profile.
+
+## Uninstall
+
+`uninstall` removes the files `atelier.lock.json` lists, takes the kit's merged entries out of shared
+files, and removes the lock last. Entries your repository had before install stay. Your own keys and
+values come back unchanged; a file comes back byte for byte when its JSON was already in
+`JSON.stringify` layout (the tests cover two-space, four-space and tab indents, CRLF and a missing
+final new line). A kit file or kit entry someone edited stops it until the change is moved out. If a
+write fails part way, it reports what it changed and keeps the lock, so it can run again.
 
 ## Output and exit codes
 

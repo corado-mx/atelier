@@ -28,7 +28,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test:unit": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
-    "test:functional": "vitest run --project functional"
+    "test:functional": "vitest run --project functional",
+    "test:e2e": "vitest run --project e2e"
   },
   "devDependencies": {
     "@corado-mx/tsconfig": "workspace:*",

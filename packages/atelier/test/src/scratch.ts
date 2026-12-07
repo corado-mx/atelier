@@ -1,7 +1,7 @@
 // Temporary repositories for functional tests, with the real file system and the real kit (the
 // repository root). Writes outside the temporary folder fail the test.
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { realPorts } from '../../src/adapters.ts';
@@ -39,6 +39,11 @@ export interface Scratch {
    * @returns The text.
    */
   read(path: string): string;
+  /**
+   * Lists every file and folder below the root, except `.git`, with each file's content.
+   * @returns Content by path; folders map to `<dir>`.
+   */
+  snapshot(): Record<string, string>;
   /**
    * Runs the CLI in the repository.
    * @param argv The arguments.
@@ -96,6 +101,15 @@ export function scratchRepo(): Scratch {
     },
     read(path) {
       return readFileSync(join(root, path), 'utf8');
+    },
+    snapshot() {
+      const out: Record<string, string> = {};
+      for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
+        const path = relative(root, join(entry.parentPath, entry.name));
+        if (path === '.git' || path.startsWith('.git/')) continue;
+        out[path] = entry.isDirectory() ? '<dir>' : readFileSync(join(root, path), 'utf8');
+      }
+      return out;
     },
     cli: (...argv) => runCli(argv, ctx, COMMANDS),
     [Symbol.dispose]() {

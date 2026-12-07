@@ -73,13 +73,14 @@ running `claude plugin validate <atelier-checkout>` and confirming the skills ap
 `/atelier:<skill>`. Antigravity has no supported way to load the kit yet; say so rather than guess.
 
 **Planned.** Once the CLI is on npm, these replace the manual step. Install names the providers to
-set up: `--claude`, `--antigravity`, `--codex`, one or more.
+set up: `--claude`, `--antigravity`, `--codex`, one or more (`sync` comes later).
 
 | Action  | Command                                             | What it does                                                                          |
 | ------- | --------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | Install | `npx @corado-mx/atelier@<version> install --claude` | Puts skills and hooks in place for the named providers and writes `atelier.lock.json` |
 | Check   | `npx @corado-mx/atelier@<version> doctor --json`    | Reports missing files, host versions and drift from the lock                          |
 | Update  | `npx @corado-mx/atelier@<version> sync`             | Brings installed files in line with the version in the lock                           |
+| Remove  | `npx @corado-mx/atelier@<version> uninstall`        | Removes what the lock lists and keeps the repository's own settings                   |
 
 With the CLI, the version comes from `atelier.lock.json`, and an unpinned `npx @corado-mx/atelier` is
 never run. Plain `npx atelier` is right only in a repository that has `@corado-mx/atelier` as a
