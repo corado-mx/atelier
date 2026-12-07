@@ -1,0 +1,72 @@
+[project]
+name = "help-desk"
+version = "0.1.0"
+description = "Hands out waiting tickets at service desks."
+requires-python = ">=3.14"
+dependencies = []
+
+[build-system]
+requires = ["hatchling>=1.33"]
+build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.170.28",
+    "mypy>=2.4.1",
+    "pip-audit>=2.10.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.uv]
+required-version = "==0.13.12"
+exclude-newer = "3 days"
+prerelease = "disallow"
+
+[tool.ruff]
+src = ["src", "test/src"] # the testkit sorts with first-party imports
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+  "CPY001", # the LICENSE file at the root covers every file
+  "COM812", # the formatter owns trailing commas; ruff format warns while this rule is on
+  "D203",   # conflicts with D211: no blank line before a class docstring
+  "D213",   # conflicts with D212: the summary starts on the first line
+]
+
+[tool.ruff.lint.per-file-ignores]
+"test/**/*.py" = [
+  "S101",    # pytest checks with plain assert
+  "INP001",  # test folders hold no __init__.py on purpose
+  "PLR2004", # expected values in tests are literals
+]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"typing.cast".msg = "Narrow with isinstance or a TypeGuard instead."
+
+[tool.mypy]
+strict = true
+files = ["src", "test"]
+mypy_path = ["src", "test/src"]
+explicit_package_bases = true
+disallow_any_explicit = true
+disallow_any_unimported = true
+warn_unreachable = true
+enable_error_code = [
+  "ignore-without-code",
+  "redundant-expr",
+  "truthy-bool",
+  "possibly-undefined",
+  "explicit-override",
+  "exhaustive-match",
+  "deprecated",
+]
+
+[tool.pytest]
+minversion = "9.0"
+strict = true
+testpaths = ["test"]
+pythonpath = ["test/src"]
+addopts = ["--import-mode=importlib"]
+filterwarnings = ["error"]
