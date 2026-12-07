@@ -1,5 +1,6 @@
-// Which skills a repository gets: the core always, one profile for its type, and the optional
-// skills someone adds. A skill names its profiles in its SKILL.md frontmatter with a comment line,
+// Which skills a provider gets: the core, offered to everyone, one profile for the repository's
+// type, and the optional skills someone adds. Profiles are presets: an engineer can add or leave
+// out any skill, core ones included. A skill names its profiles in its SKILL.md frontmatter with a comment line,
 // `# profiles: platform ops`, or `# profiles: optional`; a skill without the line is core.
 
 import type { Notice } from '../cli/notice.ts';
@@ -81,8 +82,7 @@ function inProfile(skill: SkillEntry, profile: Profile | null): boolean {
  * Resolves a selection into skill names.
  * @param skills Every skill in the kit.
  * @param selection What the repository asked for.
- * @returns The skills to install, sorted, and every refusal: an unknown skill, or a core skill
- *   someone tried to remove.
+ * @returns The skills to install, sorted, and a refusal for each unknown skill.
  */
 export function resolveSelection(
   skills: readonly SkillEntry[],
@@ -95,17 +95,9 @@ export function resolveSelection(
       refusals.push({ code: 'unknown-skill', message: `the kit has no skill named "${name}"` });
     }
   }
-  for (const name of selection.removed) {
-    if (byName.get(name)?.set.kind === 'core') {
-      refusals.push({
-        code: 'core-skill',
-        message: `"${name}" is a core skill; core skills and guards cannot be removed`,
-      });
-    }
-  }
   const chosen = skills
     .filter((skill) => inProfile(skill, selection.profile) || selection.added.includes(skill.name))
-    .filter((skill) => skill.set.kind === 'core' || !selection.removed.includes(skill.name))
+    .filter((skill) => !selection.removed.includes(skill.name))
     .map((skill) => skill.name)
     .sort();
   return { skills: chosen, refusals };

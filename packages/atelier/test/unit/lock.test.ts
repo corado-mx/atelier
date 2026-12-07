@@ -5,19 +5,27 @@ import { compareVersions, makeLock, parseLock, renderLock, sha256 } from '../../
 const LOCK = makeLock({
   version: '1.2.3',
   profile: 'ops',
-  added: ['extra'],
-  removed: [],
-  skills: ['core-a', 'extra'],
-  files: { '.atelier/b.txt': 'sha256:b', '.atelier/a.txt': 'sha256:a' },
+  providers: {
+    claude: { added: ['extra'], removed: [], skills: ['core-a', 'extra'] },
+    antigravity: { added: [], removed: ['core-a'], skills: [] },
+    codex: { added: [], removed: [], skills: ['core-a'] },
+  },
+  files: {
+    '.atelier/b.txt': 'sha256:b',
+    '.atelier/a.txt': 'sha256:a',
+    '.codex/skills/atelier/x': 'h',
+  },
   entries: [
     {
       kind: 'json-key',
-      file: '.mcp.json',
-      at: ['mcpServers'],
-      key: 'atelier-linear',
+      file: '.agents/hooks.json',
+      at: [],
+      key: 'atelier-guard',
       hash: 'sha256:c',
     },
     { kind: 'line', file: '.gitignore', at: [], hash: sha256('/.claude/skills/atelier/') },
+    { kind: 'line', file: '.gitignore', at: [], hash: sha256('/.codex/skills/atelier/') },
+    { kind: 'json-item', file: '.codex/hooks.json', at: ['hooks', 'Stop'], hash: 'sha256:d' },
     {
       kind: 'json-item',
       file: '.claude/settings.json',
@@ -26,8 +34,24 @@ const LOCK = makeLock({
       owns: 2,
     },
   ],
-  created: ['.mcp.json'],
+  created: ['.codex/hooks.json'],
 });
+
+/**
+ * Builds a lock with only some providers, from the full one.
+ * @param providers Providers to keep.
+ * @returns The lock's JSON.
+ */
+function withProviders(...providers: string[]): Record<string, unknown> {
+  const all = LOCK.providers as Record<string, unknown>;
+  return {
+    ...LOCK,
+    entries: [],
+    files: {},
+    created: [],
+    providers: Object.fromEntries(providers.map((p) => [p, all[p]])),
+  };
+}
 
 describe('lock', () => {
   it('reads back what it renders, with files sorted', () => {
@@ -136,7 +160,48 @@ describe('lock', () => {
   });
 
   it('refuses a selection name that is not a skill name', () => {
-    expect(parseLock(JSON.stringify({ ...LOCK, added: ['../x'] }))).toContain('not a skill name');
+    const providers = { claude: { added: ['../x'], removed: [], skills: [] } };
+    expect(parseLock(JSON.stringify({ ...LOCK, providers }))).toContain('not a skill name');
+  });
+
+  it.each([
+    [{}, 'names no provider'],
+    [{ copilot: { added: [], removed: [], skills: [] } }, 'not a provider'],
+    [{ claude: ['x'] }, 'must list its skills'],
+  ])('refuses providers %j', (providers, message) => {
+    expect(parseLock(JSON.stringify({ ...LOCK, providers }))).toContain(message);
+  });
+
+  it.each([
+    ['codex', '.codex/skills/atelier/x', 'claude'],
+    ['claude', '.claude/skills/atelier/x', 'codex'],
+    ['antigravity', '.agents/plugins/atelier/x', 'claude'],
+  ])('refuses %s files in a lock that does not select it', (_provider, path, other) => {
+    const lock = { ...withProviders(other), files: { [path]: 'h' } };
+    expect(parseLock(JSON.stringify(lock))).toContain('is not inside');
+  });
+
+  it.each([
+    ['codex', { kind: 'json-item', file: '.codex/hooks.json', at: ['hooks', 'Stop'], hash: 'h' }],
+    [
+      'claude',
+      { kind: 'json-item', file: '.claude/settings.json', at: ['hooks', 'Stop'], hash: 'h' },
+    ],
+    [
+      'antigravity',
+      { kind: 'json-key', file: '.agents/hooks.json', at: [], key: 'atelier-guard', hash: 'h' },
+    ],
+    [
+      'codex',
+      { kind: 'line', file: '.gitignore', at: [], hash: sha256('/.codex/skills/atelier/') },
+    ],
+  ])('refuses a %s entry in a lock that does not select it', (provider, entry) => {
+    const other = provider === 'claude' ? 'codex' : 'claude';
+    const lock = { ...withProviders(other), entries: [entry] };
+    expect(parseLock(JSON.stringify(lock))).toContain('the kit does not write');
+    expect(
+      parseLock(JSON.stringify({ ...withProviders(provider), entries: [entry] })),
+    ).not.toBeTypeOf('string');
   });
 
   it('reads a pre-release version it wrote', () => {

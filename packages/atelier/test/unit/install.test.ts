@@ -3,21 +3,49 @@ import { install } from '../../src/commands/install.ts';
 import { readCommandLine } from '../../src/cli/args.ts';
 import { runnable } from '../../src/cli/command.ts';
 import { COMMON_FLAGS } from '../../src/cli/args.ts';
+import { CODEX_GUARD_COMMAND } from '../../../guard/src/registrations.ts';
 import { parseLock, sha256 } from '../../src/lock.ts';
 import { context, machine, REPO } from '../src/kit.ts';
 
 /** The install command, wrapped as the CLI runs it. */
 const command = runnable(install, COMMON_FLAGS);
 
+/** The provider flags. */
+const PROVIDER_FLAGS = ['--claude', '--antigravity', '--codex'];
+
 /**
- * Runs install on a fake machine.
+ * Runs install on a fake machine, for Claude Code and Antigravity unless the flags name providers.
  * @param files The fake machine.
  * @param argv Flags after `install`.
  * @returns The envelope and exit code.
  */
 async function run(files: ReturnType<typeof machine>, ...argv: string[]) {
+  const providers = argv.some((a) => PROVIDER_FLAGS.includes(a))
+    ? []
+    : ['--claude', '--antigravity'];
+  return runExact(files, ...providers, ...argv);
+}
+
+/**
+ * Runs install on a fake machine with exactly these flags.
+ * @param files The fake machine.
+ * @param argv Flags after `install`.
+ * @returns The envelope and exit code.
+ */
+async function runExact(files: ReturnType<typeof machine>, ...argv: string[]) {
   const line = readCommandLine(['install', ...argv], () => command.flags);
   return command.execute(line, context(files));
+}
+
+/**
+ * Reads the lock a run wrote.
+ * @param files The fake machine.
+ * @returns The lock.
+ */
+function lockOf(files: ReturnType<typeof machine>) {
+  const lock = parseLock(files.text(`${REPO}/atelier.lock.json`) ?? '');
+  if (typeof lock === 'string') throw new Error(lock);
+  return lock;
 }
 
 describe('install', () => {
@@ -52,15 +80,13 @@ describe('install', () => {
     const lock = parseLock(files.text(`${REPO}/atelier.lock.json`) ?? '');
     if (typeof lock === 'string') throw new Error(lock);
     expect(lock.profile).toBe('app-python');
-    expect(lock.skills).toEqual(['adapted', 'python', 'writing']);
+    expect(lock.providers.claude?.skills).toEqual(['adapted', 'python', 'writing']);
+    expect(lock.providers.codex).toBeUndefined();
     expect(Object.keys(lock.files)).toContain('.atelier/guard.mjs');
-    expect(lock.created).toEqual([
-      '.agents/hooks.json',
-      '.agents/mcp_config.json',
-      '.claude/settings.json',
-      '.gitignore',
-      '.mcp.json',
-    ]);
+    expect(lock.created).toEqual(['.agents/hooks.json', '.claude/settings.json', '.gitignore']);
+    expect(files.exists(`${REPO}/.mcp.json`)).toBe(false);
+    expect(files.exists(`${REPO}/.agents/mcp_config.json`)).toBe(false);
+    expect(files.exists(`${REPO}/.codex`)).toBe(false);
   });
 
   it('registers the root guard in every workspace package', async () => {
@@ -94,10 +120,12 @@ describe('install', () => {
   it('adds an optional skill, removes a profile skill and records both', async () => {
     const files = machine({ 'main.tf': '' });
     await run(files, '--add', 'author-kit-item', '--remove', 'infra');
-    const lock = parseLock(files.text(`${REPO}/atelier.lock.json`) ?? '');
-    if (typeof lock === 'string') throw new Error(lock);
-    expect(lock).toMatchObject({ profile: 'ops', added: ['author-kit-item'], removed: ['infra'] });
-    expect(lock.skills).toEqual(['adapted', 'author-kit-item', 'writing']);
+    const lock = lockOf(files);
+    expect(lock).toMatchObject({
+      profile: 'ops',
+      providers: { claude: { added: ['author-kit-item'], removed: ['infra'] } },
+    });
+    expect(lock.providers.claude?.skills).toEqual(['adapted', 'author-kit-item', 'writing']);
   });
 
   it('removes the files of a skill that leaves the selection', async () => {
@@ -111,7 +139,10 @@ describe('install', () => {
   it('warns and installs the core only when no repository type is found', async () => {
     const { envelope } = await run(machine());
     expect(envelope.warnings.map((w) => w.code)).toEqual(['no-repo-type']);
-    expect(envelope.data).toMatchObject({ profile: null, skills: ['adapted', 'writing'] });
+    expect(envelope.data).toMatchObject({
+      profile: null,
+      providers: { claude: ['adapted', 'writing'] },
+    });
   });
 
   it.each([
@@ -120,7 +151,7 @@ describe('install', () => {
       'a lock from a newer kit',
       {
         'atelier.lock.json':
-          '{"lockfileVersion":1,"version":"9.0.0","profile":null,"added":[],"removed":[],"skills":[],"files":{},"entries":[],"created":[]}',
+          '{"lockfileVersion":1,"version":"9.0.0","profile":null,"providers":{"claude":{"added":[],"removed":[],"skills":[]}},"files":{},"entries":[],"created":[]}',
       },
       [],
       'lock-newer',
@@ -132,7 +163,6 @@ describe('install', () => {
       [],
       'shared-file-unreadable',
     ],
-    ['removing a core skill', {}, ['--remove', 'writing'], 'core-skill'],
   ])('refuses %s and writes nothing', async (_name, repo, argv, code) => {
     const files = machine(
       Object.fromEntries(Object.entries(repo).filter(([, v]) => v !== undefined)) as Record<
@@ -152,9 +182,7 @@ describe('install', () => {
       lockfileVersion: 1,
       version: '1.0.0',
       profile: null,
-      added: [],
-      removed: [],
-      skills: [],
+      providers: { claude: { added: [], removed: [], skills: [] } },
       files: { '../victim.txt': 'sha256:x', '.git/HEAD': 'sha256:y' },
     });
     const files = machine({ 'atelier.lock.json': lock });
@@ -201,9 +229,7 @@ describe('install', () => {
     const { envelope, exit } = await run(files);
     expect(exit).toBe(0);
     expect(envelope.warnings.map((w) => w.code)).toEqual(['skill-gone']);
-    const lock = parseLock(files.text(`${REPO}/atelier.lock.json`) ?? '');
-    if (typeof lock === 'string') throw new Error(lock);
-    expect(lock.added).toEqual([]);
+    expect(lockOf(files).providers.claude?.added).toEqual([]);
   });
 
   it('still refuses an unknown skill named on the command line', async () => {
@@ -213,7 +239,7 @@ describe('install', () => {
 
   it('installs and reinstalls with a pre-release kit version', async () => {
     const files = machine({ 'package.json': '{}' });
-    const line = readCommandLine(['install'], () => command.flags);
+    const line = readCommandLine(['install', '--claude'], () => command.flags);
     expect((await command.execute(line, context(files, '0.2.0-next.0'))).exit).toBe(0);
     expect((await command.execute(line, context(files, '0.2.0-next.0'))).exit).toBe(0);
   });
@@ -276,6 +302,96 @@ describe('install', () => {
     const { envelope, exit } = await run(files);
     expect(exit).toBe(1);
     expect(envelope.refusals.map((r) => r.code)).toEqual(['kit-file-edited']);
+    expect(files.changed).toEqual([]);
+  });
+
+  it('refuses to run with no provider and no lock, listing the provider flags', async () => {
+    const files = machine({ 'package.json': '{}' });
+    const { envelope, exit } = await runExact(files);
+    expect(exit).toBe(2);
+    expect(envelope.refusals).toEqual([
+      { code: 'usage', message: 'name at least one provider: --claude, --antigravity, --codex' },
+    ]);
+    expect(files.changed).toEqual([]);
+  });
+
+  it('installs for Codex only: skill folders, its hooks and its ignore line, nothing else', async () => {
+    const files = machine({ 'package.json': '{}' });
+    const { exit } = await runExact(files, '--codex');
+    expect(exit).toBe(0);
+    expect(files.text(`${REPO}/.codex/skills/atelier/writing/SKILL.md`)).toContain('name: writing');
+    expect(files.text(`${REPO}/.codex/skills/atelier/NOTICE.md`)).toContain(
+      'skills/adapted/SKILL.md',
+    );
+    expect(files.exists(`${REPO}/.codex/skills/atelier/agents`)).toBe(false);
+    expect(files.exists(`${REPO}/.claude`)).toBe(false);
+    expect(files.exists(`${REPO}/.agents`)).toBe(false);
+    const hooks = JSON.parse(files.text(`${REPO}/.codex/hooks.json`) ?? '{}') as {
+      hooks: Record<string, { hooks: { command: string }[] }[]>;
+    };
+    const commands = Object.values(hooks.hooks).flatMap((g) =>
+      g.flatMap((x) => x.hooks.map((h) => h.command)),
+    );
+    expect(new Set(commands)).toEqual(new Set([CODEX_GUARD_COMMAND]));
+    expect(files.text(`${REPO}/.gitignore`)).toBe('/.codex/skills/atelier/\n');
+    expect(Object.keys(lockOf(files).providers)).toEqual(['codex']);
+  });
+
+  it('puts different skills in different providers', async () => {
+    const files = machine({ 'package.json': '{}' });
+    const { exit } = await runExact(
+      files,
+      '--claude',
+      '--codex',
+      '--remove',
+      'codex:adapted',
+      '--add',
+      'claude:author-kit-item',
+    );
+    expect(exit).toBe(0);
+    expect(files.exists(`${REPO}/.codex/skills/atelier/adapted/SKILL.md`)).toBe(false);
+    expect(files.exists(`${REPO}/.claude/skills/atelier/skills/adapted/SKILL.md`)).toBe(true);
+    expect(files.exists(`${REPO}/.claude/skills/atelier/skills/author-kit-item/SKILL.md`)).toBe(
+      true,
+    );
+    expect(files.exists(`${REPO}/.codex/skills/atelier/author-kit-item/SKILL.md`)).toBe(false);
+    expect(lockOf(files).providers).toEqual({
+      claude: {
+        added: ['author-kit-item'],
+        removed: [],
+        skills: ['adapted', 'author-kit-item', 'writing'],
+      },
+      codex: { added: [], removed: ['adapted'], skills: ['writing'] },
+    });
+  });
+
+  it('keeps the providers in the lock when a run names none', async () => {
+    const files = machine({ 'package.json': '{}' });
+    await runExact(files, '--codex');
+    files.changed.length = 0;
+    const { exit } = await runExact(files);
+    expect(exit).toBe(0);
+    expect(files.changed).toEqual([]);
+  });
+
+  it('removes a provider the run no longer names, with its tree, hooks and ignore line', async () => {
+    const files = machine({ 'package.json': '{}', '.gitignore': 'node_modules/\n' });
+    await runExact(files, '--claude', '--codex');
+    expect(files.exists(`${REPO}/.codex/hooks.json`)).toBe(true);
+    await runExact(files, '--claude');
+    expect(files.exists(`${REPO}/.codex`)).toBe(false);
+    expect(files.text(`${REPO}/.gitignore`)).toBe('node_modules/\n/.claude/skills/atelier/\n');
+    expect(Object.keys(lockOf(files).providers)).toEqual(['claude']);
+  });
+
+  it.each([
+    [['--claude', '--add', 'codex:writing'], 'names Codex, which this install does not select'],
+    [['--claude', '--add', 'copilot:writing'], '"copilot" is not a provider'],
+  ])('refuses %j as a usage error', async (argv, message) => {
+    const files = machine({ 'package.json': '{}' });
+    const { envelope, exit } = await runExact(files, ...argv);
+    expect(exit).toBe(2);
+    expect(envelope.refusals[0]?.message).toContain(message);
     expect(files.changed).toEqual([]);
   });
 

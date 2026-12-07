@@ -25,8 +25,19 @@ export const FLAGS = {
     multiple: false,
     help: 'the repository type: platform, app-ts, app-python or ops',
   },
-  add: { type: 'string', multiple: true, help: 'install an optional skill (repeatable)' },
-  remove: { type: 'string', multiple: true, help: 'leave out a profile skill (repeatable)' },
+  claude: { type: 'boolean', multiple: false, help: 'install for Claude Code' },
+  antigravity: { type: 'boolean', multiple: false, help: 'install for Antigravity' },
+  codex: { type: 'boolean', multiple: false, help: 'install for Codex' },
+  add: {
+    type: 'string',
+    multiple: true,
+    help: 'add a skill, or <provider>:<skill> for one provider (repeatable)',
+  },
+  remove: {
+    type: 'string',
+    multiple: true,
+    help: 'leave out a skill, or <provider>:<skill> for one provider (repeatable)',
+  },
 } as const satisfies Readonly<Record<string, FlagSpec>>;
 
 /** A flag name. */

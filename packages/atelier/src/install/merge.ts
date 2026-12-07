@@ -5,7 +5,7 @@
 
 import type { Notice } from '../cli/notice.ts';
 import { isObject } from '../json.ts';
-import { isGuardHookGroup, sha256, type LockedEntry } from '../lock.ts';
+import { isKitHookGroup, sha256, type LockedEntry } from '../lock.ts';
 
 /** A JSON value. */
 export type Json =
@@ -276,11 +276,11 @@ function mergeJson(
       if (same !== -1) {
         claimed.add(holder[same]);
         // A guard group is always the kit's: one left behind would run a guard uninstall removed.
-        const preexisting = !ownedBefore(old, base) && !isGuardHookGroup(holder[same]);
+        const preexisting = !ownedBefore(old, base) && !isKitHookGroup(file, holder[same]);
         recorded.push(record(base, 0, old, preexisting));
         continue;
       }
-      const edited = holder.findIndex((item) => !claimed.has(item) && isGuardHookGroup(item));
+      const edited = holder.findIndex((item) => !claimed.has(item) && isKitHookGroup(file, item));
       const value: unknown = structuredClone(entry.value);
       claimed.add(value);
       if (edited === -1) holder.push(value);
@@ -328,7 +328,7 @@ function mergeJson(
     if (Array.isArray(holder)) {
       // Only a group that runs the guard can be the kit's, whatever the lock says.
       const index = holder.findIndex(
-        (item) => !claimed.has(item) && hashOf(item) === entry.hash && isGuardHookGroup(item),
+        (item) => !claimed.has(item) && hashOf(item) === entry.hash && isKitHookGroup(file, item),
       );
       if (index !== -1) holder.splice(index, 1);
     } else if (
@@ -432,7 +432,7 @@ export function foreignClaims(text: string | undefined, entries: readonly Locked
       return [];
     }
     const foreign = reached.holder.some(
-      (item) => hashOf(item) === entry.hash && !isGuardHookGroup(item),
+      (item) => hashOf(item) === entry.hash && !isKitHookGroup(entry.file, item),
     );
     return foreign
       ? [

@@ -38,7 +38,7 @@ Public MIT repository (`corado-mx/atelier`) for the shared agent kit used across
 
 The guard package has its own commands, each run as `pnpm --filter @corado-mx/guard <script>`: `build` (writes `.atelier/guard.mjs` and `packages/guard/registrations/`), `build:check`, `typecheck`, `test:unit` and `test:functional`. Rebuild after every change under `packages/guard/src`; CI fails when the committed bundle differs from a fresh build. `packages/guard/README.md` lists what the guard catches and what it does not.
 
-The CLI package runs `pnpm --filter @corado-mx/atelier <script>`: `build` (bundles `dist/atelier.mjs` and copies the kit into `kit/`; `pnpm pack` runs it), `typecheck`, `test:unit`, `test:integration` and `test:functional`. A skill names its install profiles in its frontmatter with `# profiles: <names>`; a skill without the line is core.
+The CLI package runs `pnpm --filter @corado-mx/atelier <script>`: `build` (bundles `dist/atelier.mjs` and copies the kit into `kit/`; `pnpm pack` runs it), `typecheck`, `test:unit`, `test:integration` and `test:functional`. A skill names its install profiles in its frontmatter with `# profiles: <names>`; a skill without the line is core. `atelier install` installs only for the providers it is given (`--claude`, `--antigravity`, `--codex`) and adds no MCP servers.
 
 ## Pull requests
 
