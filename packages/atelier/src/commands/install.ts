@@ -86,9 +86,15 @@ export const install: Command<InstallRequest, InstallData> = {
     const lines = [
       `atelier ${data.version}, profile ${data.profile ?? 'none (core only)'}, ${String(data.skills.length)} skills`,
       `${verb} ${String(data.written.length)} files, ${data.dryRun ? 'would remove' : 'removed'} ${String(data.removed.length)}, ${String(data.unchanged)} unchanged`,
-      `entries merged into ${data.merged.join(', ')}`,
       data.headless,
     ];
+    if (data.merged.length > 0) {
+      lines.splice(
+        2,
+        0,
+        `${data.dryRun ? 'would merge' : 'merged'} entries into ${data.merged.join(', ')}`,
+      );
+    }
     if (data.dryRun) lines.push('Dry run: nothing was written.');
     return `${lines.join('\n')}\n`;
   },

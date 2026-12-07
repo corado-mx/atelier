@@ -1,6 +1,7 @@
 // Merges the kit's entries into files the repository shares with its users: hook settings, MCP
-// lists and `.gitignore`. Only the entries the kit adds are touched, and each is recorded with a
-// hash, so a later run removes exactly those and leaves everything else as it was.
+// lists and `.gitignore`. Each entry the kit inserts is recorded with a hash, so a later run removes
+// exactly those. An entry the repository already had is recorded as pre-existing and never removed.
+// A file keeps its indentation, line endings and final new line.
 
 import type { Notice } from '../cli/notice.ts';
 import { isObject } from '../json.ts';
@@ -13,7 +14,7 @@ export type Json =
 /** One entry the kit adds to a shared file. */
 export type Entry =
   | {
-      /** A key in an object, such as `mcpServers.linear`. */
+      /** A key in an object, such as `mcpServers.atelier-linear`. The kit owns the key's name. */
       readonly kind: 'json-key';
       /** The file, relative to the repository root. */
       readonly file: string;
@@ -33,6 +34,8 @@ export type Entry =
       readonly at: readonly string[];
       /** The item. */
       readonly value: Json;
+      /** Text that marks an item as the kit's, such as the guard path, even after an edit. */
+      readonly identity: string;
     }
   | {
       /** A line in a text file, such as one `.gitignore` pattern. */
@@ -58,12 +61,12 @@ function canonical(value: unknown): string {
 }
 
 /**
- * Hashes an entry's value.
- * @param entry The entry.
+ * Hashes a JSON value.
+ * @param value The value.
  * @returns The hash the lock records.
  */
-function entryHash(entry: Entry): string {
-  return sha256(entry.kind === 'line' ? entry.value : canonical(entry.value));
+function hashOf(value: unknown): string {
+  return sha256(canonical(value));
 }
 
 /**
@@ -72,10 +75,11 @@ function entryHash(entry: Entry): string {
  * @returns The record.
  */
 function lockedOf(entry: Entry): LockedEntry {
-  const base = { kind: entry.kind, file: entry.file, hash: entryHash(entry) };
-  if (entry.kind === 'line') return { ...base, at: [] };
-  if (entry.kind === 'json-key') return { ...base, at: entry.at, key: entry.key };
-  return { ...base, at: entry.at };
+  if (entry.kind === 'line') {
+    return { kind: entry.kind, file: entry.file, at: [], hash: sha256(entry.value) };
+  }
+  const base = { kind: entry.kind, file: entry.file, at: entry.at, hash: hashOf(entry.value) };
+  return entry.kind === 'json-key' ? { ...base, key: entry.key } : base;
 }
 
 /** What merging one file gives. */
@@ -84,10 +88,35 @@ export interface Merged {
   readonly text: string | undefined;
   /** True when the text differs from what was there. */
   readonly changed: boolean;
-  /** Entries now in the file that the kit owns. */
+  /** Entries now in the file that the kit checks; pre-existing ones are marked. */
   readonly recorded: readonly LockedEntry[];
-  /** Entries left out because the user has their own value there. */
-  readonly kept: readonly Notice[];
+  /** Kit entries someone changed, which this merge put back. */
+  readonly restored: readonly Notice[];
+}
+
+/** How a text file is laid out, so a rewrite keeps it. */
+interface Layout {
+  /** JSON indentation: a tab or a number of spaces. */
+  readonly indent: string | number;
+  /** The line ending. */
+  readonly eol: '\n' | '\r\n';
+  /** True when the file ends with a line ending. */
+  readonly finalNewline: boolean;
+}
+
+/**
+ * Reads a file's layout; a new file gets two spaces, `\n` and a final new line.
+ * @param text The file, or undefined.
+ * @returns The layout.
+ */
+function layoutOf(text: string | undefined): Layout {
+  if (text === undefined || text === '') return { indent: 2, eol: '\n', finalNewline: true };
+  const indent = /^([ \t]+)\S/m.exec(text)?.[1] ?? '  ';
+  return {
+    indent: indent.startsWith('\t') ? '\t' : indent.length,
+    eol: text.includes('\r\n') ? '\r\n' : '\n',
+    finalNewline: text.endsWith('\n'),
+  };
 }
 
 /** A mutable JSON object, used only while merging. */
@@ -151,8 +180,9 @@ function pruneOwned(doc: Draft, removed: readonly LockedEntry[]): void {
   for (const path of deepestFirst) {
     const parent = walkTo(doc, path.slice(0, -1), false, 'object');
     const key = path.at(-1) ?? '';
-    if (parent === undefined || typeof parent === 'string' || Array.isArray(parent.holder))
+    if (parent === undefined || typeof parent === 'string' || Array.isArray(parent.holder)) {
       continue;
+    }
     const node: unknown = parent.holder[key];
     const empty = Array.isArray(node)
       ? node.length === 0
@@ -162,142 +192,230 @@ function pruneOwned(doc: Draft, removed: readonly LockedEntry[]): void {
 }
 
 /**
- * Checks that a shared JSON file can be merged.
- * @param text The file's text.
- * @returns A message when it is not a JSON object.
+ * Tells whether two records name the same place: file, holder path and key.
+ * @param a A record.
+ * @param b Another record.
+ * @returns True for the same place.
  */
-function checkJsonFile(text: string): string | undefined {
-  try {
-    return isObject(JSON.parse(text)) ? undefined : 'it is not a JSON object';
-  } catch {
-    return 'it is not valid JSON';
-  }
+function samePlace(a: LockedEntry, b: LockedEntry): boolean {
+  return a.file === b.file && a.key === b.key && a.at.join('\0') === b.at.join('\0');
 }
 
 /**
- * Merges a JSON file: removes the entries the kit recorded before, then adds the new ones.
+ * Builds a record, carrying over the containers the old lock said the kit created there.
+ * @param base The new record.
+ * @param made Containers this run created, or 0.
+ * @param old Old records in the file.
+ * @param preexisting True when the repository already had the entry before the kit.
+ * @returns The record.
+ */
+function record(
+  base: LockedEntry,
+  made: number,
+  old: readonly LockedEntry[],
+  preexisting: boolean,
+): LockedEntry {
+  const carried = Math.max(0, ...old.filter((o) => samePlace(o, base)).map((o) => o.owns ?? 0));
+  const owns = made > 0 ? made : carried;
+  return {
+    ...base,
+    ...(owns > 0 && !preexisting ? { owns } : {}),
+    ...(preexisting ? { preexisting: true as const } : {}),
+  };
+}
+
+/**
+ * Tells whether the old lock owned an entry with this hash at this place.
+ * @param old Old records in the file.
+ * @param base The new record.
+ * @returns True when the kit inserted it before.
+ */
+function ownedBefore(old: readonly LockedEntry[], base: LockedEntry): boolean {
+  return old.some((o) => samePlace(o, base) && o.hash === base.hash && o.preexisting !== true);
+}
+
+/**
+ * Merges a JSON file. Keeps an entry that is already right, puts back a kit entry someone
+ * changed, adds a missing one, then removes the old lock's own entries this run no longer writes.
+ * @param file The file, for messages.
  * @param text The current text, or undefined when there is no file.
- * @param remove Entries the lock recorded in this file.
- * @param add Entries to add to this file.
+ * @param old Entries the old lock recorded in this file.
+ * @param add Entries to write to this file.
  * @param created True when the kit created this file, so it goes away once empty.
  * @returns The merge, or a message when the file's shape blocks it.
  */
 function mergeJson(
+  file: string,
   text: string | undefined,
-  remove: readonly LockedEntry[],
+  old: readonly LockedEntry[],
   add: readonly Entry[],
   created: boolean,
 ): Merged | string {
-  const parsed: unknown = text === undefined ? {} : JSON.parse(text);
-  if (!isObject(parsed)) return 'it is not a JSON object';
-  const draft: Draft = structuredClone(parsed);
-  for (const entry of remove) {
-    if (entry.kind === 'line') continue;
-    const reached = walkTo(draft, entry.at, false, entry.kind === 'json-key' ? 'object' : 'array');
-    if (typeof reached === 'string') return reached;
-    if (reached === undefined) continue;
-    const holder = reached.holder;
-    if (Array.isArray(holder)) {
-      const index = holder.findIndex((item) => sha256(canonical(item)) === entry.hash);
-      if (index !== -1) holder.splice(index, 1);
-    } else if (entry.key !== undefined && entry.key in holder) {
-      if (sha256(canonical(holder[entry.key])) === entry.hash) {
-        Reflect.deleteProperty(holder, entry.key);
-      }
+  let parsed: unknown = {};
+  if (text !== undefined) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      return 'it is not valid JSON';
     }
   }
-  pruneOwned(draft, remove);
+  if (!isObject(parsed)) return 'it is not a JSON object';
+  const draft: Draft = structuredClone(parsed);
   const recorded: LockedEntry[] = [];
-  const kept: Notice[] = [];
+  const restored: Notice[] = [];
+  const claimed = new Set<unknown>();
   for (const entry of add) {
     if (entry.kind === 'line') continue;
+    const base = lockedOf(entry);
     const reached = walkTo(draft, entry.at, true, entry.kind === 'json-key' ? 'object' : 'array');
     if (typeof reached === 'string' || reached === undefined) {
       return reached ?? 'cannot reach the entry';
     }
     const holder = reached.holder;
-    const record: LockedEntry =
-      reached.made > 0 ? { ...lockedOf(entry), owns: reached.made } : lockedOf(entry);
-    if (Array.isArray(holder)) {
-      if (!holder.some((item) => sha256(canonical(item)) === record.hash)) {
-        holder.push(entry.value);
+    if (entry.kind === 'json-item') {
+      if (!Array.isArray(holder)) return `"${entry.at.join('.')}" is not an array`;
+      const same = holder.findIndex((item) => !claimed.has(item) && hashOf(item) === base.hash);
+      if (same !== -1) {
+        claimed.add(holder[same]);
+        recorded.push(record(base, 0, old, !ownedBefore(old, base)));
+        continue;
       }
-      recorded.push(record);
-    } else if (entry.kind === 'json-key') {
-      if (!(entry.key in holder)) holder[entry.key] = entry.value;
-      if (sha256(canonical(holder[entry.key])) === record.hash) recorded.push(record);
+      const edited = holder.findIndex(
+        (item) => !claimed.has(item) && canonical(item).includes(entry.identity),
+      );
+      const value: unknown = structuredClone(entry.value);
+      claimed.add(value);
+      if (edited === -1) holder.push(value);
       else {
-        kept.push({
-          code: 'user-entry-kept',
-          message: `${entry.file}: "${[...entry.at, entry.key].join('.')}" has your own value; the kit left it alone`,
+        const before = hashOf(holder[edited]);
+        holder[edited] = value;
+        // An item an older kit version wrote is an upgrade; anything else was edited by hand.
+        if (old.some((o) => samePlace(o, base) && o.hash === before)) {
+          recorded.push(record(base, reached.made, old, false));
+          continue;
+        }
+        restored.push({
+          code: 'kit-entry-restored',
+          message: `${file}: put back the kit's hook group in "${entry.at.join('.')}", which someone changed`,
         });
       }
+      recorded.push(record(base, reached.made, old, false));
+      continue;
+    }
+    if (Array.isArray(holder)) return `"${entry.at.join('.')}" is not an object`;
+    const where = [...entry.at, entry.key].join('.');
+    if (entry.key in holder && hashOf(holder[entry.key]) === base.hash) {
+      recorded.push(record(base, 0, old, !ownedBefore(old, base)));
+      continue;
+    }
+    if (entry.key in holder) {
+      restored.push({
+        code: 'kit-entry-restored',
+        message: `${file}: put back the kit's value of "${where}", which was ${canonical(holder[entry.key])}`,
+      });
+    }
+    holder[entry.key] = structuredClone(entry.value);
+    recorded.push(record(base, reached.made, old, false));
+  }
+  const stale = old.filter(
+    (o) => o.preexisting !== true && !recorded.some((r) => samePlace(r, o) && r.hash === o.hash),
+  );
+  for (const entry of stale) {
+    const reached = walkTo(draft, entry.at, false, entry.kind === 'json-key' ? 'object' : 'array');
+    if (reached === undefined || typeof reached === 'string') continue;
+    const holder = reached.holder;
+    if (Array.isArray(holder)) {
+      const index = holder.findIndex((item) => !claimed.has(item) && hashOf(item) === entry.hash);
+      if (index !== -1) holder.splice(index, 1);
+    } else if (entry.key !== undefined && hashOf(holder[entry.key]) === entry.hash) {
+      Reflect.deleteProperty(holder, entry.key);
     }
   }
-  const before = canonical(parsed);
-  const after = canonical(draft);
-  if (before === after && text !== undefined) return { text, changed: false, recorded, kept };
-  if (created && Object.keys(draft).length === 0) {
-    return { text: undefined, changed: text !== undefined, recorded, kept };
+  pruneOwned(draft, stale);
+  if (text !== undefined && canonical(parsed) === canonical(draft)) {
+    return { text, changed: false, recorded, restored };
   }
-  return { text: `${JSON.stringify(draft, null, 2)}\n`, changed: true, recorded, kept };
+  if (created && Object.keys(draft).length === 0) {
+    return { text: undefined, changed: text !== undefined, recorded, restored };
+  }
+  const layout = layoutOf(text);
+  const body = JSON.stringify(draft, null, layout.indent).replaceAll('\n', layout.eol);
+  return {
+    text: body + (layout.finalNewline ? layout.eol : ''),
+    changed: true,
+    recorded,
+    restored,
+  };
 }
 
 /**
- * Merges a text file of lines.
+ * Merges a text file of lines, comparing lines without their `\r`.
  * @param text The current text, or undefined when there is no file.
- * @param remove Entries the lock recorded in this file.
- * @param add Entries to add to this file.
+ * @param old Entries the old lock recorded in this file.
+ * @param add Entries to write to this file.
  * @param created True when the kit created this file, so it goes away once empty.
  * @returns The merge.
  */
 function mergeLines(
   text: string | undefined,
-  remove: readonly LockedEntry[],
+  old: readonly LockedEntry[],
   add: readonly Entry[],
   created: boolean,
 ): Merged {
-  const lines = text === undefined || text === '' ? [] : text.replace(/\n$/, '').split('\n');
-  for (const entry of remove) {
-    const index = lines.findIndex((line) => sha256(line) === entry.hash);
-    if (index !== -1) lines.splice(index, 1);
-  }
+  const layout = layoutOf(text);
+  const lines = text === undefined || text === '' ? [] : text.split(/\r?\n/);
+  if (layout.finalNewline && lines.at(-1) === '') lines.pop();
   const recorded: LockedEntry[] = [];
+  const claimed = new Set<number>();
   for (const entry of add) {
     if (entry.kind !== 'line') continue;
-    if (!lines.includes(entry.value)) lines.push(entry.value);
-    recorded.push(lockedOf(entry));
+    const base = lockedOf(entry);
+    const index = lines.findIndex((line, i) => !claimed.has(i) && line === entry.value);
+    if (index !== -1) {
+      claimed.add(index);
+      recorded.push(record(base, 0, old, !ownedBefore(old, base)));
+      continue;
+    }
+    lines.push(entry.value);
+    claimed.add(lines.length - 1);
+    recorded.push(record(base, 0, old, false));
   }
-  const next = lines.length === 0 ? '' : `${lines.join('\n')}\n`;
-  if (text !== undefined && next === text) return { text, changed: false, recorded, kept: [] };
-  if (created && lines.length === 0) {
-    return { text: undefined, changed: text !== undefined, recorded, kept: [] };
+  const stale = old.filter(
+    (o) => o.preexisting !== true && !recorded.some((r) => r.hash === o.hash),
+  );
+  const removeAt = new Set<number>();
+  for (const entry of stale) {
+    const index = lines.findIndex(
+      (line, i) => !claimed.has(i) && !removeAt.has(i) && sha256(line) === entry.hash,
+    );
+    if (index !== -1) removeAt.add(index);
   }
-  return { text: next, changed: true, recorded, kept: [] };
+  const kept = lines.filter((_, i) => !removeAt.has(i));
+  const next =
+    kept.length === 0 ? '' : kept.join(layout.eol) + (layout.finalNewline ? layout.eol : '');
+  if (text !== undefined && next === text) return { text, changed: false, recorded, restored: [] };
+  if (created && kept.length === 0) {
+    return { text: undefined, changed: text !== undefined, recorded, restored: [] };
+  }
+  return { text: next, changed: true, recorded, restored: [] };
 }
 
 /**
  * Merges one shared file.
  * @param file The file, relative to the repository root.
  * @param text The current text, or undefined when there is no file.
- * @param remove Entries the lock recorded in this file.
- * @param add Entries to add to this file.
+ * @param old Entries the old lock recorded in this file.
+ * @param add Entries to write to this file; empty to take the kit's own entries out.
  * @param created True when the kit created this file, so it goes away once empty.
  * @returns The merge, or a message when the file's shape blocks it.
  */
 export function mergeFile(
   file: string,
   text: string | undefined,
-  remove: readonly LockedEntry[],
+  old: readonly LockedEntry[],
   add: readonly Entry[],
   created: boolean,
 ): Merged | string {
-  if (file.endsWith('.json')) {
-    if (text !== undefined) {
-      const problem = checkJsonFile(text);
-      if (problem !== undefined) return problem;
-    }
-    return mergeJson(text, remove, add, created);
-  }
-  return mergeLines(text, remove, add, created);
+  if (file.endsWith('.json')) return mergeJson(file, text, old, add, created);
+  return mergeLines(text, old, add, created);
 }

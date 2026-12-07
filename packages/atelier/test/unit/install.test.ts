@@ -64,7 +64,10 @@ describe('install', () => {
   });
 
   it('registers the root guard in every workspace package', async () => {
-    const files = machine({ 'package.json': '{}', 'packages/api/package.json': '{}' });
+    const files = machine({
+      'package.json': '{"workspaces":["packages/*"]}',
+      'packages/api/package.json': '{}',
+    });
     await run(files);
     const settings = files.text(`${REPO}/packages/api/.claude/settings.json`) ?? '';
     expect(settings).toContain('${CLAUDE_PROJECT_DIR}/../../.atelier/guard.mjs');

@@ -20,6 +20,39 @@ export interface LockedEntry {
   readonly hash: string;
   /** How many of the last keys in `at` the kit created, so removal prunes only those. */
   readonly owns?: number;
+  /**
+   * True when the repository already had this exact entry before the kit wrote it: the kit
+   * checks it but never removes it.
+   */
+  readonly preexisting?: true;
+}
+
+/** Shared files the kit merges into at the repository root. */
+export const SHARED_FILES = {
+  claudeSettings: '.claude/settings.json',
+  antigravityHooks: '.agents/hooks.json',
+  claudeMcp: '.mcp.json',
+  antigravityMcp: '.agents/mcp_config.json',
+  gitignore: '.gitignore',
+} as const;
+
+/** The settings file of each workspace package, below the package folder. */
+const PACKAGE_SETTINGS = '/.claude/settings.json';
+
+/**
+ * Tells whether a path from a lock names a shared file the kit merges into: one of the root files,
+ * or a workspace package's `.claude/settings.json` below folders that are not hidden.
+ * @param path A path from the lock.
+ * @returns True for such a file.
+ */
+function isSharedPath(path: string): boolean {
+  if (!isPlainPath(path)) return false;
+  if (Object.values(SHARED_FILES).some((file) => file === path)) return true;
+  if (!path.endsWith(PACKAGE_SETTINGS)) return false;
+  return path
+    .slice(0, -PACKAGE_SETTINGS.length)
+    .split('/')
+    .every((part) => !part.startsWith('.'));
 }
 
 /**
@@ -118,15 +151,25 @@ function isStrings(value: unknown): value is string[] {
  */
 function readEntry(value: unknown): LockedEntry | undefined {
   if (!isObject(value)) return undefined;
-  const { kind, file, at, key, hash, owns } = value;
+  const { kind, file, at, key, hash, owns, preexisting } = value;
   if (kind !== 'json-key' && kind !== 'json-item' && kind !== 'line') return undefined;
   if (typeof file !== 'string' || typeof hash !== 'string' || !isStrings(at)) return undefined;
+  if (!isSharedPath(file) || (kind === 'line') !== (file === SHARED_FILES.gitignore)) {
+    return undefined;
+  }
+  if (preexisting !== undefined && preexisting !== true) return undefined;
   const ownsOk =
     owns === undefined ||
     (typeof owns === 'number' && Number.isInteger(owns) && owns > 0 && owns <= at.length);
   if (!ownsOk) return undefined;
-  const base: LockedEntry =
-    owns === undefined ? { kind, file, at, hash } : { kind, file, at, hash, owns };
+  const base: LockedEntry = {
+    kind,
+    file,
+    at,
+    hash,
+    ...(owns === undefined ? {} : { owns }),
+    ...(preexisting === true ? { preexisting } : {}),
+  };
   if (kind === 'json-key') return typeof key === 'string' ? { ...base, key } : undefined;
   return base;
 }
@@ -172,7 +215,13 @@ export function parseLock(text: string): Lock | string {
   if (!Array.isArray(entries)) return 'entries must be a list';
   const read = entries.map(readEntry);
   const parsed = read.filter((entry) => entry !== undefined);
-  if (parsed.length !== read.length) return 'an entry has the wrong shape';
+  if (parsed.length !== read.length) {
+    return 'an entry has the wrong shape, or names a file the kit does not merge into';
+  }
+  const badCreated = created.find((path) => !isSharedPath(path));
+  if (badCreated !== undefined) {
+    return `created lists ${JSON.stringify(badCreated)}, which is not a file the kit merges into`;
+  }
   return {
     lockfileVersion: LOCKFILE_VERSION,
     version,
