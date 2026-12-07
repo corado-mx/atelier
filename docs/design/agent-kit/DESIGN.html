@@ -307,13 +307,13 @@
 <tr>
 <td><code>github-actions</code></td>
 <td>write</td>
-<td>Effect&#39;s <code>ci-maintenance</code> (MIT) for shape; atelier&#39;s own CI and its reviews</td>
-<td>Workflows under our org&#39;s rules: only GitHub-owned actions, every <code>uses:</code> pinned to a full SHA, third-party tools from release binaries with a committed SHA-256, <code>permissions: {}</code>, no untrusted input in <code>run:</code>, the aggregate gate, environments as the secret gate, OIDC, joining the tailnet without a third-party action. Ships <code>check-workflows.mjs</code> for what actionlint and zizmor miss. No public skill fits the policy. (<a href="#github-actions">GitHub Actions</a>)</td>
+<td>Effect&#39;s <code>ci-maintenance</code> (MIT) for shape; learned from Sentry&#39;s and awesome-copilot&#39;s workflow skills; atelier&#39;s own CI and its reviews</td>
+<td>Workflows under our org&#39;s rules: only GitHub-owned actions, every <code>uses:</code> pinned to a full SHA, third-party tools from release binaries with a committed SHA-256, <code>permissions: {}</code>, no untrusted input in <code>run:</code>, the aggregate gate, environments as the secret gate, OIDC, local composite actions and the org&#39;s own reusable workflows (pinned to SHAs too), joining the tailnet without a third-party action (not yet tried in CI). Ships <code>check-workflows.mjs</code> for what actionlint and zizmor miss. No public skill fits the policy. (<a href="#github-actions">GitHub Actions</a>)</td>
 </tr>
 <tr>
 <td><code>python-guidelines</code></td>
 <td>adapt</td>
-<td>Astral&#39;s uv, ruff and ty skills (MIT or Apache-2.0), without their preview commands</td>
+<td>Astral&#39;s uv and ruff skills (MIT or Apache-2.0), without their preview commands; mypy strict instead of ty</td>
 <td>uv with a locked install and a 3-day cooldown, ruff, mypy strict, pytest with warnings as errors, pip-audit, the shared test layout, and the TypeScript rules mapped to Python. Ships <code>check-python.mjs</code> for what ruff and mypy miss. In the <code>app-python</code> profile, not the core. (<a href="#python">Python</a>)</td>
 </tr>
 <tr>
@@ -357,7 +357,7 @@
 </tr>
 <tr>
 <td>Platform: UI</td>
-<td><code>penpot-workflow</code>, <code>penpot-tokens-sync</code> (Penpot export → Style Dictionary → OKLCH variables through Tailwind&#39;s <code>@theme inline</code>, with drift and contrast gates), <code>component-states</code>, <code>theme-check</code> (write), <code>frontend-design</code> (adapt Anthropic), <code>accessible-components</code> (the accessibility references promoted to a skill), <code>react-composition</code> (adapt Vercel&#39;s MIT <code>composition-patterns</code>), <code>ui-review</code> and a <code>ui-reviewer</code> agent (write, with Vercel&#39;s MIT Web Interface Guidelines pinned as a reference). shadcn/ui on the Base UI base, which keeps a later move to UI SDK small.</td>
+<td><code>penpot-workflow</code>, <code>penpot-tokens-sync</code> (Penpot export → Style Dictionary → OKLCH variables through Tailwind&#39;s <code>@theme inline</code>, with drift and contrast gates), <code>component-states</code>, <code>theme-check</code> (write), <code>frontend-design</code> (adapt Anthropic), <code>accessible-components</code> (adapt: the accessibility references, plus ideas from UI SDK&#39;s skill, Apache-2.0, with credit), <code>react-composition</code> (adapt Vercel&#39;s MIT <code>composition-patterns</code>), <code>ui-review</code> and a <code>ui-reviewer</code> agent (write, with Vercel&#39;s MIT Web Interface Guidelines pinned as a reference). shadcn/ui on the Base UI base is proposed (see Open decisions): it keeps a later move to UI SDK small.</td>
 <td>adapt and write (<a href="#design-and-ui">design</a>, <a href="#ui-sdk-and-guidelines">UI SDK</a>)</td>
 </tr>
 <tr>
@@ -463,7 +463,7 @@
 <tr>
 <td>No bypassing local gates</td>
 <td><code>PreToolUse</code> on shell</td>
-<td>deny skipping git hooks (<code>--no-verify</code>) and installing without a frozen lockfile</td>
+<td>deny skipping git hooks (<code>--no-verify</code>), installing without a frozen lockfile, and <code>uv sync</code> without <code>--locked</code></td>
 <td>first</td>
 </tr>
 <tr>
@@ -471,6 +471,18 @@
 <td><code>PostToolUse</code> on edit and write tools in Claude Code; in Antigravity, where <code>PostToolUse</code> cannot talk back, the <code>Stop</code> gate below reports it</td>
 <td>report only</td>
 <td>first</td>
+</tr>
+<tr>
+<td>Workflow check after edits</td>
+<td><code>PostToolUse</code> on edit and write tools for <code>.github/**</code></td>
+<td>run <code>check-workflows.mjs</code> and report; the <code>Stop</code> gate blocks on a failure</td>
+<td>first</td>
+</tr>
+<tr>
+<td>Python installs</td>
+<td><code>PreToolUse</code> on shell</td>
+<td>deny <code>pip install</code>, a hand-made virtual environment, and <code>uv sync</code> without <code>--locked</code>; the <code>Stop</code> gate runs mypy and unit tests for touched Python packages</td>
+<td><code>app-python</code></td>
 </tr>
 <tr>
 <td>Local gates before stopping</td>
@@ -854,13 +866,13 @@ evals/&lt;skill&gt;.&lt;case&gt;/   at the plugin root, where claude plugin eval
 <td>review (<code>pr-review</code> and <code>test-reviewer</code> checklists). Because a typed value is read once, tests assert it with <code>expect.poll(() =&gt; model.getCount())</code> or a custom matcher that takes the model, never a plain <code>expect</code>, so retrying is not lost. A lint rule can catch the plain form later.</td>
 </tr>
 </tbody></table></div>
-<p>Local gates before every PR, run the same way in CI: typecheck, lint, format check, unused code, tests, secret scan. A PR does not open with a failing gate. <code>pnpm check</code> runs them all, and <code>pnpm check:changed</code> runs them for touched packages only. In CI, the aggregate <code>check</code> job and the <code>PR title</code> check are the only required statuses, so adding a lane never means editing branch protection. It runs with <code>if: always()</code> and fails unless every job it depends on succeeded (or was skipped on purpose), because GitHub treats a skipped required check as passing.</p>
+<p>Local gates before every PR, run the same way in CI: typecheck, lint, format check, unused code, tests, secret scan. A PR does not open with a failing gate. <code>pnpm check</code> runs them all, and <code>pnpm check:changed</code> runs them for touched packages only. In CI, the aggregate <code>check</code> job and the <code>PR title</code> check are the only required statuses, so adding a lane never means editing branch protection. It runs with <code>if: ${{ !cancelled() }}</code> and fails unless every job it depends on succeeded (or was skipped on purpose), because GitHub treats a skipped required check as passing.</p>
 <h3 id="dependencies-and-warnings">Dependencies and warnings</h3>
 <p>Every corado-mx repo, atelier included, follows this from its first commit.</p>
 <p><strong>Workflows.</strong> Top-level <code>permissions: {}</code>, with each job granting only what it needs. Every action, including GitHub&#39;s own, is pinned to a full commit SHA (zizmor&#39;s default policy; some published hardening guides exempt <code>actions/*</code>, and we do not). Node 24 action majors only, since GitHub removed Node 20 from its runners. No PR code checked out in <code>pull_request_target</code> or <code>workflow_run</code>.</p>
 <p><strong>Publishing.</strong> npm packages (the CLI and shared configs) are versioned with Changesets and published with npm trusted publishing (OIDC, with provenance) from a separate job that only receives the built tarballs, as t3code and tRPC do. No npm token exists, and each package&#39;s npm settings disallow token publishing, so a leaked token could not publish either. Container images for the platform are built once and promoted by retagging the same digest with <code>crane tag</code>, which keeps the digest unchanged.</p>
 <p><strong>LTS safe.</strong> Runtimes and toolchains use LTS lines only: the latest Node LTS (<code>.node-version</code> and <code>engines</code>), never the Current line, and the LTS or stable channel of anything else that has one. Dependencies, pnpm (<code>packageManager</code> field) and TypeScript use their latest stable release, never a pre-release, beta or release candidate. GitHub Actions are pinned to the full commit SHA of their latest release, with the version in a comment.</p>
-<p><strong>One noted exception: Bend 2.</strong> It is under three months old, with 41 versions in seven weeks, no LTS line, and a checker its own README calls unproven. We use it for verification only, never at runtime, pinned to one exact version and archive hash (Lean, for the nightly <code>--verdict</code>, too), and updated by hand after reading the changelog. Quint is the fallback if proofs cost too much.</p>
+<p><strong>Noted exceptions.</strong> Python has no LTS line, so Python uses the newest line in bugfix status, and libraries test both bugfix lines. Stable releases below 1.0 (uv, ruff) are allowed, but their updates always go to a person for review. UI SDK is not adopted while it ships only pre-releases. <strong>Bend 2:</strong> It is under three months old, with 41 versions in seven weeks, no LTS line, and a checker its own README calls unproven. We use it for verification only, never at runtime, pinned to one exact version and archive hash (Lean, for the nightly <code>--verdict</code>, too), and updated by hand after reading the changelog. Quint is the fallback if proofs cost too much.</p>
 <p><strong>Renovate keeps it current.</strong> It follows Node&#39;s LTS line only, ignores unstable versions, and waits a <code>minimumReleaseAge</code> of 3 days before adopting a new version, and only counts that age from a published release timestamp. A release that is pulled within days for being malicious or broken is then much less likely to land. Updates are grouped. Patch and minor updates merge automatically when CI is green, except GitHub Actions, the toolchain (Node, pnpm, TypeScript), <code>@corado-mx/*</code> packages including the kit, and vendor skills; those, and every major, open a PR for review. Security fixes skip the waiting period but are never auto-merged.</p>
 <p><strong>CI fails on any warning.</strong></p>
 <div class="table"><table>
@@ -1041,8 +1053,8 @@ Part of &lt;!-- ticket id --&gt;</code></pre></figure>
 </tr>
 <tr>
 <td>Private repositories</td>
-<td>stay public, or a paid GitHub plan</td>
-<td>environments with required reviewers, the secret gate, exist for private repositories only on paid plans</td>
+<td>stay public, or GitHub Enterprise</td>
+<td>on the Free, Pro and Team plans, environment required reviewers (the secret gate) work only in public repositories</td>
 </tr>
 </tbody></table></div>
 <h2 id="decision">Decision</h2>
@@ -1083,7 +1095,7 @@ Part of &lt;!-- ticket id --&gt;</code></pre></figure>
 <p>This part of the page holds what we found. It is research, not a design. The design that builds on it is the first part of this page. Each area below opens on click. Where an area section says &quot;atelier&#39;s proposed conventions&quot;, it means the conventions proposed in that design.</p>
 <h3 id="research-how-we-did-it">How we did it</h3>
 <ul>
-<li>Nine areas, each researched separately, then checked by fifteen further full reads of single collections and topics, which corrected the area findings.</li>
+<li>Fourteen areas, each researched separately: nine at first, checked by fifteen further full reads of single collections and topics, then five more (property and formal testing, skill evals, GitHub Actions, UI SDK, Python).</li>
 <li>Every repository was cloned at a fixed commit and read locally. Links point at that commit, so they keep working when the repository changes.</li>
 <li>Licenses were checked file by file. Where a repository has no license, or a license that does not fit an MIT project, we only link to it and learn from it.</li>
 <li>Each area section says how much of each source was read. Partial reads are marked.</li>
@@ -6233,7 +6245,7 @@ BEND_NO_TELEMETRY=1 <span class="hljs-string">&quot;<span class="hljs-variable">
 <li>A security fix younger than 3 days will not lock. That PR adds <code>exclude-newer-package = { &lt;name&gt; = false }</code> by hand.</li>
 <li>ruff, uv, mypy and Python join the toolchain group that needs a person&#39;s review. <code>pyenv</code> updates <code>.python-version</code>; <code>pep723</code> needs file patterns and cannot update a script&#39;s lock.</li>
 </ul>
-<p><strong>CI</strong> keeps the one aggregate <code>check</code>. A composite setup action pins uv by version and SHA-256 (<code>setup-uv</code> takes <code>version</code> and <code>checksum</code>), like pnpm today. Jobs: install (<code>uv sync --locked</code>, output scanned for warnings), lint and format, types, each test lane with coverage, audit, unused code and dependencies, import contracts, and the nightly Hypothesis profile.</p>
+<p><strong>CI</strong> keeps the one aggregate <code>check</code>. A composite setup action pins uv by version and SHA-256 (installed from its release binary with a committed SHA-256, because the org allows only GitHub-owned actions), like pnpm today. Jobs: install (<code>uv sync --locked</code>, output scanned for warnings), lint and format, types, each test lane with coverage, audit, unused code and dependencies, import contracts, and the nightly Hypothesis profile.</p>
 <h3 id="python-6-what-goes-where">6. What goes where</h3>
 <div class="table"><table>
 <thead>
@@ -6336,6 +6348,15 @@ BEND_NO_TELEMETRY=1 <span class="hljs-string">&quot;<span class="hljs-variable">
 <td><code>app-python</code></td>
 </tr>
 </tbody></table></div>
+<h3 id="python-unconfirmed">Unconfirmed</h3>
+<ul>
+<li>Nothing here was run. The <code>test/</code> layout advice (no <code>__init__.py</code>, <code>--import-mode=importlib</code>, helpers on <code>pythonpath</code>) and <code>no-build = true</code> as the match for build-script approval come from the docs.</li>
+<li>Whether openapi-python-client output passes mypy strict with <code>disallow_any_explicit</code>, and whether it, deptry and pip-audit run on Python 3.15 (their classifiers stop at 3.14).</li>
+<li>The web framework: FastAPI is pre-1.0 and Litestar is stable; Litestar&#39;s docs and OpenAPI Generator&#39;s Python output were not read.</li>
+<li>How Renovate reports a security fix that uv refuses to lock inside the 3-day cooldown.</li>
+<li>Pyrefly&#39;s strict preset was read, not tried against pydantic or Hypothesis code.</li>
+<li>Python release status and PyPI versions are as fetched on 2026-12-06.</li>
+</ul>
 </div>
 </details>
 </div>
