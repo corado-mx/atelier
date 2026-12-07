@@ -1,0 +1,30 @@
+{
+  "name": "@corado-mx/knip-config",
+  "version": "0.1.0",
+  "description": "knip options and workspace defaults for the corado-mx package layout.",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/corado-mx/atelier.git",
+    "directory": "packages/knip-config"
+  },
+  "exports": {
+    ".": "./src/knip.js"
+  },
+  "files": [
+    "src"
+  ],
+  "engines": {
+    "node": "^26.14.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "peerDependencies": {
+    "knip": "^6.51.1"
+  },
+  "devDependencies": {
+    "knip": "catalog:"
+  }
+}

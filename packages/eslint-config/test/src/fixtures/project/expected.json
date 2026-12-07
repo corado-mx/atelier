@@ -1,0 +1,46 @@
+{
+  "base": {
+    "src/disable-reason.bad.ts": [[2, "@eslint-community/eslint-comments/require-description", ""]],
+    "src/disable-unused.bad.ts": [[2, null, "Unused eslint-disable directive"]],
+    "src/javascript.bad.js": [
+      [1, "no-restricted-exports", ""],
+      [1, "jsdoc/require-jsdoc", ""]
+    ],
+    "src/jsdoc-arrow.bad.ts": [[1, "jsdoc/require-jsdoc", ""]],
+    "src/jsdoc-class.bad.ts": [[1, "jsdoc/require-jsdoc", ""]],
+    "src/jsdoc-constructor.bad.ts": [[3, "jsdoc/require-jsdoc", ""]],
+    "src/jsdoc-description.bad.ts": [[1, "jsdoc/require-description", ""]],
+    "src/jsdoc-field.bad.ts": [[3, "jsdoc/require-jsdoc", ""]],
+    "src/jsdoc-function.bad.ts": [[1, "jsdoc/require-jsdoc", ""]],
+    "src/jsdoc-interface-member.bad.ts": [[3, "jsdoc/require-jsdoc", ""]],
+    "src/jsdoc-interface.bad.ts": [[1, "jsdoc/require-jsdoc", ""]],
+    "src/jsdoc-private-method.bad.ts": [[11, "jsdoc/require-jsdoc", ""]],
+    "src/jsdoc-type-member.bad.ts": [[3, "jsdoc/require-jsdoc", ""]],
+    "src/no-cast.bad.ts": [[14, "@typescript-eslint/consistent-type-assertions", ""]],
+    "src/no-default-export-alias.bad.ts": [
+      [10, "no-restricted-syntax", "export lists"],
+      [10, "no-restricted-exports", ""]
+    ],
+    "src/no-default-export.bad.ts": [[6, "no-restricted-exports", ""]],
+    "src/no-enum.bad.ts": [[2, "no-restricted-syntax", "enum"]],
+    "src/no-explicit-any.bad.ts": [[6, "@typescript-eslint/no-explicit-any", ""]],
+    "src/no-export-all.bad.ts": [[1, "no-restricted-syntax", "barrel"]],
+    "src/no-export-list.bad.ts": [[6, "no-restricted-syntax", "export lists"]],
+    "src/no-namespace.bad.ts": [[2, "@typescript-eslint/no-namespace", ""]],
+    "src/no-private-field.bad.ts": [[4, "no-restricted-syntax", "#private"]],
+    "src/no-private-method.bad.ts": [[17, "no-restricted-syntax", "#private"]],
+    "src/no-re-export.bad.ts": [[1, "no-restricted-syntax", "export lists"]],
+    "src/no-unsafe-any.bad.ts": [[7, "@typescript-eslint/no-unsafe-member-access", ""]],
+    "src/ts-expect-error-no-ticket.bad.ts": [[2, "@typescript-eslint/ban-ts-comment", "format"]],
+    "src/ts-ignore.bad.ts": [[2, "@typescript-eslint/ban-ts-comment", "@ts-ignore"]]
+  },
+  "reactQuery": {
+    "src/query-ensure-data.bad.ts": [
+      [17, "no-restricted-syntax", "deprecated"],
+      [18, "no-restricted-syntax", "deprecated"],
+      [19, "no-restricted-syntax", "deprecated"]
+    ],
+    "src/query-on-mutate.bad.ts": [[2, "no-restricted-syntax", "onError"]],
+    "src/query-refetch-interval.bad.ts": [[4, "no-restricted-syntax", "refetchInterval"]]
+  }
+}

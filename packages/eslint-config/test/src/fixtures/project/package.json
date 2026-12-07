@@ -1,0 +1,5 @@
+{
+  "name": "eslint-config-fixtures",
+  "private": true,
+  "type": "module"
+}

@@ -64,9 +64,6 @@ export function readFields(text) {
   return fields;
 }
 
-/** The only scratch folder a drill may use: a literal path under this prefix. */
-const DRILL_ROOT = /^\/var\/tmp\/restore-drill-[A-Za-z0-9._-]+$/;
-
 /** The only container names a drill may start, exec into, stop or remove. */
 const DRILL_NAME = /^restore-drill-[A-Za-z0-9._-]+$/;
 

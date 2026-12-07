@@ -407,7 +407,7 @@ describe('checkDocument', () => {
 
   it('fails a gate that never reads its needs results', () => {
     const blind = GOOD.replace(
-      /      - env:\n {10}NEEDS_JSON[^\n]*\n {8}run: jq[^\n]*\n/,
+      / {6}- env:\n {10}NEEDS_JSON[^\n]*\n {8}run: jq[^\n]*\n/,
       '      - run: echo ok\n',
     );
     assert.deepEqual(codes(blind), ['gate-ignores-results']);

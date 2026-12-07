@@ -1,0 +1,40 @@
+{
+  "name": "@corado-mx/eslint-config",
+  "version": "0.1.0",
+  "description": "ESLint flat configs that enforce the corado-mx coding guidelines.",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/corado-mx/atelier.git",
+    "directory": "packages/eslint-config"
+  },
+  "exports": {
+    ".": "./src/base.js",
+    "./react-query": "./src/react-query.js"
+  },
+  "files": [
+    "src"
+  ],
+  "engines": {
+    "node": "^26.14.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@eslint-community/eslint-plugin-eslint-comments": "catalog:",
+    "@eslint/js": "catalog:",
+    "eslint-config-prettier": "catalog:",
+    "eslint-plugin-jsdoc": "catalog:",
+    "typescript-eslint": "catalog:"
+  },
+  "peerDependencies": {
+    "eslint": "^10.16.0",
+    "typescript": "^6.0.3"
+  },
+  "devDependencies": {
+    "eslint": "catalog:",
+    "typescript": "catalog:"
+  }
+}

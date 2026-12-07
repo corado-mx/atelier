@@ -1,0 +1,8 @@
+{
+  "format:check": "prettier --check .",
+  "lint": "eslint --max-warnings=0 .",
+  "typecheck": "tsc --noEmit -p tsconfig.json",
+  "knip": "knip",
+  "knip:production": "knip --production",
+  "depcruise": "depcruise --config .dependency-cruiser.mjs ."
+}

@@ -7,8 +7,8 @@ with `export { a } from './a'`.
 re-exports build barrel files that slow tools and create import cycles. Import from the module that
 declares the value; packages expose subpath exports instead of a barrel.
 
-**Enforced by** ESLint `no-restricted-syntax` with `ExportNamedDeclaration[declaration=null]`, which
-matches both `export { a }` and `export { a } from`.
+**Enforced by** ESLint `no-restricted-syntax` with `ExportNamedDeclaration[declaration=null]` and `ExportAllDeclaration`, which
+match `export { a }`, `export { a } from` and `export * from`.
 
 Wrong:
 

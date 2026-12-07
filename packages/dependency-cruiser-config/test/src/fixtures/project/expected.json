@@ -1,0 +1,5 @@
+[
+  ["no-circular", "src/cycle-a.ts", "src/cycle-b.ts"],
+  ["src-not-to-test", "src/uses-test.ts", "test/src/builder.ts"],
+  ["test-kind-isolation", "test/unit/cross-kind.test.ts", "test/integration/helper.ts"]
+]

@@ -37,10 +37,10 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "Release binaries pinned in workflows and composite actions: a `# renovate:` comment, then the release tag and the asset's SHA-256, updated together",
+      "description": "Release binaries pinned in workflows and composite actions, the CI template's copies too: a `# renovate:` comment, then the release tag and the asset's SHA-256, updated together",
       "managerFilePatterns": [
-        "/^\\.github/workflows/[^/]+\\.ya?ml$/",
-        "/^\\.github/actions/[^/]+/action\\.ya?ml$/"
+        "/(^|/)\\.github/workflows/[^/]+\\.ya?ml$/",
+        "/(^|/)\\.github/actions/[^/]+/action\\.ya?ml$/"
       ],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>github-release-attachments) depName=(?<depName>\\S+)\\s+\\w+_VERSION: (?<currentValue>\\S+)\\s+\\w+_SHA256: (?<currentDigest>[0-9a-f]{64})"

@@ -14,7 +14,7 @@
 // Exit codes: 0 rendered (whatever the verdicts), 1 the page failed its own checks (nothing
 // written), 2 usage error or an unreadable report.
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';

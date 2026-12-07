@@ -1,0 +1,5 @@
+{
+  "files": ["src/orphan.ts"],
+  "dependencies": ["left-pad"],
+  "exports": ["src/label.ts:tag"]
+}

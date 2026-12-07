@@ -28,6 +28,12 @@ const headers = {
   'X-GitHub-Api-Version': '2022-11-28',
 };
 
+/**
+ * Reads every page of a GitHub API list.
+ * @param {string} url The first page.
+ * @param {(data: any) => unknown[]} extract Picks the items out of one page.
+ * @returns {Promise<unknown[]>} The items of all pages.
+ */
 async function fetchAll(url, extract) {
   const items = [];
   let nextUrl = url;

@@ -51,6 +51,7 @@ export const REQUIRED_COUNTS = ['ok', 'changed', 'unreachable', 'failed'];
  */
 export function parseRecap(text) {
   // Colour codes would hide the counters; strip them first.
+  // eslint-disable-next-line no-control-regex -- ANSI colour codes start with the escape character
   const plain = text.replace(/\u001b\[[0-9;]*m/g, '');
   const lines = plain.split(/\r?\n/);
   const start = lines.findLastIndex((line) => /^PLAY RECAP\b/.test(line));
