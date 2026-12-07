@@ -15,6 +15,7 @@ import {
   rmSync,
   writeSync,
 } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import type { DirEntry, Files, Ports, Programs } from './ports.ts';
 
@@ -163,17 +164,22 @@ const PROGRAM_TIMEOUT_MS = 15_000;
 
 /** Real programs, run without a shell. */
 const realPrograms: Programs = {
-  run(program, args, cwd) {
-    const result = spawnSync(program, args, {
-      cwd,
+  run(program, args) {
+    // npm installs a `.cmd` shim on Windows, which only a shell can start. The program name and
+    // arguments are fixed strings from this CLI, so the shell sees no outside text.
+    const windows = process.platform === 'win32';
+    const result = spawnSync(windows ? `${program}.cmd` : program, args, {
+      cwd: tmpdir(),
       encoding: 'utf8',
       timeout: PROGRAM_TIMEOUT_MS,
       killSignal: 'SIGKILL',
       windowsHide: true,
+      shell: windows,
     });
     return {
       status: result.status,
-      stdout: result.stdout,
+      // stdout is null when the program could not start.
+      stdout: typeof result.stdout === 'string' ? result.stdout : '',
       error: result.error === undefined ? undefined : result.error.message,
     };
   },

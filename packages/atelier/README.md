@@ -74,14 +74,18 @@ names its profiles in its `SKILL.md` frontmatter with `# profiles: <names>`.
 
 ## Doctor
 
-`doctor` checks, without writing anything:
+`doctor` checks, without writing anything, and treats the repository as untrusted:
 
 - Claude Code is at least the version the guard registrations need (2.1.314); a missing host is a
-  warning;
-- `atelier.lock.json` pins this CLI's version, and lists this kit's files;
+  warning. It runs `claude --version` and `agy --version` from a neutral folder, never the
+  repository;
+- `atelier.lock.json` pins this CLI's version, names only kit paths, and records exactly the skills
+  and entries this version writes;
 - `.atelier/guard.mjs` matches this version byte for byte, and every hook, MCP and ignore entry is in
-  place, in the root and in every workspace package;
-- the skill files are installed; a clone without them is "not installed", a warning, not a failure;
+  place and unchanged, in the root and in every workspace package;
+- no settings file sets `disableAllHooks` or adds hook groups that run the guard;
+- the skill files are installed: a clone with none of them is "not installed", a warning; one with
+  only some of them fails and lists the missing paths;
 - the repository type matches the installed profile.
 
 ## Output and exit codes

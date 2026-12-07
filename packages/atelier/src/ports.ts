@@ -65,13 +65,13 @@ interface RunResult {
 /** Programs on the machine, run without a shell. */
 export interface Programs {
   /**
-   * Runs a program.
-   * @param program Program name.
-   * @param args Arguments.
-   * @param cwd Working folder.
+   * Runs a program found on PATH, from a neutral folder, never from the repository, so a program
+   * planted in the repository cannot run in its place.
+   * @param program Program name, such as `claude`.
+   * @param args Fixed arguments; never text from the repository.
    * @returns What happened.
    */
-  run(program: string, args: readonly string[], cwd: string): RunResult;
+  run(program: string, args: readonly string[]): RunResult;
 }
 
 /** Everything a command can reach. */
