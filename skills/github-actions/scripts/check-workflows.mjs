@@ -179,6 +179,7 @@ function parseInline(text, comment, line) {
 /** YAML this reader does not follow; the file fails with `parse-error` instead of passing unread. */
 export class UnsupportedYaml extends Error {
   /**
+   * Builds a parse error for YAML this reader does not support.
    * @param {number} line One-based line number.
    * @param {string} message What is not supported.
    */
@@ -225,11 +226,13 @@ export function parseYaml(text) {
     while (i < lines.length && /^\s*(#.*)?$/.test(lines[i] ?? '')) i += 1;
   };
   /**
+   * Measures a line's indent.
    * @param {string} l A line.
    * @returns {number} Its indent.
    */
   const indentOf = (l) => (l.match(/^ */)?.[0] ?? '').length;
   /**
+   * Tells whether a line starts a sequence item.
    * @param {string} content Line text after the indent.
    * @returns {boolean} Whether it starts a sequence item.
    */
@@ -397,6 +400,7 @@ function keyMatch(content) {
 }
 
 /**
+ * Looks up one key of a map node.
  * @param {YamlNode | undefined | null} node A node.
  * @param {string} key A key.
  * @returns {Entry | undefined} The entry when the node is a map that has the key.
@@ -406,6 +410,7 @@ function entry(node, key) {
 }
 
 /**
+ * Reads the text of a scalar node.
  * @param {YamlNode | undefined | null} node A node.
  * @returns {string | null} Scalar text, or null for anything else.
  */
@@ -426,6 +431,7 @@ function scalars(node) {
 }
 
 /**
+ * Reads the items of a sequence node.
  * @param {YamlNode | undefined | null} node A node.
  * @returns {YamlNode[]} Items of a sequence, or none.
  */
@@ -681,6 +687,7 @@ export function checkDocument(file, root, options) {
   /** @type {Failure[]} */
   const failures = [];
   /**
+   * Records one failure.
    * @param {string} code Rule code.
    * @param {number} line Line number.
    * @param {string} message Message.
@@ -865,7 +872,10 @@ export function findFiles(path) {
   if (!statSync(path).isDirectory()) return [path];
   /** @type {string[]} */
   const found = [];
-  /** @param {string} dir Folder to walk. */
+  /**
+   * Collects the YAML files under a folder.
+   * @param {string} dir Folder to walk.
+   */
   const walk = (dir) => {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
       if (e.name === 'node_modules' || e.name === '.git') continue;

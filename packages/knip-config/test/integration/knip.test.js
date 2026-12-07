@@ -1,6 +1,7 @@
 // @ts-check
 // Runs knip on the fixture project with the shared options, in default and production mode: an
-// unused file, dependency and export each fail the run, and the used code passes.
+// unused file, dependency and export each fail the run, and the used code passes. A file only tests
+// use passes the default run and fails the production run.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -11,8 +12,8 @@ import { fileURLToPath } from 'node:url';
 const project = fileURLToPath(new URL('../src/fixtures/project/', import.meta.url));
 const knip = fileURLToPath(new URL('../../node_modules/.bin/knip', import.meta.url));
 
-/** @type {{ files: string[], dependencies: string[], exports: string[] }} */
-const expected = JSON.parse(readFileSync(join(project, 'expected.json'), 'utf8'));
+/** @type {Record<'default' | 'production', { files: string[], dependencies: string[], exports: string[] }>} */
+const table = JSON.parse(readFileSync(join(project, 'expected.json'), 'utf8'));
 
 /**
  * @typedef {object} KnipIssue One file's findings in knip's JSON report.
@@ -22,7 +23,8 @@ const expected = JSON.parse(readFileSync(join(project, 'expected.json'), 'utf8')
  * @property {{ name: string }[]} exports Unused exports.
  */
 
-for (const mode of ['default', 'production']) {
+for (const mode of /** @type {const} */ (['default', 'production'])) {
+  const expected = table[mode];
   const flags = mode === 'production' ? ['--production'] : [];
   const run = spawnSync(knip, [...flags, '--reporter', 'json'], { cwd: project, encoding: 'utf8' });
   /** @type {{ issues: KnipIssue[] }} */
@@ -33,7 +35,7 @@ for (const mode of ['default', 'production']) {
     assert.equal(run.status, 1, run.stderr);
   });
 
-  test(`${mode}: an unused file fails`, () => {
+  test(`${mode}: an unused file fails${mode === 'production' ? ', and so does a file only tests use' : ''}`, () => {
     assert.deepEqual(issues.flatMap((i) => i.files.map((f) => f.name)).sort(), expected.files);
   });
 

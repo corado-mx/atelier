@@ -14,6 +14,7 @@
     "knip": "knip",
     "knip:production": "knip --production",
     "depcruise": "depcruise --config .dependency-cruiser.mjs .",
+    "check:workflows": "corado-check-workflows .github",
     "check:skills": "node skills/author-kit-item/scripts/check-skills.mjs",
     "test:scripts": "node scripts/run-tests.mjs 'scripts/tests/*.test.mjs'",
     "test:integration": "node scripts/run-tests.mjs 'packages/*/test/integration/*.test.js'",
@@ -21,6 +22,7 @@
     "test": "pnpm test:integration && pnpm test:functional"
   },
   "devDependencies": {
+    "@corado-mx/ci-template": "workspace:*",
     "@corado-mx/dependency-cruiser-config": "workspace:*",
     "@corado-mx/eslint-config": "workspace:*",
     "@corado-mx/knip-config": "workspace:*",

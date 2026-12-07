@@ -222,7 +222,9 @@ jobs:
             -o "$archive"
           echo "${ACTIONLINT_SHA256}  ${archive}" | sha256sum -c -
           tar -xzf "$archive" -C "$tmp" actionlint
-          "$tmp/actionlint"
+          # Kept for later steps of this job.
+          install -D -m 0755 "$tmp/actionlint" "${RUNNER_TEMP}/bin/actionlint"
+          "${RUNNER_TEMP}/bin/actionlint"
 
       - name: Run zizmor
         shell: bash
@@ -241,9 +243,19 @@ jobs:
             -o "$archive"
           echo "${ZIZMOR_SHA256}  ${archive}" | sha256sum -c -
           tar -xzf "$archive" -C "$tmp" zizmor
+          install -D -m 0755 "$tmp/zizmor" "${RUNNER_TEMP}/bin/zizmor"
           # All of .github/, so the composite actions are audited too: actionlint does not
           # check the steps of a composite action.
-          "$tmp/zizmor" --strict-collection --pedantic .github/
+          "${RUNNER_TEMP}/bin/zizmor" --strict-collection --pedantic .github/
+
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check workflow rules the linters do not cover
+        run: pnpm check:workflows
 
   gitleaks:
     name: Gitleaks

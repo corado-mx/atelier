@@ -13,6 +13,9 @@
     "./package-scripts.json": "./src/package-scripts.json",
     "./package.json": "./package.json"
   },
+  "bin": {
+    "corado-check-workflows": "./src/check-workflows.mjs"
+  },
   "files": [
     "src"
   ],

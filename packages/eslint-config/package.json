@@ -27,6 +27,7 @@
     "@eslint/js": "catalog:",
     "eslint-config-prettier": "catalog:",
     "eslint-plugin-jsdoc": "catalog:",
+    "globals": "catalog:",
     "typescript-eslint": "catalog:"
   },
   "peerDependencies": {

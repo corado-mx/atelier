@@ -1,7 +1,8 @@
 // @ts-check
 // Packs every package with `pnpm pack`, installs the tarballs into a new repository in a temp
 // folder, copies in the template, and runs the template's CI commands there. Nothing is published.
-// It needs pnpm on PATH and the npm registry for the third-party packages.
+// It needs pnpm on PATH and the npm registry for the third-party packages. The install starts
+// from atelier's lockfile, and a test fails if it resolves any version atelier's lockfile lacks.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
@@ -14,7 +15,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
@@ -31,8 +32,25 @@ const temp = mkdtempSync(join(tmpdir(), 'atelier-scratch-'));
 const tarballs = join(temp, 'tarballs');
 const repo = join(temp, 'repo');
 
+/** Network settings a CI runner or a company network may need, passed through unchanged. */
+const network = [
+  'HTTPS_PROXY',
+  'HTTP_PROXY',
+  'NO_PROXY',
+  'https_proxy',
+  'http_proxy',
+  'no_proxy',
+  'NODE_EXTRA_CA_CERTS',
+];
+
 /** pnpm's home, cache, store and config all live in the temp folder, never the user's. */
 const env = {
+  ...Object.fromEntries(
+    network.flatMap((name) => {
+      const value = process.env[name];
+      return value === undefined ? [] : [[name, value]];
+    }),
+  ),
   PATH: process.env['PATH'] ?? '',
   HOME: join(temp, 'home'),
   XDG_CACHE_HOME: join(temp, 'cache'),
@@ -75,6 +93,29 @@ function catalogVersions() {
       version,
     ]),
   );
+}
+
+/**
+ * Lists the package versions a lockfile resolves, from its last `packages:` section (pnpm writes
+ * its own toolchain as a first YAML document).
+ * @param {string} text Lockfile text.
+ * @returns {Set<string>} Entries such as `eslint@10.16.0`.
+ */
+function lockedPackages(text) {
+  const section = text.slice(text.lastIndexOf('\npackages:\n'), text.lastIndexOf('\nsnapshots:\n'));
+  return new Set([...section.matchAll(/^ {2}'?([^ '].*?)'?:$/gm)].map(([, entry = '']) => entry));
+}
+
+/**
+ * Lists the files a package must publish: its manifest, licence, readme and everything in `src`.
+ * @param {string} dir The package folder.
+ * @returns {string[]} Paths inside the tarball, sorted.
+ */
+function publishedFiles(dir) {
+  const src = readdirSync(join(dir, 'src'), { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(dir, join(entry.parentPath, entry.name)).split('\\').join('/'));
+  return ['package.json', 'LICENSE', 'README.md', ...src].map((file) => `package/${file}`).sort();
 }
 
 /**
@@ -127,7 +168,6 @@ before(() => {
   const [templateTarball = ''] = readdirSync(tarballs).filter((f) => f.includes('ci-template'));
   const untar = run('tar', ['-xzf', join(tarballs, templateTarball), '-C', unpacked], temp);
   assert.equal(untar.status, 0, untar.output);
-  rmSync(join(tarballs, templateTarball));
   const packed = JSON.parse(
     readFileSync(join(unpacked, 'package/src/package-scripts.json'), 'utf8'),
   );
@@ -181,37 +221,43 @@ test('greets by name', () => {
 });
 `,
   );
-  write(
-    'tsconfig.json',
-    readFileSync(join(template, 'tsconfig.json'), 'utf8').replace(
-      '"noEmit": true,',
-      '"noEmit": true,\n    "allowImportingTsExtensions": true,',
-    ),
-  );
+  // Resolve every package the way atelier's lockfile already does.
+  cpSync(join(rootDir, 'pnpm-lock.yaml'), join(repo, 'pnpm-lock.yaml'));
 });
 
 after(() => {
   rmSync(temp, { recursive: true, force: true });
 });
 
-test('every tarball holds only package.json, LICENSE and src, with versions resolved', () => {
-  for (const file of readdirSync(tarballs)) {
+for (const dir of readdirSync(packagesDir, { withFileTypes: true }).filter((e) =>
+  e.isDirectory(),
+)) {
+  test(`the ${dir.name} tarball holds exactly its manifest, licence, readme and src`, () => {
+    const [file = ''] = readdirSync(tarballs).filter((f) => f.startsWith(`corado-mx-${dir.name}-`));
     const listing = run('tar', ['-tzf', join(tarballs, file)], tarballs)
       .stdout.trim()
       .split('\n');
+    assert.deepEqual(listing.sort(), publishedFiles(join(packagesDir, dir.name)));
     for (const entry of listing) {
-      assert.match(entry, /^package\/(package\.json|LICENSE|README\.md|src\/.+)$/, file);
-      assert.doesNotMatch(entry, /(^|\/)\.env|\.pem$|\.key$|\.npmrc$/, file);
+      assert.doesNotMatch(entry, /(^|\/)(\.env|\.npmrc|id_[a-z0-9]+)|\.(pem|key|p12)$/i, entry);
     }
     const manifest = run('tar', ['-xOzf', join(tarballs, file), 'package/package.json'], tarballs);
     assert.doesNotMatch(manifest.stdout, /"(catalog|workspace):/, file);
-  }
-});
+  });
+}
 
 test('install prints no warning', () => {
   const install = run('pnpm', ['install', '--no-frozen-lockfile']);
   assert.equal(install.status, 0, install.output);
   assert.doesNotMatch(install.output, /WARN/);
+});
+
+test('install resolves no version that atelier does not already lock', () => {
+  const ours = lockedPackages(readFileSync(join(rootDir, 'pnpm-lock.yaml'), 'utf8'));
+  const fresh = [...lockedPackages(readFileSync(join(repo, 'pnpm-lock.yaml'), 'utf8'))].filter(
+    (entry) => !entry.startsWith('@corado-mx/') && !ours.has(entry),
+  );
+  assert.deepEqual(fresh, []);
 });
 
 for (const script of [...Object.keys(scripts), 'test']) {
@@ -243,9 +289,24 @@ test('the installed eslint-config gives the same findings atelier proves on its 
   }
 });
 
+test('a root vitest.config.ts passes lint and typecheck', () => {
+  const config =
+    "/** Test runner settings. */\nconst config = { test: { include: ['test/**/*.test.ts'] } };\n\nexport default config;\n";
+  for (const script of ['lint', 'typecheck']) {
+    const result = withFile('vitest.config.ts', config, script);
+    assert.equal(result.status, 0, `${script}: ${result.output}`);
+  }
+});
+
 /** @type {[script: string, path: string, text: string, cause: RegExp][]} */
 const breaks = [
   ['lint', 'src/color.ts', '/** Colors. */\nexport enum Color {\n  Red,\n}\n', /enum/],
+  [
+    'lint',
+    'src/app.config.ts',
+    '/** Settings. */\nconst settings = { title: "a" };\n\nexport default settings;\n',
+    /no-restricted-exports/,
+  ],
   ['typecheck', 'src/count.ts', '/** A count. */\nexport const count: number = "one";\n', /TS2322/],
   [
     'format:check',

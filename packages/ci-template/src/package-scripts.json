@@ -4,5 +4,6 @@
   "typecheck": "tsc --noEmit -p tsconfig.json",
   "knip": "knip",
   "knip:production": "knip --production",
-  "depcruise": "depcruise --config .dependency-cruiser.mjs ."
+  "depcruise": "depcruise --config .dependency-cruiser.mjs .",
+  "check:workflows": "corado-check-workflows .github"
 }

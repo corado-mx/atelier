@@ -1,5 +1,6 @@
 {
   "base": {
+    "src/app.config.ts": [[4, "no-restricted-exports", ""]],
     "src/disable-reason.bad.ts": [[2, "@eslint-community/eslint-comments/require-description", ""]],
     "src/disable-unused.bad.ts": [[2, null, "Unused eslint-disable directive"]],
     "src/javascript.bad.js": [
@@ -16,6 +17,7 @@
     "src/jsdoc-interface.bad.ts": [[1, "jsdoc/require-jsdoc", ""]],
     "src/jsdoc-private-method.bad.ts": [[11, "jsdoc/require-jsdoc", ""]],
     "src/jsdoc-type-member.bad.ts": [[3, "jsdoc/require-jsdoc", ""]],
+    "src/nested/test/helper.ts": [[1, "jsdoc/require-jsdoc", ""]],
     "src/no-cast.bad.ts": [[14, "@typescript-eslint/consistent-type-assertions", ""]],
     "src/no-default-export-alias.bad.ts": [
       [10, "no-restricted-syntax", "export lists"],
@@ -31,16 +33,30 @@
     "src/no-private-method.bad.ts": [[17, "no-restricted-syntax", "#private"]],
     "src/no-re-export.bad.ts": [[1, "no-restricted-syntax", "export lists"]],
     "src/no-unsafe-any.bad.ts": [[7, "@typescript-eslint/no-unsafe-member-access", ""]],
+    "src/query-on-error-undefined.bad.ts": [[12, "jsdoc/require-jsdoc", ""]],
     "src/ts-expect-error-no-ticket.bad.ts": [[2, "@typescript-eslint/ban-ts-comment", "format"]],
-    "src/ts-ignore.bad.ts": [[2, "@typescript-eslint/ban-ts-comment", "@ts-ignore"]]
+    "src/ts-ignore.bad.ts": [[2, "@typescript-eslint/ban-ts-comment", "@ts-ignore"]],
+    "src/undefined-global.bad.js": [[3, "no-undef", "procss"]]
   },
   "reactQuery": {
+    "src/query-destructured-loader.bad.ts": [
+      [13, "no-restricted-syntax", "deprecated"],
+      [23, "no-restricted-syntax", "deprecated"]
+    ],
     "src/query-ensure-data.bad.ts": [
       [17, "no-restricted-syntax", "deprecated"],
       [18, "no-restricted-syntax", "deprecated"],
       [19, "no-restricted-syntax", "deprecated"]
     ],
+    "src/query-on-error-undefined.bad.ts": [
+      [2, "no-restricted-syntax", "onError"],
+      [7, "no-restricted-syntax", "onError"]
+    ],
     "src/query-on-mutate.bad.ts": [[2, "no-restricted-syntax", "onError"]],
+    "src/query-quoted-keys.bad.ts": [
+      [4, "no-restricted-syntax", "refetchInterval"],
+      [8, "no-restricted-syntax", "onError"]
+    ],
     "src/query-refetch-interval.bad.ts": [[4, "no-restricted-syntax", "refetchInterval"]]
   }
 }

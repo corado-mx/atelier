@@ -2,7 +2,10 @@
   "extends": "@corado-mx/tsconfig/base.json",
   "compilerOptions": {
     "noEmit": true,
-    "types": ["node"]
+    "types": ["node"],
+    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true,
+    "erasableSyntaxOnly": true
   },
-  "include": ["src", "test"]
+  "include": ["src", "test", "*.config.ts", "*.config.mts", "*.config.cts"]
 }

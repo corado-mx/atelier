@@ -24,7 +24,8 @@ export function fixtureFiles() {
 }
 
 /**
- * Reads the findings a config must report. `reactQuery` adds its own to every `base` finding.
+ * Reads the findings a config must report. `reactQuery` reports every `base` finding of a file
+ * plus its own.
  * The message column holds a part of the message, or "" when the rule id says enough.
  * @param {ConfigName} name The config.
  * @returns {Findings} Findings by file; a file that is absent must have none.
@@ -32,7 +33,13 @@ export function fixtureFiles() {
 export function expectedFindings(name) {
   /** @type {Record<ConfigName, Findings>} */
   const table = JSON.parse(readFileSync(join(fixtureProject, 'expected.json'), 'utf8'));
-  return name === 'base' ? table.base : { ...table.base, ...table.reactQuery };
+  if (name === 'base') return table.base;
+  /** @type {Findings} */
+  const merged = { ...table.base };
+  for (const [file, findings] of Object.entries(table.reactQuery)) {
+    merged[file] = [...(merged[file] ?? []), ...findings];
+  }
+  return merged;
 }
 
 /**

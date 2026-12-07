@@ -204,6 +204,9 @@ catalogs:
     eslint-plugin-jsdoc:
       specifier: 65.7.1
       version: 65.7.1
+    globals:
+      specifier: 17.15.0
+      version: 17.15.0
     knip:
       specifier: 6.51.1
       version: 6.51.1
@@ -221,6 +224,9 @@ importers:
 
   .:
     devDependencies:
+      '@corado-mx/ci-template':
+        specifier: workspace:*
+        version: link:packages/ci-template
       '@corado-mx/dependency-cruiser-config':
         specifier: workspace:*
         version: link:packages/dependency-cruiser-config
@@ -286,6 +292,9 @@ importers:
       eslint-plugin-jsdoc:
         specifier: 'catalog:'
         version: 65.7.1(eslint@10.16.0(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@6.0.3)
+      globals:
+        specifier: 'catalog:'
+        version: 17.15.0
       typescript-eslint:
         specifier: 'catalog:'
         version: 8.74.0(eslint@10.16.0(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@6.0.3)
@@ -963,6 +972,10 @@ packages:
 
   global-directory@4.0.1:
     resolution: {integrity: sha512-wHTUcDUoZ1H5/0iVqEudYW4/kAlN5cZ3j/bXn0Dpbizl9iaUVeWSHqiOjsgk6OW2bkLclbBjzewBz6weQ1zA2Q==}
+    engines: {node: '>=18'}
+
+  globals@17.15.0:
+    resolution: {integrity: sha512-OyBOdPnzu9B2lFpums9/4wcyNHx4haAxY2X5PgO9LqCvXJgKYMMr/1y4TU7om/vTy4eYqRsVes1ZTJEJYKap8Q==}
     engines: {node: '>=18'}
 
   globster@1.0.1:
@@ -1957,6 +1970,8 @@ snapshots:
   global-directory@4.0.1:
     dependencies:
       ini: 4.1.1
+
+  globals@17.15.0: {}
 
   globster@1.0.1:
     dependencies:

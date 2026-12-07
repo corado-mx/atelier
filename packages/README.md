@@ -17,13 +17,20 @@ type-checks and tests itself with them.
 Until `atelier install` does it:
 
 1. Add exact dev dependencies:
-   - the five config packages
+   - the five config packages, and `@corado-mx/ci-template` for its `corado-check-workflows`
+     command
    - the tools they run, at the versions in atelier's `pnpm-workspace.yaml` catalog
    - `typescript` 6.0, because typescript-eslint does not accept 7 yet
 2. Copy `src/template/` from `@corado-mx/ci-template` into the repository root, `.github/` included.
 3. Add the scripts in `src/package-scripts.json` to `package.json`, plus a `test` script. Set
    `engines.node` and `packageManager`; the setup action reads both.
 4. Use `reactQuery` in `eslint.config.js` in an app that uses TanStack Query.
+
+The template's `tsconfig.json` fits code that Node runs as TypeScript with no build step:
+
+- it type-checks root `*.config.ts` files, which type-aware lint needs
+- imports name the `.ts` file
+- `erasableSyntaxOnly` bans syntax Node cannot strip, such as parameter properties
 
 Each CI job fails on any warning:
 
@@ -39,21 +46,22 @@ Each rule has a fixture that breaks it and a test that expects the failure; file
 nothing must pass. The table of expected findings is
 `eslint-config/test/src/fixtures/project/expected.json`.
 
-| Rule                                                        | Enforced by                                                                                                   |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| No `enum`                                                   | `no-restricted-syntax` (`TSEnumDeclaration`)                                                                  |
-| No `#private` fields or methods                             | `no-restricted-syntax` (`PrivateIdentifier` keys)                                                             |
-| No runtime namespaces                                       | `@typescript-eslint/no-namespace`                                                                             |
-| No default exports (tool config files exempt)               | `no-restricted-exports` with every `restrictDefaultExports` option                                            |
-| No export lists, re-exports or `export *`                   | `no-restricted-syntax` (`ExportNamedDeclaration[declaration=null]`, `ExportAllDeclaration`)                   |
-| JSDoc with a description in `src/`, private members too     | `jsdoc/require-jsdoc`, `jsdoc/require-description`                                                            |
-| No `any`, no unsafe casts in `src/` (`as const` allowed)    | `strict-type-checked`; `consistent-type-assertions: never`                                                    |
-| A reason on every disable; a ticket on every `@ts-` comment | `eslint-comments/require-description`; `ban-ts-comment` (`@ts-expect-error COR-1: why`); unused disables fail |
-| No circular imports; test code stays out of `src`           | dependency-cruiser                                                                                            |
-| No unused files, exports or dependencies                    | knip, default and `--production`                                                                              |
-| No `refetchInterval` (`reactQuery`)                         | `no-restricted-syntax`                                                                                        |
-| No `ensureQueryData`, `prefetchQuery`, `fetchQuery`         | `no-restricted-syntax`                                                                                        |
-| No `onMutate` without an `onError` beside it                | `no-restricted-syntax`                                                                                        |
+| Rule                                                                             | Enforced by                                                                                                   |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| No `enum`                                                                        | `no-restricted-syntax` (`TSEnumDeclaration`)                                                                  |
+| No `#private` fields or methods                                                  | `no-restricted-syntax` (`PrivateIdentifier` keys)                                                             |
+| No runtime namespaces                                                            | `@typescript-eslint/no-namespace`                                                                             |
+| No default exports (tool config files exempt)                                    | `no-restricted-exports` with every `restrictDefaultExports` option                                            |
+| No export lists, re-exports or `export *`                                        | `no-restricted-syntax` (`ExportNamedDeclaration[declaration=null]`, `ExportAllDeclaration`)                   |
+| JSDoc with a description in `src/`, private members too                          | `jsdoc/require-jsdoc`, `jsdoc/require-description`                                                            |
+| No `any`, no unsafe casts in `src/` (`as const` allowed)                         | `strict-type-checked`; `consistent-type-assertions: never`                                                    |
+| A reason on every disable; a ticket on every `@ts-` comment                      | `eslint-comments/require-description`; `ban-ts-comment` (`@ts-expect-error COR-1: why`); unused disables fail |
+| No circular imports; test code stays out of `src`                                | dependency-cruiser                                                                                            |
+| No unused files, exports or dependencies                                         | knip, default and `--production`                                                                              |
+| Node globals only; a misspelled global fails (JavaScript)                        | `no-undef` with the `globals` package's Node set                                                              |
+| No `refetchInterval` other than `false` (`reactQuery`)                           | `no-restricted-syntax`                                                                                        |
+| No `ensureQueryData`, `prefetchQuery`, `fetchQuery`, called or destructured      | `no-restricted-syntax`                                                                                        |
+| No `onMutate` without a real `onError` beside it, unless a spread may supply one | `no-restricted-syntax`                                                                                        |
 
 JavaScript files get every rule that needs no type information. Type-aware rules run on TypeScript.
 
@@ -69,7 +77,16 @@ with `npm stage publish`, through trusted publishing (OIDC). No npm token exists
 staged version waits for an owner's approval on npm with 2FA. npm adds provenance on its own for a
 public package built in a public repository.
 
-Both jobs stay skipped until the owner does these steps, in order:
+The `pack` job runs only when the repository variable `NPM_TRUSTED_PUBLISHING` is `true`. That
+variable is an on/off switch, not a security gate. The gates are the `npm` environment's required
+reviewer, which approves each `publish` run, and npm's stage approval with 2FA. `publish` runs only
+when `pack` found a version that is not on npm. A staged version that waits for approval looks new
+to `npm view`, so the next run tries it again, and the job treats "already staged" as done.
+
+Done: the environment `npm` exists in `corado-mx/atelier`, with a required reviewer and deployment
+branches limited to `main`.
+
+The owner's steps, in order:
 
 1. On npmjs.com, create the `corado-mx` organization, so the `@corado-mx` scope exists.
 2. Reserve each of the six names, because npm sets up a trusted publisher on an existing package
@@ -81,11 +98,9 @@ Both jobs stay skipped until the owner does these steps, in order:
    - keep the default, which allows `npm stage publish` only
 4. On each package's npm page, set publishing access to "Require two-factor authentication and
    disallow tokens". Sign out of npm on the machine used in step 2.
-5. On GitHub, create the environment `npm` in `corado-mx/atelier`. Add required reviewers and
-   limit deployment branches to `main`.
-6. Set the repository variable `NPM_TRUSTED_PUBLISHING` to `true`, then run the workflow by hand.
+5. Set the repository variable `NPM_TRUSTED_PUBLISHING` to `true`, then run the workflow by hand.
    A trusted publisher expires unless it publishes within 2 days of step 3.
-7. Approve each staged 0.1.0 with `npm stage approve <stage-id>` or on the website. Then run
+6. Approve each staged 0.1.0 with `npm stage approve <stage-id>` or on the website. Then run
    `npm deprecate <name>@0.0.0 "placeholder"` for each package.
 
 A version bump is a change to `version` in the package's `package.json`, made in a pull request.

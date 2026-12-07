@@ -30,6 +30,7 @@ Public MIT repository (`corado-mx/atelier`) for the shared agent kit used across
 | `pnpm typecheck`                    | Type-check the packages' JavaScript under the strict base                                      |
 | `pnpm knip`, `pnpm knip:production` | Find unused files, exports and dependencies                                                    |
 | `pnpm depcruise`                    | Check import rules (no cycles, `src` never imports `test`)                                     |
+| `pnpm check:workflows`              | Check `.github/` with the workflow checker the CI template ships                               |
 | `pnpm test`                         | Package tests: per-rule fixtures, then the scratch-repository install (needs the npm registry) |
 
 ## Pull requests
@@ -47,6 +48,6 @@ To move pnpm to a new version, change `packageManager` in `package.json` and, in
 
 `tools/eval-cli` pins the Claude Code CLI for the eval workflow with its own lockfile. It takes pnpm and Node from the same setup action, so it holds no copy of either pin. Keep its `pnpm-workspace.yaml` settings the same as the root's. Do not name any folder `evals` outside the eval cases: `claude plugin eval` treats it as an eval directory and refuses the symlinks in its `node_modules`.
 
-`packages/ci-template/src/template/` is the starter other repositories copy. Its `.github/` files must stay equal to atelier's own, and every step of its `ci.yml` must also run in atelier's `ci.yml`; `pnpm test` fails when they drift. Change both together.
+`packages/ci-template/src/template/` is the starter other repositories copy. Its `.github/` files, its `ci.yml` (triggers, job headers and steps) and its pnpm settings must stay equal to atelier's own, apart from the atelier-only jobs and steps listed in its sync test; `packages/ci-template/src/check-workflows.mjs` must equal the `github-actions` skill's script. `pnpm test` fails when they drift. Change both together.
 
 Required checks on `main`: `check` (the aggregate gate in `ci.yml`) and `PR title`.

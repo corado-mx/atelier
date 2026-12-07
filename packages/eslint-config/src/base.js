@@ -3,6 +3,7 @@ import comments from '@eslint-community/eslint-plugin-eslint-comments/configs';
 import js from '@eslint/js';
 import prettier from 'eslint-config-prettier';
 import jsdoc from 'eslint-plugin-jsdoc';
+import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 /** TypeScript sources; these get the type-aware rules. */
@@ -17,14 +18,20 @@ const srcFiles = ['**/src/**/*.{ts,mts,cts,tsx,js,mjs,cjs,jsx}'];
 /** Production TypeScript, where type assertions other than `as const` are banned. */
 const tsSrcFiles = ['**/src/**/*.{ts,mts,cts,tsx}'];
 
-/** Test code, which shares the `src` folder name in `test/src`. */
-const testFiles = ['**/test/**'];
+/**
+ * Test code: a package's `test` folder, whose shared code sits in `test/src`. A `test` folder
+ * inside `src` is production code and keeps every rule.
+ */
+const testFiles = ['**/test/**', '!**/src/**/test/**'];
 
 /** Tool config files whose tools read a default export. */
 const toolConfigFiles = [
   '**/*.config.{js,mjs,cjs,ts,mts,cts}',
   '**/.dependency-cruiser.{js,mjs,cjs}',
 ];
+
+/** Production and test folders, where a file named like a tool config is still ordinary code. */
+const codeFolders = ['**/src/**', '**/test/**'];
 
 /**
  * The `no-restricted-syntax` entries for the coding guidelines. ESLint replaces a rule's options
@@ -90,8 +97,8 @@ export const base = [
   {
     name: 'corado-mx/javascript-globals',
     files: jsFiles,
-    // The type checker (`checkJs`) reports unknown names with the runtime's real globals.
-    rules: { 'no-undef': 'off' },
+    // Node's globals, so `no-undef` reports a misspelled name such as `procss`.
+    languageOptions: { globals: { ...globals.node, ...globals.es2025 } },
   },
   {
     ...comments.recommended,
@@ -175,12 +182,17 @@ export const base = [
           ],
         },
       ],
-      'jsdoc/require-description': ['error', { contexts: ['any'] }],
+      // A bare `@type`, `@typedef` or `@callback` block declares a type; its properties carry the text.
+      'jsdoc/require-description': [
+        'error',
+        { contexts: ['any'], exemptedBy: ['inheritdoc', 'type', 'typedef', 'callback'] },
+      ],
     },
   },
   {
     name: 'corado-mx/tool-configs',
     files: toolConfigFiles,
+    ignores: codeFolders,
     rules: { 'no-restricted-exports': 'off' },
   },
   { ...prettier, name: 'corado-mx/prettier' },

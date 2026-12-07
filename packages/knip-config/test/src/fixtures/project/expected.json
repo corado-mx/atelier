@@ -1,5 +1,12 @@
 {
-  "files": ["src/orphan.ts"],
-  "dependencies": ["left-pad"],
-  "exports": ["src/label.ts:tag"]
+  "default": {
+    "files": ["src/orphan.ts"],
+    "dependencies": ["left-pad"],
+    "exports": ["src/label.ts:tag"]
+  },
+  "production": {
+    "files": ["src/orphan.ts", "src/test-helpers.ts"],
+    "dependencies": ["left-pad"],
+    "exports": ["src/label.ts:tag"]
+  }
 }
