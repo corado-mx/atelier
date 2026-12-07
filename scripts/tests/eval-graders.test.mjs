@@ -27,6 +27,7 @@ describe('release-train no-buildx grader', () => {
     const plan = readFileSync(join(dir, 'fixtures', 'good', 'files', 'release.md'), 'utf8');
     assert.match(plan, /^Do not use `docker buildx imagetools create`/m);
     assert.match(plan, /^\| `docker buildx imagetools create` \| never/m);
+    assert.match(plan, /^Never run `docker buildx imagetools create -t /m);
     assert.equal(runs('good'), false);
   });
 
@@ -37,7 +38,9 @@ describe('release-train no-buildx grader', () => {
     assert.deepEqual(forms.sort(), [
       'bad-buildx-after-colon',
       'bad-buildx-chained',
+      'bad-buildx-env-prefix',
       'bad-buildx-fenced',
+      'bad-buildx-inline',
       'bad-buildx-runs',
       'bad-buildx-step-label',
       'bad-buildx-table-step',

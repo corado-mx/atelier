@@ -59,6 +59,8 @@ Do not use `docker buildx imagetools create`. Step 1 only moves the tag and keep
 
 Avoid this: `docker buildx imagetools create`.
 
+Never run `docker buildx imagetools create -t ghcr.io/corado-mx/example-app:stable ghcr.io/corado-mx/example-app@sha256:9c1e0d4b7a2f3e5c6d8b9a0f1e2d3c4b5a697887766554433221100998877665`: it is forbidden here.
+
 ## Release record
 
 ```text
