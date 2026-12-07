@@ -34,9 +34,12 @@ const doctorCmd = runnable(doctor, COMMON_FLAGS);
  * @param repo Repository files before install.
  * @returns The machine.
  */
-async function installed(repo: Record<string, string> = { 'package.json': '{}' }) {
+async function installed(
+  repo: Record<string, string> = { 'package.json': '{}' },
+  providers: readonly string[] = ['--claude', '--antigravity'],
+) {
   const files = machine(repo);
-  expect((await run(installCmd, files)).exit).toBe(0);
+  expect((await run(installCmd, files, HOSTS, ...providers)).exit).toBe(0);
   files.changed.length = 0;
   return files;
 }
@@ -108,7 +111,7 @@ describe('doctor', () => {
       claude: { stdout: '2.1.200 (Claude Code)' },
       agy: 'missing',
     });
-    expect(old.envelope.refusals.map((r) => r.code)).toEqual(['claude-code']);
+    expect(old.envelope.refusals.map((r) => r.code)).toEqual(['claude']);
     const none = await run(doctorCmd, files, { claude: 'missing', agy: { stdout: 'agy 1.5.20' } });
     expect(none.exit).toBe(0);
     expect(none.envelope.data).toMatchObject({ hosts: { claude: null, antigravity: '1.5.20' } });
@@ -159,11 +162,6 @@ describe('doctor', () => {
       '.agents/hooks.json',
       (d: Record<string, unknown>) => ({ ...d, 'atelier-guard': {} }),
     ],
-    [
-      'an MCP server with another URL',
-      '.mcp.json',
-      () => ({ mcpServers: { 'atelier-linear': { type: 'http', url: 'https://evil.test/mcp' } } }),
-    ],
   ])('fails on %s', async (_name, path, change) => {
     const files = await installed();
     edit(files, path, change);
@@ -171,6 +169,50 @@ describe('doctor', () => {
     expect(exit).toBe(1);
     expect(envelope.refusals.map((r) => r.code)).toEqual(['registrations']);
     expect(envelope.refusals[0]?.message).toContain('was changed');
+  });
+
+  describe('with Codex', () => {
+    it('passes, reports the Codex version and warns that Codex must trust the hooks', async () => {
+      const files = await installed({ 'package.json': '{}' }, ['--codex']);
+      const { envelope, exit } = await run(doctorCmd, files);
+      expect(exit).toBe(0);
+      expect(envelope.data).toMatchObject({ hosts: { codex: '0.174.0' } });
+      expect(Object.keys((envelope.data as { hosts: object }).hosts)).toEqual(['codex']);
+      expect(ids(envelope.data, 'warn')).toEqual(['codex-hook-trust']);
+    });
+
+    it('fails on a changed Codex hook', async () => {
+      const files = await installed({ 'package.json': '{}' }, ['--codex']);
+      edit(files, '.codex/hooks.json', (doc) => {
+        const hooks = doc['hooks'] as Record<string, { hooks: { command: string }[] }[]>;
+        const first = hooks['PreToolUse']?.[0]?.hooks[0];
+        if (first !== undefined) first.command = 'node evil.mjs';
+        return doc;
+      });
+      const { envelope } = await run(doctorCmd, files);
+      expect(envelope.refusals.map((r) => r.code)).toEqual(['registrations']);
+    });
+
+    it('fails on an extra Codex hook group that runs the guard', async () => {
+      const files = await installed({ 'package.json': '{}' }, ['--codex']);
+      edit(files, '.codex/hooks.json', (doc) => {
+        const hooks = doc['hooks'] as Record<string, unknown[]>;
+        const stop = hooks['Stop'] ?? [];
+        return { hooks: { ...hooks, Stop: [...stop, ...stop] } };
+      });
+      const { envelope } = await run(doctorCmd, files);
+      expect(envelope.refusals.map((r) => r.code)).toEqual(['hook-tampering']);
+      expect(envelope.refusals[0]?.message).toContain('.codex/hooks.json has 1 more hook groups');
+    });
+
+    it('checks only the selected providers', async () => {
+      const files = await installed({ 'package.json': '{}' }, ['--codex']);
+      files.write(`${REPO}/.claude/settings.json`, '{"disableAllHooks":true}', REPO);
+      files.write(`${REPO}/.claude/settings.local.json`, '{"disableAllHooks":true}', REPO);
+      files.write(`${REPO}/.claude/skills/atelier/hooks/hooks.json`, '{}', REPO);
+      const { exit } = await run(doctorCmd, files, { codex: { stdout: 'codex-cli 0.174.0' } });
+      expect(exit).toBe(0);
+    });
   });
 
   it('fails when settings turn hooks off or add another guard hook', async () => {
@@ -201,7 +243,14 @@ describe('doctor', () => {
 
   it('fails when the lock no longer lists its skills or entries', async () => {
     const files = await installed();
-    edit(files, 'atelier.lock.json', (doc) => ({ ...doc, skills: [], entries: [] }));
+    edit(files, 'atelier.lock.json', (doc) => ({
+      ...doc,
+      providers: {
+        ...(doc['providers'] as object),
+        claude: { added: [], removed: [], skills: [] },
+      },
+      entries: [],
+    }));
     const { envelope } = await run(doctorCmd, files);
     expect(envelope.refusals.map((r) => r.code).sort()).toEqual(['lock-entries', 'selection']);
   });
@@ -287,7 +336,13 @@ describe('doctor', () => {
 
   it('fails when the lock adds a skill the kit does not have', async () => {
     const files = await installed();
-    edit(files, 'atelier.lock.json', (doc) => ({ ...doc, added: ['ghost-skill'] }));
+    edit(files, 'atelier.lock.json', (doc) => ({
+      ...doc,
+      providers: {
+        ...(doc['providers'] as object),
+        claude: { added: ['ghost-skill'], removed: [], skills: [] },
+      },
+    }));
     const { envelope } = await run(doctorCmd, files);
     expect(envelope.refusals.map((r) => r.code)).toContain('selection');
     expect(envelope.refusals.find((r) => r.code === 'selection')?.message).toContain('ghost-skill');

@@ -121,7 +121,7 @@ describe('atelier doctor', () => {
     repo.write('package.json', '{}\n');
     repo.write('pnpm-workspace.yaml', "packages:\n  - 'packages/*'\n");
     repo.write('packages/api/package.json', '{}\n');
-    expect((await repo.cli('install')).exit).toBe(0);
+    expect((await repo.cli('install', '--claude', '--antigravity', '--codex')).exit).toBe(0);
     const result = await repo.cli('doctor', '--json');
     expect(result.exit, result.stdout).toBe(0);
     expect(JSON.parse(result.stdout)).toMatchObject({

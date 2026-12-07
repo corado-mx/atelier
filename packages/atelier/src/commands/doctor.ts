@@ -1,15 +1,16 @@
-// `atelier doctor`: checks the host versions, the lock, that the committed guard and its
-// registrations match this kit version byte for byte, the installed skill files, and the
-// repository type against the installed profile. Read-only; `--dry-run` changes nothing. A
+// `atelier doctor`: checks the providers the lock selects, and only those: their host versions,
+// that the committed guard and its registrations match this kit version byte for byte, the
+// installed skill files, and the repository type against the installed profile. Read-only; `--dry-run` changes nothing. A
 // committed repository is untrusted input: any change to a kit entry is a failure.
 
 import { join } from 'node:path';
-import { MIN_CLAUDE_CODE_VERSION } from '../../../guard/src/registrations.ts';
+import { CODEX_GUARD_COMMAND, MIN_CLAUDE_CODE_VERSION } from '../../../guard/src/registrations.ts';
 import type { Command, Context, Outcome } from '../cli/command.ts';
 import { printable, type Notice } from '../cli/notice.ts';
 import { isObject } from '../json.ts';
 import { readCatalog } from '../kit/catalog.ts';
 import { resolveSelection, type Profile } from '../kit/profiles.ts';
+import { PROVIDER_NAMES, PROVIDER_TREES, PROVIDERS, type Provider } from '../kit/providers.ts';
 import { detectRepoType } from '../kit/repo-type.ts';
 import {
   ANTIGRAVITY_GROUP,
@@ -24,7 +25,7 @@ import {
 import { plannedEntries } from '../install/entries.ts';
 import { findEntry, lockedOf } from '../install/merge.ts';
 import { readLock } from '../install/plan.ts';
-import { HOST_TREES, ownedFiles } from '../install/trees.ts';
+import { ownedFiles } from '../install/trees.ts';
 import { workspacePackages } from '../install/workspace.ts';
 
 /** One check's verdict. */
@@ -55,21 +56,29 @@ interface DoctorData {
   readonly profile: Profile | null;
   /** The repository type found from its files, or null. */
   readonly detected: Profile | null;
-  /** The skills the lock selects. */
-  readonly skills: readonly string[];
-  /** Host versions, or null when the host is not found. */
-  readonly hosts: { readonly claude: string | null; readonly antigravity: string | null };
+  /** The skills the lock selects, by provider. */
+  readonly providers: Readonly<Partial<Record<Provider, readonly string[]>>>;
+  /** Versions of the selected providers' programs, or null when a program is not found. */
+  readonly hosts: Readonly<Partial<Record<Provider, string | null>>>;
   /** Every check, in order. */
   readonly checks: readonly Check[];
-  /** How headless runs load the skills. */
-  readonly headless: string;
 }
 
-/** What headless runs must do, because they skip the project's plugin folder. */
-const HEADLESS = `Headless runs (claude -p, CI, evals) must pass --plugin-dir ${HOST_TREES.claude} or set CLAUDE_CODE_PLUGIN_DIRS.`;
+/** Each provider's program, for its version. */
+const PROGRAMS: Readonly<Record<Provider, string>> = {
+  claude: 'claude',
+  antigravity: 'agy',
+  codex: 'codex',
+};
 
-/** Folders that hold only kit files; anything else in them fails. */
-const KIT_FOLDERS = ['.atelier', HOST_TREES.claude, HOST_TREES.antigravity];
+/**
+ * Lists the folders that hold only kit files for some providers; anything else in them fails.
+ * @param providers The selected providers.
+ * @returns Folders relative to the root.
+ */
+function kitFolders(providers: readonly Provider[]): string[] {
+  return ['.atelier', ...providers.map((provider) => PROVIDER_TREES[provider])];
+}
 
 /** Claude Code's local settings, which override the committed ones in the same folder. */
 const LOCAL_SETTINGS = '.claude/settings.local.json';
@@ -115,34 +124,47 @@ function hostVersion(ctx: Context, program: string): string | null {
 }
 
 /**
- * Checks the hosts.
- * @param claude Claude Code's version, or null.
- * @param antigravity Antigravity's version, or null.
- * @returns The checks.
+ * Checks the selected providers' programs: present, and for Claude Code at least the version the
+ * guard registrations need. Codex and Antigravity have no minimum yet.
+ * @param ctx What the command can reach.
+ * @param providers The selected providers.
+ * @returns The versions found and the checks.
  */
-function hostChecks(claude: string | null, antigravity: string | null): Check[] {
+function hostChecks(
+  ctx: Context,
+  providers: readonly Provider[],
+): { hosts: Partial<Record<Provider, string | null>>; checks: Check[] } {
+  const hosts: Partial<Record<Provider, string | null>> = {};
   const checks: Check[] = [];
-  if (claude === null) {
-    checks.push({ id: 'claude-code', status: 'warn', message: 'Claude Code not found on PATH' });
-  } else if (compareVersions(claude, MIN_CLAUDE_CODE_VERSION) < 0) {
-    checks.push({
-      id: 'claude-code',
-      status: 'fail',
-      message: `Claude Code ${claude} is older than ${MIN_CLAUDE_CODE_VERSION}, which the guard registrations need`,
-    });
-  } else {
-    checks.push({ id: 'claude-code', status: 'pass', message: `Claude Code ${claude}` });
+  for (const provider of providers) {
+    const version = hostVersion(ctx, PROGRAMS[provider]);
+    hosts[provider] = version;
+    const name = PROVIDER_NAMES[provider];
+    if (version === null) {
+      checks.push({
+        id: provider,
+        status: 'warn',
+        message: `${name} (${PROGRAMS[provider]}) not found on PATH`,
+      });
+    } else if (provider === 'claude' && compareVersions(version, MIN_CLAUDE_CODE_VERSION) < 0) {
+      checks.push({
+        id: provider,
+        status: 'fail',
+        message: `${name} ${version} is older than ${MIN_CLAUDE_CODE_VERSION}, which the guard registrations need`,
+      });
+    } else {
+      checks.push({ id: provider, status: 'pass', message: `${name} ${version}` });
+    }
   }
-  checks.push(
-    antigravity === null
-      ? {
-          id: 'antigravity',
-          status: 'warn',
-          message: 'the Antigravity CLI (agy) not found on PATH',
-        }
-      : { id: 'antigravity', status: 'pass', message: `Antigravity ${antigravity}` },
-  );
-  return checks;
+  if (providers.includes('codex')) {
+    checks.push({
+      id: 'codex-hook-trust',
+      status: 'warn',
+      message:
+        'Codex runs the hooks in .codex/hooks.json only after someone trusts them with /hooks; doctor cannot see that',
+    });
+  }
+  return { hosts, checks };
 }
 
 /**
@@ -170,23 +192,34 @@ function walk(ctx: Context, dir: string): string[] {
 }
 
 /**
- * Lists the paths doctor reads, so a symbolic link among them is found before any read.
+ * Lists the paths doctor reads for the selected providers, so a symbolic link among them is found
+ * before any read.
  * @param ctx What the command can reach.
+ * @param providers The selected providers.
  * @param packages Workspace package folders.
  * @returns Paths relative to the root.
  */
-function readPaths(ctx: Context, packages: readonly string[]): string[] {
+function readPaths(
+  ctx: Context,
+  providers: readonly Provider[],
+  packages: readonly string[],
+): string[] {
+  const folders = kitFolders(providers);
+  const claude = providers.includes('claude');
   return [
-    LOCK_PATH,
-    ...KIT_FOLDERS.map((folder) => `${folder}/x`),
+    ...folders.map((folder) => `${folder}/x`),
     // Every entry in the kit folders, so a file that is a link (such as the guard) is found too.
-    ...KIT_FOLDERS.flatMap((folder) => walk(ctx, folder)),
-    ...Object.values(SHARED_FILES),
-    LOCAL_SETTINGS,
-    ...packages.flatMap((dir) => [
-      `${dir}/${SHARED_FILES.claudeSettings}`,
-      `${dir}/${LOCAL_SETTINGS}`,
-    ]),
+    ...folders.flatMap((folder) => walk(ctx, folder)),
+    SHARED_FILES.gitignore,
+    ...(claude ? [SHARED_FILES.claudeSettings, LOCAL_SETTINGS] : []),
+    ...(providers.includes('antigravity') ? [SHARED_FILES.antigravityHooks] : []),
+    ...(providers.includes('codex') ? [SHARED_FILES.codexHooks] : []),
+    ...(claude
+      ? packages.flatMap((dir) => [
+          `${dir}/${SHARED_FILES.claudeSettings}`,
+          `${dir}/${LOCAL_SETTINGS}`,
+        ])
+      : []),
   ];
 }
 
@@ -197,17 +230,31 @@ function readPaths(ctx: Context, packages: readonly string[]): string[] {
  * @param lock The lock.
  * @returns The checks and whether the skills are installed.
  */
-function fileChecks(ctx: Context, lock: Lock): { checks: Check[]; installed: Installed } {
+function fileChecks(
+  ctx: Context,
+  lock: Lock,
+  providers: readonly Provider[],
+): { checks: Check[]; installed: Installed } {
   const catalog = readCatalog(ctx.ports.files, ctx.kit);
-  const resolved = resolveSelection(catalog.skills, lock);
   const checks: Check[] = [];
-  const selection = resolved.refusals.map((r) => r.message);
-  if (selection.length === 0 && resolved.skills.join() !== [...lock.skills].sort().join()) {
-    selection.push(`${LOCK_PATH} lists skills its profile and choices do not select; run install`);
+  const selection: string[] = [];
+  const skillsBy: Partial<Record<Provider, readonly string[]>> = {};
+  for (const provider of providers) {
+    const chosen = lock.providers[provider];
+    if (chosen === undefined) continue;
+    const resolved = resolveSelection(catalog.skills, { profile: lock.profile, ...chosen });
+    selection.push(...resolved.refusals.map((r) => `${PROVIDER_NAMES[provider]}: ${r.message}`));
+    if (resolved.skills.join() !== [...chosen.skills].sort().join()) {
+      selection.push(
+        `${LOCK_PATH} lists ${PROVIDER_NAMES[provider]} skills its profile and choices do not select; run install`,
+      );
+    }
+    skillsBy[provider] = resolved.skills;
   }
-  checks.push(verdict('selection', selection, `${String(resolved.skills.length)} skills selected`));
-  const expected = ownedFiles(ctx.ports.files, catalog, resolved.skills);
-  const trees = Object.values(HOST_TREES).map((base) => `${base}/`);
+  const count = Object.values(skillsBy).reduce((sum, skills) => sum + skills.length, 0);
+  checks.push(verdict('selection', [...new Set(selection)], `${String(count)} skills selected`));
+  const expected = ownedFiles(ctx.ports.files, catalog, skillsBy);
+  const trees = providers.map((provider) => `${PROVIDER_TREES[provider]}/`);
   /** Tells whether a path is inside a host tree. */
   const inTree = (path: string): boolean => trees.some((base) => path.startsWith(base));
   /** Tells whether a repository file differs from the kit's copy. */
@@ -237,9 +284,9 @@ function fileChecks(ctx: Context, lock: Lock): { checks: Check[]; installed: Ins
     });
   }
   const known = new Set(expected.map((file) => file.path));
-  const unexpected = KIT_FOLDERS.flatMap((folder) => walk(ctx, folder)).filter(
-    (path) => !known.has(path),
-  );
+  const unexpected = kitFolders(providers)
+    .flatMap((folder) => walk(ctx, folder))
+    .filter((path) => !known.has(path));
   const pluginHooks = unexpected.filter((path) => /(^|\/)hooks(\/hooks)?\.json$/.test(path));
   checks.push(
     verdict(
@@ -273,7 +320,7 @@ function fileChecks(ctx: Context, lock: Lock): { checks: Check[]; installed: Ins
     verdict(
       'skill-files',
       problems,
-      `${String(resolved.skills.length)} skills installed for both hosts`,
+      `${String(count)} skills installed for ${providers.map((p) => PROVIDER_NAMES[p]).join(', ')}`,
     ),
   );
   return { checks, installed: 'installed' };
@@ -319,11 +366,15 @@ function isList(value: unknown): value is readonly unknown[] {
 function hookTampering(path: string, doc: unknown, planned: number): string[] {
   if (!isObject(doc)) return [];
   const problems: string[] = [];
-  if (path.endsWith(SHARED_FILES.claudeSettings) || path.endsWith(LOCAL_SETTINGS)) {
-    if (doc['disableAllHooks'] === true) problems.push(`${path} sets disableAllHooks`);
+  const claude = path.endsWith(SHARED_FILES.claudeSettings) || path.endsWith(LOCAL_SETTINGS);
+  if (claude || path === SHARED_FILES.codexHooks) {
+    if (claude && doc['disableAllHooks'] === true) problems.push(`${path} sets disableAllHooks`);
     const hooks = doc['hooks'];
     const groups: unknown[] = isObject(hooks) ? Object.values(hooks).flatMap(listOf) : [];
-    const guarded = groups.filter((group) => JSON.stringify(group).includes(GUARD_FILE)).length;
+    const guard = claude ? GUARD_FILE : CODEX_GUARD_COMMAND;
+    const guarded = groups.filter((group) =>
+      JSON.stringify(group).includes(guard.replaceAll('"', '\\"')),
+    ).length;
     if (guarded > planned) {
       problems.push(`${path} has ${String(guarded - planned)} more hook groups that run the guard`);
     }
@@ -346,11 +397,19 @@ function hookTampering(path: string, doc: unknown, planned: number): string[] {
  * @param ctx What the command can reach.
  * @param lock The lock.
  * @param packages Workspace package folders.
+ * @param providers The selected providers.
  * @returns The checks.
  */
-function entryChecks(ctx: Context, lock: Lock, packages: readonly string[]): Check[] {
-  const planned = plannedEntries(lock.profile, packages).map(lockedOf);
-  const locals = [LOCAL_SETTINGS, ...packages.map((dir) => `${dir}/${LOCAL_SETTINGS}`)];
+function entryChecks(
+  ctx: Context,
+  lock: Lock,
+  packages: readonly string[],
+  providers: readonly Provider[],
+): Check[] {
+  const planned = plannedEntries(lock.profile, packages, providers).map(lockedOf);
+  const locals = providers.includes('claude')
+    ? [LOCAL_SETTINGS, ...packages.map((dir) => `${dir}/${LOCAL_SETTINGS}`)]
+    : [];
   const files = [
     ...new Set([...planned, ...lock.entries].map((entry) => entry.file)),
     ...locals.filter((path) => ctx.ports.files.exists(join(ctx.cwd, path))),
@@ -394,7 +453,7 @@ function entryChecks(ctx: Context, lock: Lock, packages: readonly string[]): Che
     verdict(
       'registrations',
       problems.length === 0 ? [] : [`${list(problems)}; run install`],
-      'hooks, MCP servers and ignore lines are registered and unchanged',
+      'hooks and ignore lines are registered and unchanged',
     ),
     verdict(
       'lock-entries',
@@ -439,18 +498,59 @@ export const doctor: Command<NoInput, DoctorData> = {
     );
   },
   run(_input, ctx) {
-    const claude = hostVersion(ctx, 'claude');
-    const antigravity = hostVersion(ctx, 'agy');
     const detected = detectRepoType(ctx.ports.files, ctx.cwd);
-    const checks = hostChecks(claude, antigravity);
-    const base = {
+    const checks: Check[] = [];
+    /** Builds the outcome when doctor stops before it knows the providers. */
+    const early = (check: Check): Promise<Outcome<DoctorData>> =>
+      Promise.resolve(
+        outcome({
+          version: ctx.kit.version,
+          detected,
+          installed: 'no-lock',
+          lockVersion: null,
+          profile: null,
+          providers: {},
+          hosts: {},
+          checks: [check],
+        }),
+      );
+    const lockLink = ctx.ports.files.unsafe(join(ctx.cwd, LOCK_PATH), ctx.cwd);
+    if (lockLink !== undefined) {
+      return early({
+        id: 'unsafe-path',
+        status: 'fail',
+        message: `${lockLink}; doctor reads nothing through a link`,
+      });
+    }
+    const lock = readLock(ctx);
+    if (lock === undefined || 'code' in lock) {
+      return early({
+        id: 'lock',
+        status: 'fail',
+        message: lock === undefined ? `no ${LOCK_PATH}; run install` : lock.message,
+      });
+    }
+    const providers = PROVIDERS.filter((p) => lock.providers[p] !== undefined);
+    const hosts = hostChecks(ctx, providers);
+    checks.push(...hosts.checks);
+    const data = {
       version: ctx.kit.version,
       detected,
-      hosts: { claude, antigravity },
-      headless: HEADLESS,
+      lockVersion: lock.version,
+      profile: lock.profile,
+      providers: Object.fromEntries(providers.map((p) => [p, lock.providers[p]?.skills ?? []])),
+      hosts: hosts.hosts,
     };
+    if (lock.version !== ctx.kit.version) {
+      checks.push({
+        id: 'lock',
+        status: 'fail',
+        message: `${LOCK_PATH} pins atelier ${lock.version}; run npx @corado-mx/atelier@${lock.version} doctor`,
+      });
+      return Promise.resolve(outcome({ ...data, installed: 'other-version', checks }));
+    }
     const packages = workspacePackages(ctx.ports.files, ctx.cwd);
-    const linked = readPaths(ctx, packages).flatMap((path) => {
+    const linked = readPaths(ctx, providers, packages).flatMap((path) => {
       const reason = ctx.ports.files.unsafe(join(ctx.cwd, path), ctx.cwd);
       return reason === undefined ? [] : [reason];
     });
@@ -460,51 +560,15 @@ export const doctor: Command<NoInput, DoctorData> = {
         status: 'fail',
         message: `${[...new Set(linked)].join('; ')}; doctor reads nothing through a link`,
       });
-      return Promise.resolve(
-        outcome({
-          ...base,
-          installed: 'no-lock',
-          lockVersion: null,
-          profile: null,
-          skills: [],
-          checks,
-        }),
-      );
-    }
-    const lock = readLock(ctx);
-    if (lock === undefined || 'code' in lock) {
-      checks.push({
-        id: 'lock',
-        status: 'fail',
-        message: lock === undefined ? `no ${LOCK_PATH}; run install` : lock.message,
-      });
-      return Promise.resolve(
-        outcome({
-          ...base,
-          installed: 'no-lock',
-          lockVersion: null,
-          profile: null,
-          skills: [],
-          checks,
-        }),
-      );
-    }
-    const data = { ...base, lockVersion: lock.version, profile: lock.profile, skills: lock.skills };
-    if (lock.version !== ctx.kit.version) {
-      checks.push({
-        id: 'lock',
-        status: 'fail',
-        message: `${LOCK_PATH} pins atelier ${lock.version}; run npx @corado-mx/atelier@${lock.version} doctor`,
-      });
-      return Promise.resolve(outcome({ ...data, installed: 'other-version', checks }));
+      return Promise.resolve(outcome({ ...data, installed: 'installed', checks }));
     }
     checks.push({
       id: 'lock',
       status: 'pass',
       message: `${LOCK_PATH} pins atelier ${lock.version}`,
     });
-    const files = fileChecks(ctx, lock);
-    checks.push(...files.checks, ...entryChecks(ctx, lock, packages));
+    const files = fileChecks(ctx, lock, providers);
+    checks.push(...files.checks, ...entryChecks(ctx, lock, packages, providers));
     if (detected !== lock.profile) {
       checks.push({
         id: 'repo-type',
@@ -520,9 +584,14 @@ export const doctor: Command<NoInput, DoctorData> = {
   print({ data }) {
     const mark: Record<Status, string> = { pass: 'ok  ', warn: 'warn', fail: 'FAIL' };
     const lines = [
-      `atelier ${data.version}: ${data.installed}, profile ${data.profile ?? 'none'}, ${String(data.skills.length)} skills`,
+      `atelier ${data.version}: ${data.installed}, profile ${data.profile ?? 'none'}`,
+      ...PROVIDERS.flatMap((p) => {
+        const skills = data.providers[p];
+        return skills === undefined
+          ? []
+          : [`${PROVIDER_NAMES[p]}: ${String(skills.length)} skills`];
+      }),
       ...data.checks.map((check) => `${mark[check.status]} ${check.id}: ${check.message}`),
-      data.headless,
     ];
     // Messages carry paths from the repository: escape them so none can rewrite a line.
     return `${lines.map(printable).join('\n')}\n`;

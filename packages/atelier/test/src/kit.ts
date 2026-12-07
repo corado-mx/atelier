@@ -74,6 +74,7 @@ export function machine(repo: Readonly<Record<string, string>> = {}): FakeFiles 
 export const HOSTS: Readonly<Record<string, Answer>> = {
   claude: { stdout: '2.1.337 (Claude Code)\n' },
   agy: 'missing',
+  codex: { stdout: 'codex-cli 0.174.0\n' },
 };
 
 /**
