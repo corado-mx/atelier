@@ -51,7 +51,11 @@ function realPorts(env) {
 
 // src/host.ts
 /** The hosts the guard serves. */
-const HOST_IDS = ["claude", "antigravity"];
+const HOST_IDS = [
+	"claude",
+	"antigravity",
+	"codex"
+];
 /** Kinds of tool a rule can watch. */
 const TOOL_KINDS = [
 	"shell",
@@ -83,8 +87,32 @@ const HOST_TOOLS = {
 		search: [],
 		edit: ["edit_file"],
 		write: ["write_file"]
+	},
+	codex: {
+		shell: ["Bash"],
+		read: [],
+		search: [],
+		edit: ["apply_patch"],
+		write: []
 	}
 };
+/**
+* Tells whether a host sends and reads Claude Code's hook format.
+* @param host The host.
+* @returns True for Claude Code and Codex.
+*/
+function claudeFormat(host) {
+	return host !== "antigravity";
+}
+/**
+* Lists the files an `apply_patch` patch adds, changes, deletes or moves to.
+* @param patch The patch text.
+* @returns The paths as the patch writes them.
+* @internal Exported for the tests.
+*/
+function patchPaths(patch) {
+	return [...patch.matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$/gm)].map((match) => match[1] ?? "");
+}
 /** Thrown when the host's input is not what the guard expects. */
 var InputError = class extends Error {
 	/** The error's name, for messages. */
@@ -134,7 +162,7 @@ function toolKind(host, name) {
 */
 function readEvent(host, data) {
 	if (!isRecord(data)) throw new InputError("the hook input is not a JSON object");
-	const event = text(data, host === "claude" ? "hook_event_name" : "hookEventName");
+	const event = text(data, claudeFormat(host) ? "hook_event_name" : "hookEventName");
 	const cwd = text(data, "cwd");
 	if (cwd === void 0 || cwd === "" || !isAbsolute(cwd)) throw new InputError("the hook input has no absolute cwd");
 	switch (event) {
@@ -149,7 +177,7 @@ function readEvent(host, data) {
 			tool: readTool(host, data, cwd)
 		};
 		case "Stop":
-			if (host === "claude") return {
+			if (claudeFormat(host)) return {
 				event,
 				cwd,
 				repeat: data["stop_hook_active"] === true,
@@ -173,11 +201,12 @@ function readEvent(host, data) {
 * @throws {InputError} When the tool name or a field the guard needs is missing.
 */
 function readTool(host, data, cwd) {
-	const call = host === "claude" ? data : data["toolCall"];
+	const claude = claudeFormat(host);
+	const call = claude ? data : data["toolCall"];
 	if (!isRecord(call)) throw new InputError("the hook input has no tool call");
-	const name = text(call, host === "claude" ? "tool_name" : "name");
+	const name = text(call, claude ? "tool_name" : "name");
 	if (name === void 0 || name === "") throw new InputError("the hook input names no tool");
-	const input = call[host === "claude" ? "tool_input" : "args"];
+	const input = call[claude ? "tool_input" : "args"];
 	if (!isRecord(input)) throw new InputError(`the ${name} call has no input object`);
 	const kind = toolKind(host, name);
 	if (kind === void 0) return void 0;
@@ -186,7 +215,7 @@ function readTool(host, data, cwd) {
 	/** Resolves a path against the session folder. */
 	const absolute = (path) => isAbsolute(path) ? path : resolve(cwd, path);
 	if (kind === "shell") {
-		const command = field(host === "claude" ? "command" : "CommandLine");
+		const command = field(claude ? "command" : "CommandLine");
 		if (command === void 0) throw new InputError(`the ${name} call has no command`);
 		return {
 			kind,
@@ -196,7 +225,20 @@ function readTool(host, data, cwd) {
 			glob: void 0
 		};
 	}
-	const path = (host === "claude" ? [
+	if (host === "codex") {
+		const patch = field("command");
+		if (patch === void 0) throw new InputError(`the ${name} call has no patch`);
+		const paths = patchPaths(patch);
+		if (paths.length === 0) throw new InputError(`the ${name} patch names no file`);
+		return {
+			kind,
+			name,
+			command: void 0,
+			paths: paths.map(absolute),
+			glob: void 0
+		};
+	}
+	const path = (claude ? [
 		"file_path",
 		"notebook_path",
 		"path"
@@ -271,15 +313,16 @@ function render(host, event, outcome) {
 	}
 }
 /**
-* The output for a guard that failed before it could decide. It denies: Claude Code blocks on
-* exit code 2, and Antigravity, which ignores a non-zero exit, gets a deny decision with exit 0.
+* The output for a guard that failed before it could decide. It denies: Claude Code and Codex
+* block on exit code 2, and Antigravity, which ignores a non-zero exit, gets a deny decision with
+* exit 0.
 * @param host The host, when known.
 * @param reason What went wrong.
 * @returns What to print and the exit code.
 */
 function renderFailure(host, reason) {
 	const message = `atelier guard failed closed: ${reason}`;
-	if (host === "claude") return {
+	if (host !== void 0 && claudeFormat(host)) return {
 		stdout: "",
 		stderr: `${message}\n`,
 		exitCode: 2
@@ -1852,12 +1895,13 @@ function guardFileKind(path, root) {
 	if (inRepo && name === "atelier.config.json") return "the kit config file";
 	if (inRepo && name === ".mcp.json") return "the MCP server list";
 	if (parent === ".claude" && /^settings.*\.json$/.test(name)) return "hook settings";
+	if (parent === ".codex" && (name === "hooks.json" || name === "config.toml")) return "hook settings";
 	for (let i = 0; i < parts.length - 1; i += 1) {
 		const here = parts[i];
 		const next = parts[i + 1];
 		if (here === ".agents" && next === "hooks.json" && i === parts.length - 2) return "hook settings";
 		if (here === ".agents" && next === "plugins") return "the installed kit";
-		if (here === ".claude" && next === "skills" && parts[i + 2] === "atelier") return "the installed kit";
+		if ((here === ".claude" || here === ".codex") && next === "skills" && parts[i + 2] === "atelier") return "the installed kit";
 	}
 }
 /**
@@ -1872,8 +1916,8 @@ function holdsGuardFiles(path, root) {
 	const name = parts.at(-1);
 	const parent = parts.at(-2);
 	if (root !== void 0 && segments(root).join("/") === parts.join("/")) return true;
-	if (name === ".claude" || name === ".agents" || name === ".atelier") return true;
-	return parent === ".claude" && name === "skills" || parent === ".agents" && name === "plugins";
+	if (name === ".claude" || name === ".agents" || name === ".atelier" || name === ".codex") return true;
+	return (parent === ".claude" || parent === ".codex") && name === "skills" || parent === ".agents" && name === "plugins";
 }
 /**
 * Folders whose files hold secrets when they sit in the home folder. A project's own `.docker` or
@@ -3280,7 +3324,8 @@ const RULE_CARD = `atelier kit rules (always on):
 /** Where each host's installed kit lives, relative to the repository root. */
 const INSTALLED_KIT = {
 	claude: ".claude/skills/atelier/.claude-plugin/plugin.json",
-	antigravity: ".agents/plugins/atelier"
+	antigravity: ".agents/plugins/atelier",
+	codex: ".codex/skills/atelier"
 };
 /**
 * Builds the install hint when the lock file exists but this clone has no installed kit.
@@ -3695,7 +3740,7 @@ function hostArgument(argv) {
 */
 function eventName(host, data) {
 	if (!isRecord(data)) return void 0;
-	const value = data[host === "claude" ? "hook_event_name" : "hookEventName"];
+	const value = data[claudeFormat(host) ? "hook_event_name" : "hookEventName"];
 	return [
 		"SessionStart",
 		"PreToolUse",

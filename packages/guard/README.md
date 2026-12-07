@@ -1,12 +1,13 @@
 # atelier guard
 
-One guard runs every atelier hook on Claude Code and Antigravity. The source is TypeScript in
+One guard runs every atelier hook on Claude Code, Antigravity and Codex. The source is TypeScript in
 `src/`. The build bundles it into one file with no dependencies, `.atelier/guard.mjs` at the
 repository root, and writes the hook registrations to `registrations/`.
 
 ```sh
 node .atelier/guard.mjs --host claude       # hook input on stdin, decision on stdout
 node .atelier/guard.mjs --host antigravity
+node .atelier/guard.mjs --host codex
 ```
 
 ## What it is for
@@ -21,19 +22,19 @@ and the shell runs meaning. These are the real controls:
 
 ## Rules
 
-| Rule id                       | Event and tools                     | What it does                                                                                                                                                                                                                                          |
-| ----------------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kit-rule-card`               | `SessionStart`                      | Adds the kit rule card. Adds the pinned `install` command when `atelier.lock.json` exists but this clone has no installed kit.                                                                                                                        |
-| `guard-self-protection`       | `PreToolUse`: shell, edit, write    | Denies writes to `.claude/settings*.json` (any folder), `.agents/hooks.json`, `.agents/plugins/`, `.claude/skills/atelier/`, `.atelier/`, `atelier.lock.json`, `atelier.config.json` and `.mcp.json`, also by copying into or removing their folders. |
-| `protect-default-branch`      | `PreToolUse`: shell                 | Denies pushes that reach the default branch, `main` or `master`, `--mirror`, `--all`, force pushes without `--force-with-lease`, `gh pr merge --admin`, and `gh api` ref writes.                                                                      |
-| `no-secrets-in-commits`       | `PreToolUse`: shell                 | Runs gitleaks before `git commit` (staged changes; with `-a` or a chained `git add`, also tracked changes and new files) and before `git push` (outgoing commits).                                                                                    |
-| `no-printing-secrets`         | `PreToolUse`: shell, read, search   | Denies `env`, `printenv`, bare `export` and `set`, `echo` of a secret-named variable, `bws secret get` and `list`, `gh auth token`, and reading `.env` or key files.                                                                                  |
-| `account-and-identity`        | `PreToolUse`: shell                 | Denies `gh auth` except `status`, `GH_TOKEN`, `GITHUB_TOKEN` or `GH_CONFIG_DIR` on a command, and `gh` writes when the active account is not the one in `atelier.config.json`.                                                                        |
-| `ticket-id-in-branch`         | `PreToolUse`: shell                 | Denies `git push` and `gh pr create` from a branch that does not start with a ticket id. `renovate/*` and `changeset-release/*` are exempt.                                                                                                           |
-| `no-bypassing-local-gates`    | `PreToolUse`: shell                 | Denies `--no-verify`, `git commit -n`, a replaced `core.hooksPath`, `HUSKY=0`, installs without a frozen lockfile, and `uv sync` without `--locked`.                                                                                                  |
-| `lint-and-format-after-edits` | `PostToolUse`: edit, write (Claude) | Reports Prettier and ESLint failures in the edited file.                                                                                                                                                                                              |
-| `workflow-check-after-edits`  | `PostToolUse`: edit, write (Claude) | Runs `check-workflows.mjs` after an edit under `.github` and reports what it finds.                                                                                                                                                                   |
-| `local-gates-before-stopping` | `Stop`                              | Blocks the first stop while `typecheck`, `lint`, `format:check`, `test:unit` or the workflow checker fails in a touched package.                                                                                                                      |
+| Rule id                       | Event and tools                     | What it does                                                                                                                                                                                                                                                                                                                               |
+| ----------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `kit-rule-card`               | `SessionStart`                      | Adds the kit rule card. Adds the pinned `install` command when `atelier.lock.json` exists but this clone has no installed kit.                                                                                                                                                                                                             |
+| `guard-self-protection`       | `PreToolUse`: shell, edit, write    | Denies writes to `.claude/settings*.json` (any folder), `.agents/hooks.json`, `.agents/plugins/`, `.claude/skills/atelier/`, `.codex/hooks.json` and `.codex/config.toml` (any folder), `.codex/skills/atelier/`, `.atelier/`, `atelier.lock.json`, `atelier.config.json` and `.mcp.json`, also by copying into or removing their folders. |
+| `protect-default-branch`      | `PreToolUse`: shell                 | Denies pushes that reach the default branch, `main` or `master`, `--mirror`, `--all`, force pushes without `--force-with-lease`, `gh pr merge --admin`, and `gh api` ref writes.                                                                                                                                                           |
+| `no-secrets-in-commits`       | `PreToolUse`: shell                 | Runs gitleaks before `git commit` (staged changes; with `-a` or a chained `git add`, also tracked changes and new files) and before `git push` (outgoing commits).                                                                                                                                                                         |
+| `no-printing-secrets`         | `PreToolUse`: shell, read, search   | Denies `env`, `printenv`, bare `export` and `set`, `echo` of a secret-named variable, `bws secret get` and `list`, `gh auth token`, and reading `.env` or key files.                                                                                                                                                                       |
+| `account-and-identity`        | `PreToolUse`: shell                 | Denies `gh auth` except `status`, `GH_TOKEN`, `GITHUB_TOKEN` or `GH_CONFIG_DIR` on a command, and `gh` writes when the active account is not the one in `atelier.config.json`.                                                                                                                                                             |
+| `ticket-id-in-branch`         | `PreToolUse`: shell                 | Denies `git push` and `gh pr create` from a branch that does not start with a ticket id. `renovate/*` and `changeset-release/*` are exempt.                                                                                                                                                                                                |
+| `no-bypassing-local-gates`    | `PreToolUse`: shell                 | Denies `--no-verify`, `git commit -n`, a replaced `core.hooksPath`, `HUSKY=0`, installs without a frozen lockfile, and `uv sync` without `--locked`.                                                                                                                                                                                       |
+| `lint-and-format-after-edits` | `PostToolUse`: edit, write (Claude) | Reports Prettier and ESLint failures in the edited file.                                                                                                                                                                                                                                                                                   |
+| `workflow-check-after-edits`  | `PostToolUse`: edit, write (Claude) | Runs `check-workflows.mjs` after an edit under `.github` and reports what it finds.                                                                                                                                                                                                                                                        |
+| `local-gates-before-stopping` | `Stop`                              | Blocks the first stop while `typecheck`, `lint`, `format:check`, `test:unit` or the workflow checker fails in a touched package.                                                                                                                                                                                                           |
 
 `atelier.config.json` names the GitHub account: `{ "github": { "account": "<login>" } }`.
 
@@ -60,6 +61,11 @@ and the shell runs meaning. These are the real controls:
   start or times out blocks the call. The guard denies with JSON, or with exit code 2 when it fails.
   The registrations need Claude Code 2.1.314 or later: `onFailure` arrived in 2.1.295, and a `Bash`
   matcher reaches `Monitor` commands from 2.1.314. `atelier doctor` checks the version.
+- Codex: every `PreToolUse` registration sets `"onFailure": "block"` too, and Codex reads the same
+  JSON decision and exit code 2 as Claude Code. Codex gives project hooks no project folder
+  variable, so the command is `node "$(git rev-parse --show-toplevel)/.atelier/guard.mjs" --host
+codex`; when git cannot answer, `node` fails and the call is blocked. Codex runs a project hook
+  only after someone trusts it in `/hooks`, and asks again when the hook changes.
 - Antigravity has no such setting and ignores a non-zero exit. The guard catches its own errors and
   prints `{"decision":"deny"}` with exit code 0. Only a hard crash or a timeout lets a call through.
 - The stop gate blocks once when any gate fails, and lists the failures. Claude Code's
@@ -68,7 +74,11 @@ and the shell runs meaning. These are the real controls:
   run never blocks. The whole gate takes at most 540 seconds; the guard reports a script the budget
   leaves out.
 - On Antigravity, `PostToolUse` cannot report to the agent, so the generator leaves it out there;
-  the stop gate runs the same checks.
+  the stop gate runs the same checks. Codex gets no `PostToolUse` registration either, for now; the
+  stop gate covers it.
+- Codex has no read or search tool: it reads files through the shell, where the shell rules apply.
+  Every Codex edit is one `apply_patch` call; the guard reads the files from the patch headers
+  (`*** Add File:`, `*** Update File:`, `*** Delete File:`, `*** Move to:`).
 
 ## What it catches
 
@@ -119,17 +129,17 @@ Run these from the repository root.
 | `pnpm --filter @corado-mx/guard typecheck`       | `tsc --noEmit`                                                     |
 | `pnpm --filter @corado-mx/guard lint`            | The coding-guidelines scanner on `src`                             |
 | `pnpm --filter @corado-mx/guard test:unit`       | Parser tests, properties, and the corpus replayed with fakes       |
-| `pnpm --filter @corado-mx/guard test:functional` | The corpus replayed through the bundle, both hosts, real git repos |
+| `pnpm --filter @corado-mx/guard test:functional` | The corpus replayed through the bundle, every host, real git repos |
 
 The labeled corpus is `test/src/fixtures/corpus.json`. Each pair is a call one rule denies and a
 harmless near-twin the whole guard allows; each row lists every rule that denies it. Both test kinds
-replay it through Claude Code's and Antigravity's hook input formats.
+replay it through Claude Code's, Antigravity's and Codex's hook input formats.
 
 ## Registrations
 
 `src/registrations.ts` builds each host's registrations from the rule table, so one place decides
-which tools each event matches. The CLI reuses `claudeHooks` and `antigravityHooks` for the
-committed `.claude/settings.json` and `.agents/hooks.json`. Nothing in this repository loads the
+which tools each event matches. The CLI reuses `claudeHooks`, `antigravityHooks` and `codexHooks`
+for the committed `.claude/settings.json`, `.agents/hooks.json` and `.codex/hooks.json`. Nothing in this repository loads the
 plugin shapes in `registrations/`: the eval job refuses a plugin root with hooks.
 
 ## Adding a rule

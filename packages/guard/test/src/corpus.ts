@@ -97,12 +97,14 @@ export const CASES: readonly Case[] = [
 ];
 
 /**
- * Tells whether a host can run a case: Antigravity has no search tool.
+ * Tells whether a host can run a case: Antigravity has no search tool, and Codex reads and searches
+ * through its shell, with no tool of its own for either.
  * @param host The host.
  * @param item The case.
  * @returns True when the host has the case's tool.
  */
 export function hostRuns(host: HostId, item: Case): boolean {
+  if (host === 'codex') return item.tool !== 'read' && item.tool !== 'search';
   return !(host === 'antigravity' && item.tool === 'search');
 }
 
@@ -142,6 +144,28 @@ export function preToolInput(host: HostId, item: Case, cwd: string, home: string
       hook_event_name: 'PreToolUse',
       tool_use_id: 'toolu_replay',
       ...tools[item.tool],
+    });
+  }
+  if (host === 'codex') {
+    // Codex sends Claude Code's fields; an edit or a new file is one `apply_patch` patch.
+    const header = item.tool === 'write' ? 'Add File' : 'Update File';
+    const tool =
+      item.tool === 'shell'
+        ? { tool_name: 'Bash', tool_input: { command: item.input } }
+        : {
+            tool_name: 'apply_patch',
+            tool_input: { command: `*** Begin Patch\n*** ${header}: ${path}\n+x\n*** End Patch\n` },
+          };
+    return JSON.stringify({
+      session_id: 'replay',
+      turn_id: 'turn',
+      transcript_path: null,
+      cwd,
+      hook_event_name: 'PreToolUse',
+      model: 'replay',
+      permission_mode: 'default',
+      tool_use_id: 'call_replay',
+      ...tool,
     });
   }
   const calls = {
@@ -185,7 +209,7 @@ export function readVerdict(host: HostId, out: Rendered): Verdict {
   /** Reads the rule ids a reason lists. */
   const ids = (text: string): string[] =>
     [...new Set([...text.matchAll(/^- \[([a-z-]+)\]/gm)].map((match) => match[1] ?? ''))].sort();
-  if (host === 'claude') {
+  if (host === 'claude' || host === 'codex') {
     if (out.exitCode === 2) return { denied: true, rules: ids(out.stderr), reason: out.stderr };
     if (out.exitCode !== 0)
       throw new Error(`claude: exit ${String(out.exitCode)} is a hook failure`);
