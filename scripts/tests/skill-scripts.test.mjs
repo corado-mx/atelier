@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -76,6 +76,27 @@ describe('resolveRole: review independence and lookups', () => {
       assert.equal(verdict.ok, false, role);
       assert.equal(verdict.code, 'roles-file-invalid', role);
       assert.doesNotMatch(verdict.message, /undefined/);
+    }
+  });
+});
+
+describe('model-routing stays provider-neutral', () => {
+  it('resolves a role that runs on Codex', () => {
+    const codex = structuredClone(validRoles);
+    codex.roles.reviewer.host = 'codex';
+    const verdict = resolveRole({ role: 'reviewer', file: rolesFile(codex), available: null });
+    assert.equal(verdict.code, 'ok');
+    assert.equal(verdict.host, 'codex');
+  });
+
+  it('ships an example that names no real model', () => {
+    const example = readFileSync(
+      new URL('../../skills/model-routing/references/atelier.roles.example.json', import.meta.url),
+      'utf8',
+    );
+    for (const role of Object.values(JSON.parse(example).roles)) {
+      assert.match(role.model, /^<.+>$/, role.model);
+      assert.doesNotMatch(role.model, /claude|gemini|gpt|opus|sonnet|haiku|fable|neon/i);
     }
   });
 });

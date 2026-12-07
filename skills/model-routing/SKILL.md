@@ -1,12 +1,14 @@
 ---
 name: model-routing
 description: Decides which model writes, reviews and security-reviews each piece of work, using the project's atelier.roles.json, and how to dispatch work to subagents or another host. Use when planning, delegating or reviewing a change, choosing a reviewer, or when the model a role needs is not available.
+# profiles: optional
 ---
 
 # Model routing: who writes, who reviews
 
-The rules live here. Which model fills each role lives in the project's `atelier.roles.json`, so a
-project can change models without editing this skill.
+The rules live here, as roles. The kit names no models: which model fills each role is the project's
+choice, in its own `atelier.roles.json`, so any provider works and models change without editing
+this skill.
 
 ## Read the roles
 
@@ -18,8 +20,9 @@ Read `atelier.roles.json` at the repository root. Each role names one model and 
 | `reviewer`          | Reviews every change the writer made, adversarially                      |
 | `security-reviewer` | Extra review for the changes listed under "Always get a security review" |
 
-[references/atelier.roles.example.json](references/atelier.roles.example.json) shows the format. If the
-project has no `atelier.roles.json`, stop and ask the owner to add one. Do not guess models.
+[references/atelier.roles.example.json](references/atelier.roles.example.json) shows the format with
+placeholders; `host` is `claude-code`, `antigravity` or `codex`. If the project has no
+`atelier.roles.json`, stop and ask the owner to add one. Do not guess models.
 
 Resolve a role with this skill's script, run from the repository root, never by memory:
 
