@@ -93,10 +93,11 @@ describe('slop-check', () => {
     );
   });
 
-  it('keeps the deslop eval graders in step with the script', () => {
-    const graders = 'evals/deslop.behavior/graders';
-    assert.equal(graderPattern(`${graders}/no-slop-phrases.md`), phrasePattern());
-    assert.equal(graderPattern(`${graders}/no-long-sentence.md`), longSentencePattern());
+  it('keeps the deslop eval graders in step with the script, held-out case included', () => {
+    for (const graders of ['evals/deslop.behavior/graders', 'evals/deslop.holdout/graders']) {
+      assert.equal(graderPattern(`${graders}/no-slop-phrases.md`), phrasePattern(), graders);
+      assert.equal(graderPattern(`${graders}/no-long-sentence.md`), longSentencePattern(), graders);
+    }
   });
 
   it('#5 reads a hard-wrapped paragraph as one text', () => {
