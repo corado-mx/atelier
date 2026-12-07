@@ -2,6 +2,7 @@
 
 import type { Context } from '../../src/cli/command.ts';
 import { fakeFiles, type FakeFiles } from './fakes/files.ts';
+import { fakePrograms, type Answer } from './fakes/programs.ts';
 
 /** The kit folder in the fake file system. */
 const KIT = '/kit';
@@ -69,12 +70,28 @@ export function machine(repo: Readonly<Record<string, string>> = {}): FakeFiles 
   });
 }
 
+/** Hosts as a machine with a recent Claude Code and no Antigravity CLI reports them. */
+export const HOSTS: Readonly<Record<string, Answer>> = {
+  claude: { stdout: '2.1.337 (Claude Code)\n' },
+  agy: 'missing',
+  codex: { stdout: 'codex-cli 0.174.0\n' },
+};
+
 /**
  * Builds a command context over a fake file system.
  * @param files The fake.
  * @param version The kit version.
+ * @param hosts Answers for the host programs.
  * @returns The context.
  */
-export function context(files: FakeFiles, version = '1.0.0'): Context {
-  return { cwd: REPO, ports: { files }, kit: { root: KIT, version } };
+export function context(
+  files: FakeFiles,
+  version = '1.0.0',
+  hosts: Readonly<Record<string, Answer>> = HOSTS,
+): Context {
+  return {
+    cwd: REPO,
+    ports: { files, programs: fakePrograms(hosts) },
+    kit: { root: KIT, version },
+  };
 }

@@ -77,7 +77,7 @@ export interface InstallPlan {
  * @param ctx What the command can reach.
  * @returns The lock, undefined when there is none, or a refusal.
  */
-function readLock(ctx: Context): Lock | undefined | Notice {
+export function readLock(ctx: Context): Lock | undefined | Notice {
   const data = ctx.ports.files.read(join(ctx.cwd, LOCK_PATH));
   if (data === undefined) return undefined;
   const lock = parseLock(new TextDecoder().decode(data));

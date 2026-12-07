@@ -72,6 +72,31 @@ one. `--add <skill>` and `--remove <skill>` change every selected provider; `--a
 and `--remove <provider>:<skill>` change one. Any skill can be removed, core ones included. A skill
 names its profiles in its `SKILL.md` frontmatter with `# profiles: <names>`.
 
+## Doctor
+
+`doctor` checks only the providers the lock selects, without writing anything, and treats the
+repository as untrusted:
+
+- each selected provider's program is on PATH (a warning when it is not), and Claude Code is at
+  least the version the guard registrations need (2.1.314). It runs `claude`, `agy` or `codex
+--version` from a fresh empty folder, never the repository. For Codex it also warns that Codex runs
+  the hooks only after someone trusts them, which doctor cannot see;
+- `atelier.lock.json` pins this CLI's version, names only kit paths for its providers, and records
+  exactly the skills and entries this version writes for them;
+- `.atelier/guard.mjs` matches this version byte for byte, and every hook and ignore entry is in
+  place and unchanged, in the root and, for Claude Code, in every workspace package;
+- no settings file of a selected provider (for Claude Code, `.claude/settings.local.json` included,
+  at the root and in every package) sets `disableAllHooks` or adds hook groups that run the guard;
+- for Codex, `.codex/hooks.json` holds no top-level key Codex refuses (only `description` and
+  `hooks`), and no `.codex/config.toml` in any folder from the root down to a package sets
+  `hooks = false` under `[features]`;
+- the kit folders (`.atelier/` and each selected provider's folder) hold only kit files, so a plugin
+  `hooks/hooks.json` or an extra skill fails;
+- no path it reads sits below a symbolic link; it reads nothing through one;
+- the skill files are installed: a clone with none of them is "not installed", a warning; one with
+  only some of them fails and lists the missing paths;
+- the repository type matches the installed profile.
+
 ## Output and exit codes
 
 Every command takes `--json` and `--dry-run`. With `--json` it prints one envelope,
