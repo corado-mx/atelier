@@ -1,0 +1,16 @@
+import { defineConfig } from 'vitest/config';
+
+// One project per test kind, each with its own script and CI step.
+export default defineConfig({
+  test: {
+    projects: [
+      {
+        test: {
+          name: 'unit',
+          include: ['test/unit/**/*.test.ts'],
+          setupFiles: ['test/src/property-lanes.ts', 'test/src/clean-env.ts'],
+        },
+      },
+    ],
+  },
+});

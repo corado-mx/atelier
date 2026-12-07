@@ -29,6 +29,20 @@ import {
 
 const packagesDir = fileURLToPath(new URL('../../../', import.meta.url));
 const rootDir = join(packagesDir, '..');
+
+/**
+ * Lists the package folders that publish to npm; a private package, such as the guard, does not.
+ * @returns {string[]} Folder names under `packages/`.
+ */
+function publishedPackages() {
+  return readdirSync(packagesDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .filter((name) => {
+      const manifest = JSON.parse(readFileSync(join(packagesDir, name, 'package.json'), 'utf8'));
+      return manifest.private !== true;
+    });
+}
 const temp = mkdtempSync(join(tmpdir(), 'atelier-scratch-'));
 const tarballs = join(temp, 'tarballs');
 const repo = join(temp, 'repo');
@@ -164,8 +178,7 @@ export function greet(name: string): string {
 
 before(() => {
   mkdirSync(tarballs);
-  const packages = readdirSync(packagesDir, { withFileTypes: true }).filter((e) => e.isDirectory());
-  for (const { name } of packages) {
+  for (const name of publishedPackages()) {
     const packed = run('pnpm', ['pack', '--pack-destination', tarballs], join(packagesDir, name));
     assert.equal(packed.status, 0, packed.output);
   }
@@ -237,15 +250,13 @@ after(() => {
   rmSync(temp, { recursive: true, force: true });
 });
 
-for (const dir of readdirSync(packagesDir, { withFileTypes: true }).filter((e) =>
-  e.isDirectory(),
-)) {
-  test(`the ${dir.name} tarball holds exactly its manifest, licence, readme and src`, () => {
-    const [file = ''] = readdirSync(tarballs).filter((f) => f.startsWith(`corado-mx-${dir.name}-`));
+for (const name of publishedPackages()) {
+  test(`the ${name} tarball holds exactly its manifest, licence, readme and src`, () => {
+    const [file = ''] = readdirSync(tarballs).filter((f) => f.startsWith(`corado-mx-${name}-`));
     const listing = run('tar', ['-tzf', join(tarballs, file)], tarballs)
       .stdout.trim()
       .split('\n');
-    assert.deepEqual(listing.sort(), publishedFiles(join(packagesDir, dir.name)));
+    assert.deepEqual(listing.sort(), publishedFiles(join(packagesDir, name)));
     for (const entry of listing) {
       assert.doesNotMatch(entry, /(^|\/)(\.env|\.npmrc|id_[a-z0-9]+)|\.(pem|key|p12)$/i, entry);
     }

@@ -14,6 +14,7 @@ Public MIT repository (`corado-mx/atelier`) for the shared agent kit used across
 | `docs/evidence.md`                  | Per-skill eval evidence ledger                                                             |
 | `NOTICE.md`                         | Credits for every copied or adapted third-party file                                       |
 | `packages/<name>/`                  | Shared configs published as `@corado-mx/<name>` ([packages/README.md](packages/README.md)) |
+| `packages/guard/`                   | Guard hooks source (TypeScript) and tests; private, not published                          |
 
 ## Commands
 
@@ -32,6 +33,8 @@ Public MIT repository (`corado-mx/atelier`) for the shared agent kit used across
 | `pnpm depcruise`                    | Check import rules (no cycles, `src` never imports `test`)                                     |
 | `pnpm check:workflows`              | Check `.github/` with the workflow checker the CI template ships                               |
 | `pnpm test`                         | Package tests: per-rule fixtures, then the scratch-repository install (needs the npm registry) |
+
+The guard package has its own commands, each run as `pnpm --filter @corado-mx/guard <script>`: `typecheck` and `test:unit`.
 
 ## Pull requests
 
