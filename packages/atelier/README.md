@@ -7,7 +7,7 @@ is installed for a provider nobody asked for.
 ```sh
 npx @corado-mx/atelier@<version> install --claude                    # detects the repository type
 npx @corado-mx/atelier@<version> install --claude --codex --profile app-python
-npx @corado-mx/atelier@<version> install --codex --add author-kit-item --remove claude:tdd
+npx @corado-mx/atelier@<version> install --claude --codex --add author-kit-item --remove codex:tdd
 npx @corado-mx/atelier@<version> install --dry-run --json --antigravity
 ```
 

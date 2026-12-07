@@ -5,7 +5,7 @@ description: Routes a task to the atelier skill that fits it, and explains how t
 
 # Using atelier
 
-atelier is one agent kit for Claude Code and Google Antigravity. Every skill is also a slash command
+atelier is one agent kit for Claude Code, Google Antigravity and Codex. Every skill is also a slash command
 (Claude Code namespaces them as `/atelier:<skill>`). This skill is the index: it picks a skill, then
 gets out of the way.
 

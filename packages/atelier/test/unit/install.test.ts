@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { install } from '../../src/commands/install.ts';
 import { readCommandLine } from '../../src/cli/args.ts';
 import { runnable } from '../../src/cli/command.ts';
@@ -365,6 +366,30 @@ describe('install', () => {
     });
   });
 
+  it.each([
+    [['--add', 'writing', '--remove', 'codex:writing']],
+    [['--remove', 'codex:writing', '--add', 'writing']],
+  ])('lets a scoped --remove win over a global --add, in %j', async (choices) => {
+    const files = machine({ 'package.json': '{}' });
+    const { exit } = await runExact(files, '--claude', '--codex', ...choices);
+    expect(exit).toBe(0);
+    const providers = lockOf(files).providers;
+    expect(providers.claude?.skills).toContain('writing');
+    expect(providers.codex?.skills).not.toContain('writing');
+  });
+
+  it.each([
+    [['--remove', 'author-kit-item', '--add', 'codex:author-kit-item']],
+    [['--add', 'codex:author-kit-item', '--remove', 'author-kit-item']],
+  ])('lets a scoped --add win over a global --remove, in %j', async (choices) => {
+    const files = machine({ 'package.json': '{}' });
+    const { exit } = await runExact(files, '--claude', '--codex', ...choices);
+    expect(exit).toBe(0);
+    const providers = lockOf(files).providers;
+    expect(providers.claude?.skills).not.toContain('author-kit-item');
+    expect(providers.codex?.skills).toContain('author-kit-item');
+  });
+
   it('keeps the providers in the lock when a run names none', async () => {
     const files = machine({ 'package.json': '{}' });
     await runExact(files, '--codex');
@@ -393,6 +418,17 @@ describe('install', () => {
     expect(exit).toBe(2);
     expect(envelope.refusals[0]?.message).toContain(message);
     expect(files.changed).toEqual([]);
+  });
+
+  it.each(
+    readFileSync(new URL('../../README.md', import.meta.url), 'utf8')
+      .split('\n')
+      .filter((line) => line.startsWith('npx @corado-mx/atelier@<version> install'))
+      .map((line) => [line.replace(/#.*/, '').trim().split(/\s+/).slice(3)]),
+  )('accepts the README example install %j', async (argv) => {
+    const files = machine({ 'package.json': '{}' });
+    const { envelope } = await runExact(files, ...argv);
+    expect(envelope.refusals.filter((r) => r.code === 'usage')).toEqual([]);
   });
 
   it('refuses usage errors before reading anything', () => {

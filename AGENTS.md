@@ -1,6 +1,6 @@
 # atelier
 
-Public MIT repository (`corado-mx/atelier`) for the shared agent kit used across corado-mx projects. It ships skills, subagents, hooks, MCP configs, shared tool configs, and a CLI for Claude Code and Google Antigravity, installed per project.
+Public MIT repository (`corado-mx/atelier`) for the shared agent kit used across corado-mx projects. It ships skills, subagents, hooks, shared tool configs, and a CLI for Claude Code, Google Antigravity and Codex, installed per project.
 
 ## Layout
 
