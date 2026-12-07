@@ -6,8 +6,12 @@
 // dependency on it. The bundle inlines these builders, so a source import is enough.
 import { antigravityHooks, claudeHooks } from '../../../guard/src/registrations.ts';
 import type { Profile } from '../kit/profiles.ts';
+import { SHARED_FILES } from '../lock.ts';
 import { HOST_TREES } from './trees.ts';
 import type { Entry, Json } from './merge.ts';
+
+/** The bundled guard's file name, which marks a hook group as the kit's even after an edit. */
+const GUARD_FILE = '.atelier/guard.mjs';
 
 /** Guard profiles, in the guard's own names. */
 type GuardProfiles = NonNullable<Parameters<typeof claudeHooks>[1]>;
@@ -20,22 +24,16 @@ const GUARD_PROFILES: Readonly<Record<Profile, GuardProfiles>> = {
   ops: [],
 };
 
-/** MCP servers the kit ships: only servers safe to start unattended, with no secret in them. */
+/**
+ * MCP servers the kit ships: only servers safe to start unattended, with no secret in them. Keys
+ * start with `atelier-`, so they never take over a server of the user's own.
+ */
 const MCP_SERVERS: Readonly<Record<string, { claude: Json; antigravity: Json }>> = {
-  linear: {
+  'atelier-linear': {
     claude: { type: 'http', url: 'https://mcp.linear.app/mcp' },
     antigravity: { serverUrl: 'https://mcp.linear.app/mcp' },
   },
 };
-
-/** Shared files the kit merges into, besides each package's settings. */
-const SHARED_FILES = {
-  claudeSettings: '.claude/settings.json',
-  antigravityHooks: '.agents/hooks.json',
-  claudeMcp: '.mcp.json',
-  antigravityMcp: '.agents/mcp_config.json',
-  gitignore: '.gitignore',
-} as const;
 
 /**
  * Builds Claude Code settings entries: one array item per hook group.
@@ -51,6 +49,7 @@ function claudeEntries(file: string, guardPath: string, profiles: GuardProfiles)
       file,
       at: ['hooks', event],
       value: asJson(group),
+      identity: GUARD_FILE,
     })),
   );
 }

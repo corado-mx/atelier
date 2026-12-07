@@ -206,21 +206,22 @@ export function planInstall(ctx: Context, request: InstallRequest): InstallPlan 
   }
 
   const add = plannedEntries(selection.profile, workspacePackages(files, root));
-  const byFile = new Map<string, { add: Entry[]; remove: LockedEntry[] }>();
-  for (const entry of add)
-    byFile.set(entry.file, { add: [...(byFile.get(entry.file)?.add ?? []), entry], remove: [] });
+  const byFile = new Map<string, { add: Entry[]; old: LockedEntry[] }>();
+  for (const entry of add) {
+    byFile.set(entry.file, { add: [...(byFile.get(entry.file)?.add ?? []), entry], old: [] });
+  }
   for (const entry of old?.entries ?? []) {
-    const slot = byFile.get(entry.file) ?? { add: [], remove: [] };
-    byFile.set(entry.file, { add: slot.add, remove: [...slot.remove, entry] });
+    const slot = byFile.get(entry.file) ?? { add: [], old: [] };
+    byFile.set(entry.file, { add: slot.add, old: [...slot.old, entry] });
   }
   const entries: LockedEntry[] = [];
   const created: string[] = [];
   const merged: string[] = [];
-  for (const [file, { add: adds, remove }] of byFile) {
+  for (const [file, slot] of byFile) {
     const data = files.read(join(root, file));
     const text = data === undefined ? undefined : new TextDecoder().decode(data);
     const wasCreated = text === undefined || (old?.created.includes(file) ?? false);
-    const result = mergeFile(file, text, remove, adds, wasCreated);
+    const result = mergeFile(file, text, slot.old, slot.add, wasCreated);
     if (typeof result === 'string') {
       refusals.push({
         code: 'shared-file-unreadable',
@@ -228,7 +229,7 @@ export function planInstall(ctx: Context, request: InstallRequest): InstallPlan 
       });
       continue;
     }
-    warnings.push(...result.kept);
+    warnings.push(...result.restored);
     entries.push(...result.recorded);
     if (result.recorded.length > 0) merged.push(file);
     if (wasCreated && result.text !== undefined) created.push(file);

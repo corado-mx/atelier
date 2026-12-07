@@ -10,7 +10,13 @@ const LOCK = makeLock({
   skills: ['core-a', 'extra'],
   files: { '.atelier/b.txt': 'sha256:b', '.atelier/a.txt': 'sha256:a' },
   entries: [
-    { kind: 'json-key', file: '.mcp.json', at: ['mcpServers'], key: 'linear', hash: 'sha256:c' },
+    {
+      kind: 'json-key',
+      file: '.mcp.json',
+      at: ['mcpServers'],
+      key: 'atelier-linear',
+      hash: 'sha256:c',
+    },
     { kind: 'line', file: '.gitignore', at: [], hash: 'sha256:d' },
   ],
   created: ['.mcp.json'],
@@ -54,6 +60,36 @@ describe('lock', () => {
   ])('refuses a lock that lists the file %j', (path) => {
     const text = JSON.stringify({ ...LOCK, files: { [path]: 'sha256:x' } });
     expect(parseLock(text)).toContain('is not inside');
+  });
+
+  it.each([
+    ['../../.gitconfig', 'line'],
+    ['.git/config', 'line'],
+    ['.git/hooks/x/.claude/settings.json', 'json-item'],
+    ['packages/.hidden/.claude/settings.json', 'json-item'],
+    ['/etc/.claude/settings.json', 'json-item'],
+    ['.mcp.json', 'line'],
+    ['.gitignore', 'json-key'],
+  ])('refuses a merged entry in %s as a %s', (file, kind) => {
+    const entry = { kind, file, at: [], key: 'k', hash: 'sha256:x' };
+    const text = JSON.stringify({ ...LOCK, entries: [entry] });
+    expect(parseLock(text)).toContain('names a file the kit does not merge into');
+  });
+
+  it('accepts a merged entry in a workspace package settings file', () => {
+    const entry = {
+      kind: 'json-item',
+      file: 'apps/web/.claude/settings.json',
+      at: ['hooks'],
+      hash: 'h',
+    };
+    expect(parseLock(JSON.stringify({ ...LOCK, entries: [entry] }))).not.toBeTypeOf('string');
+  });
+
+  it('refuses a created file the kit does not merge into', () => {
+    expect(parseLock(JSON.stringify({ ...LOCK, created: ['.git/config'] }))).toContain(
+      'not a file the kit merges into',
+    );
   });
 
   it('refuses a selection name that is not a skill name', () => {

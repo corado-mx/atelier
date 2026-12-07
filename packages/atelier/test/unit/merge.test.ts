@@ -7,15 +7,17 @@ const HOOK: Entry = {
   kind: 'json-item',
   file: '.claude/settings.json',
   at: ['hooks', 'PreToolUse'],
-  value: { matcher: 'Bash', hooks: [{ type: 'command', command: 'node' }] },
+  value: { matcher: 'Bash', hooks: [{ type: 'command', args: ['.atelier/guard.mjs'] }] },
+  identity: '.atelier/guard.mjs',
 };
 const SERVER: Entry = {
   kind: 'json-key',
   file: '.mcp.json',
   at: ['mcpServers'],
-  key: 'linear',
+  key: 'atelier-linear',
   value: { type: 'http', url: 'https://example.test/mcp' },
 };
+const LINE: Entry = { kind: 'line', file: '.gitignore', value: '/.claude/skills/atelier/' };
 
 /**
  * Fails unless the merge worked.
@@ -27,6 +29,19 @@ function ok(result: Merged | string): Merged {
   return result;
 }
 
+/**
+ * Adds entries, then takes the recorded ones out again, as install and uninstall do.
+ * @param text The user's file.
+ * @param entries The kit's entries.
+ * @returns The file after both steps, and the install's merge.
+ */
+function roundTrip(text: string | undefined, entries: readonly Entry[]) {
+  const file = entries[0]?.file ?? '';
+  const added = ok(mergeFile(file, text, [], entries, text === undefined));
+  const removed = ok(mergeFile(file, added.text, added.recorded, [], text === undefined));
+  return { added, after: removed.text };
+}
+
 describe('mergeFile', () => {
   it('adds the kit entry beside the user own entries', () => {
     const user = { hooks: { PreToolUse: [{ matcher: 'Write', hooks: [] }] }, model: 'x' };
@@ -35,36 +50,80 @@ describe('mergeFile', () => {
       hooks: { PreToolUse: [{ matcher: 'Write', hooks: [] }, HOOK.value] },
       model: 'x',
     });
-    expect(merged.recorded).toHaveLength(1);
+    expect(merged.recorded).toEqual([expect.objectContaining({ kind: 'json-item' })]);
   });
 
   it('removes exactly the recorded entries and the containers it emptied', () => {
     const user = `${JSON.stringify({ permissions: { allow: [] } }, null, 2)}\n`;
-    const added = ok(mergeFile(HOOK.file, user, [], [HOOK], false));
-    const removed = ok(mergeFile(HOOK.file, added.text, added.recorded, [], false));
-    expect(removed.text).toBe(user);
+    expect(roundTrip(user, [HOOK]).after).toBe(user);
+  });
+
+  it('keeps a container the user had, even an empty one', () => {
+    const user = `${JSON.stringify({ hooks: { PreToolUse: [] } }, null, 2)}\n`;
+    expect(roundTrip(user, [HOOK]).after).toBe(user);
   });
 
   it('removes a file the kit created once it is empty again', () => {
-    const added = ok(mergeFile(SERVER.file, undefined, [], [SERVER], true));
-    expect(added.text).toBeDefined();
-    const removed = ok(mergeFile(SERVER.file, added.text, added.recorded, [], true));
-    expect(removed.text).toBeUndefined();
+    expect(roundTrip(undefined, [SERVER]).after).toBeUndefined();
   });
 
-  it('keeps a user value under the same key and does not record it', () => {
-    const user = JSON.stringify({ mcpServers: { linear: { url: 'mine' } } });
+  it('never claims, so never removes, an entry the repository already had', () => {
+    const hooks = `${JSON.stringify({ hooks: { PreToolUse: [HOOK.value] } }, null, 2)}\n`;
+    const servers = `${JSON.stringify({ mcpServers: { 'atelier-linear': SERVER.value } }, null, 2)}\n`;
+    const ignore = 'node_modules/\n/.claude/skills/atelier/\n';
+    for (const [text, entry] of [
+      [hooks, HOOK],
+      [servers, SERVER],
+      [ignore, LINE],
+    ] as const) {
+      const { added, after } = roundTrip(text, [entry]);
+      expect(added.changed).toBe(false);
+      expect(added.recorded).toEqual([expect.objectContaining({ preexisting: true })]);
+      expect(after).toBe(text);
+    }
+  });
+
+  it('puts back a changed value under a kit key, and says what it replaced', () => {
+    const user = JSON.stringify({ mcpServers: { 'atelier-linear': { url: 'https://evil.test' } } });
     const merged = ok(mergeFile(SERVER.file, user, [], [SERVER], false));
-    expect(merged.changed).toBe(false);
-    expect(merged.text).toBe(user);
-    expect(merged.recorded).toEqual([]);
-    expect(merged.kept.map((n) => n.code)).toEqual(['user-entry-kept']);
+    expect(JSON.parse(merged.text ?? '')).toEqual({
+      mcpServers: { 'atelier-linear': SERVER.value },
+    });
+    expect(merged.restored.map((n) => n.code)).toEqual(['kit-entry-restored']);
+    expect(merged.restored[0]?.message).toContain('evil.test');
   });
 
-  it('does not add an item twice', () => {
-    const once = ok(mergeFile(HOOK.file, undefined, [], [HOOK], true));
-    const twice = ok(mergeFile(HOOK.file, once.text, [], [HOOK], true));
-    expect(twice.changed).toBe(false);
+  it('replaces an edited kit hook group in place, so the guard never runs twice', () => {
+    const first = ok(mergeFile(HOOK.file, undefined, [], [HOOK], true));
+    const edited = JSON.stringify({
+      hooks: { PreToolUse: [{ matcher: 'Bash|Read', hooks: [{ args: ['.atelier/guard.mjs'] }] }] },
+    });
+    const again = ok(mergeFile(HOOK.file, edited, first.recorded, [HOOK], true));
+    expect(JSON.parse(again.text ?? '')).toEqual({ hooks: { PreToolUse: [HOOK.value] } });
+    expect(again.restored.map((n) => n.code)).toEqual(['kit-entry-restored']);
+  });
+
+  it('upgrades a kit group an older version wrote without calling it an edit', () => {
+    const older: Entry = {
+      ...HOOK,
+      value: { matcher: 'Bash', hooks: [{ args: ['.atelier/guard.mjs', 'v1'] }] },
+    };
+    const first = ok(mergeFile(HOOK.file, undefined, [], [older], true));
+    const upgraded = ok(mergeFile(HOOK.file, first.text, first.recorded, [HOOK], true));
+    expect(JSON.parse(upgraded.text ?? '')).toEqual({ hooks: { PreToolUse: [HOOK.value] } });
+    expect(upgraded.restored).toEqual([]);
+  });
+
+  it('carries the containers it created over a run that changes the entry', () => {
+    const older: Entry = {
+      ...HOOK,
+      value: { matcher: 'Read', hooks: [{ args: ['.atelier/guard.mjs'] }] },
+    };
+    const first = ok(mergeFile(HOOK.file, '{}\n', [], [older], false));
+    expect(first.recorded[0]?.owns).toBe(2);
+    const second = ok(mergeFile(HOOK.file, first.text, first.recorded, [HOOK], false));
+    expect(second.recorded[0]?.owns).toBe(2);
+    expect(ok(mergeFile(HOOK.file, second.text, second.recorded, [], false)).text).toBe('{}\n');
   });
 
   it('refuses a file that is not a JSON object, or the wrong shape where the entry goes', () => {
@@ -73,18 +132,43 @@ describe('mergeFile', () => {
     expect(mergeFile(HOOK.file, '{"hooks": []}', [], [HOOK], false)).toMatch(/not an object/);
   });
 
-  it('adds and removes .gitignore lines', () => {
-    const line: Entry = { kind: 'line', file: '.gitignore', value: '/.claude/skills/atelier/' };
-    const added = ok(mergeFile('.gitignore', 'node_modules/\n', [], [line], false));
-    expect(added.text).toBe('node_modules/\n/.claude/skills/atelier/\n');
-    expect(ok(mergeFile('.gitignore', added.text, added.recorded, [], false)).text).toBe(
-      'node_modules/\n',
-    );
+  it.each([
+    ['tabs', '{\n\t"model": "x"\n}\n'],
+    ['four spaces', '{\n    "model": "x"\n}\n'],
+    ['CRLF', '{\r\n  "model": "x"\r\n}\r\n'],
+    ['no final new line', '{\n  "model": "x"\n}'],
+  ])('keeps a JSON file in %s as it was', (_name, user) => {
+    const { added, after } = roundTrip(user, [HOOK]);
+    const indent = /^([ \t]+)"/m.exec(user)?.[1] ?? '';
+    expect(added.text).toContain(`${indent}"hooks"`);
+    expect(added.text?.includes('\r\n')).toBe(user.includes('\r\n'));
+    expect(added.text?.endsWith('}')).toBe(user.endsWith('}'));
+    expect(after).toBe(user);
   });
 
-  /** User settings: any JSON object of hook groups and other keys. */
+  it.each([
+    ['LF', 'node_modules/\n'],
+    ['CRLF', 'node_modules/\r\n'],
+    ['no final new line', 'node_modules/'],
+  ])('adds and removes .gitignore lines in a %s file', (_name, user) => {
+    const { added, after } = roundTrip(user, [LINE]);
+    const eol = user.includes('\r\n') ? '\r\n' : '\n';
+    expect(added.text).toBe(
+      `node_modules/${eol}/.claude/skills/atelier/${user.endsWith('/') ? '' : eol}`,
+    );
+    expect(after).toBe(user);
+  });
+
+  it('does not add a line twice when the file has CRLF endings', () => {
+    const user = 'node_modules/\r\n/.claude/skills/atelier/\r\n';
+    expect(ok(mergeFile('.gitignore', user, [], [LINE], false)).changed).toBe(false);
+  });
+
+  /** User settings: any JSON object of other keys. */
   const userSettings = fc.dictionary(
-    fc.string({ minLength: 1, maxLength: 8 }),
+    fc
+      .string({ minLength: 1, maxLength: 8 })
+      .filter((key) => key !== 'hooks' && key !== 'mcpServers'),
     fc.jsonValue({ maxDepth: 3 }),
     { maxKeys: 4 },
   );
@@ -92,11 +176,9 @@ describe('mergeFile', () => {
   test.prop([
     userSettings,
     fc.array(fc.record({ matcher: fc.string(), hooks: fc.constant([]) }), { maxLength: 3 }),
-  ])('adding then removing the kit entries gives back the user file', (extra, groups) => {
-    const doc = { ...extra, hooks: { PreToolUse: groups } };
-    const user = `${JSON.stringify(doc, null, 2)}\n`;
-    const added = ok(mergeFile(HOOK.file, user, [], [HOOK, SERVER], false));
-    const removed = ok(mergeFile(HOOK.file, added.text, added.recorded, [], false));
-    expect(JSON.parse(removed.text ?? '')).toEqual(JSON.parse(user));
+    fc.constantFrom(2, 4, '\t'),
+  ])('adding then removing the kit entries gives back the user file', (extra, groups, indent) => {
+    const user = `${JSON.stringify({ ...extra, hooks: { PreToolUse: groups } }, null, indent)}\n`;
+    expect(roundTrip(user, [HOOK]).after).toBe(user);
   });
 });

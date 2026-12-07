@@ -57,7 +57,7 @@ describe('atelier install', () => {
     const settings = json(join(repo.root, '.claude/settings.json'));
     expect(settings).toMatchObject({ model: 'mine' });
     expect(json(join(repo.root, '.mcp.json'))).toMatchObject({
-      mcpServers: { mine: { command: 'x' }, linear: { type: 'http' } },
+      mcpServers: { mine: { command: 'x' }, 'atelier-linear': { type: 'http' } },
     });
     expect(repo.read('.gitignore')).toBe(
       'node_modules/\n/.claude/skills/atelier/\n/.agents/plugins/atelier/\n',
