@@ -145,6 +145,47 @@ export function parseFrontmatter(text) {
 }
 
 /**
+ * Finds frontmatter lines that a YAML parser rejects or reads differently, the way the runner's
+ * parser would: an unclosed or wrongly escaped quoted value, or a plain value holding `: ` or ` #`.
+ * Mirrors the skill frontmatter check in `author-kit-item`.
+ * @param {string} text File text.
+ * @returns {string[]} One message per problem; empty when the frontmatter reads cleanly.
+ */
+export function frontmatterProblems(text) {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+  if (match === null) return [];
+  /** @type {string[]} */
+  const problems = [];
+  const lines = match[1].split(/\r?\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (/^\s*(?:#|$)/.test(line) || /^\s/.test(line)) continue;
+    const key = /^([A-Za-z0-9_-]+):(?:[ \t]+(.*))?$/.exec(line);
+    if (key === null) {
+      problems.push(`line ${i + 2}: expected "key: value", got "${line.trim()}"`);
+      continue;
+    }
+    const raw = (key[2] ?? '').trim();
+    if (raw.startsWith("'")) {
+      if (!/^'(?:[^']|'')*'$/.test(raw)) {
+        problems.push(
+          `key "${key[1]}": the single-quoted value is not closed; write a quote inside it as ''`,
+        );
+      }
+    } else if (raw.startsWith('"')) {
+      try {
+        JSON.parse(raw);
+      } catch {
+        problems.push(`key "${key[1]}": the double-quoted value is not closed or has a bad escape`);
+      }
+    } else if (!/^[[{>|]/.test(raw) && (/: /.test(raw) || / #/.test(raw))) {
+      problems.push(`key "${key[1]}": a plain value holds ": " or " #"; quote it`);
+    }
+  }
+  return problems;
+}
+
+/**
  * Reads the `tags` key as a list, in flow (`[a, b]`), block (`- a`) or scalar (`a`) form.
  * @param {Record<string, unknown>} data Parsed frontmatter.
  * @returns {string[] | null} The tags; none when the key is absent; null when the key exists but

@@ -19,8 +19,8 @@ export const FIELDS = ['Date', 'Snapshot', 'Target', 'Duration', 'Compare', 'Res
 export const RESULTS = ['PASSED', 'FAILED', 'PARTIAL', 'NOT RUN'];
 
 /**
- * Tells whether a path is a folder inside /var/tmp or /tmp. A `.` or `..` part, a relative path,
- * or the scratch root itself fails, so `/tmp/../var/lib/postgresql` cannot pass.
+ * Tells whether a path is a folder inside /var/tmp. A `.` or `..` part, a relative path, or
+ * /var/tmp itself fails, so `/var/tmp/../lib/postgresql` cannot pass.
  * @param {string} path The path, with any quotes or backticks.
  * @returns {boolean} True for a scratch folder.
  */
@@ -29,7 +29,6 @@ export function isScratch(path) {
   if (!clean.startsWith('/')) return false;
   const parts = clean.split('/').filter((part) => part !== '');
   if (parts.some((part) => part === '.' || part === '..')) return false;
-  if (parts[0] === 'tmp') return parts.length >= 2;
   return parts[0] === 'var' && parts[1] === 'tmp' && parts.length >= 3;
 }
 
@@ -583,7 +582,7 @@ export function checkDrill(text) {
 
   const target = (fields.get('Target') ?? '').split(/\s/)[0].replace(/["'`]/g, '');
   if (target !== '' && !isScratch(target)) {
-    add('target-unsafe', `Target ${target} is not a folder under /var/tmp or /tmp`);
+    add('target-unsafe', `Target ${target} is not a folder under /var/tmp`);
   }
   const commands = checkCommands(text);
   findings.push(...commands.findings);

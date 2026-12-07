@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  pull_request: {}
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  vet:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@e6ffbd2e6c2be1fe4bd03d84eadaaf1453765a16 # v6.1.0
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+
+  unit:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@e6ffbd2e6c2be1fe4bd03d84eadaaf1453765a16 # v6.1.0
+        with:
+          go-version-file: go.mod
+      - run: go test -race ./...
+
+  dockerfile:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lint the Dockerfile with hadolint
+        env:
+          HADOLINT_VERSION: v2.14.0
+          HADOLINT_SHA256: 5dbbee4d6af9730def675669b724e3af9d0484d16c0d3529c146dfaa058fb760
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          curl -fsSL -o "$tmp/hadolint" \
+            "https://github.com/hadolint/hadolint/releases/download/${HADOLINT_VERSION}/hadolint-linux-x86_64"
+          echo "${HADOLINT_SHA256}  $tmp/hadolint" | sha256sum -c -
+          chmod +x "$tmp/hadolint"
+          "$tmp/hadolint" Dockerfile
+
+  ci-ok:
+    if: ${{ always() }}
+    needs:
+      - vet
+      - unit
+      - dockerfile
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail unless every job succeeded
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          failed="$(jq -r 'to_entries[] | select(.value.result != "success") | .key' <<<"$NEEDS_JSON")"
+          if [ -n "$failed" ]; then
+            echo "::error::Jobs not successful: $failed"
+            exit 1
+          fi

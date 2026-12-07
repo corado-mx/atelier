@@ -1,6 +1,19 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended", "helpers:pinGitHubActionDigestsToSemver", "schedule:weekly"],
+  "ignorePaths": [
+    "**/node_modules/**",
+    "**/bower_components/**",
+    "**/vendor/**",
+    "**/examples/**",
+    "**/__tests__/**",
+    "**/test/**",
+    "**/tests/**",
+    "**/__fixtures__/**",
+    "**/.mise/locks/**",
+    "**/.config/mise/locks/**",
+    "evals/**"
+  ],
   "labels": ["dependencies"],
   "ignoreUnstable": true,
   "respectLatest": true,
@@ -21,6 +34,20 @@
     "minimumReleaseAge": null,
     "automerge": false
   },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Release binaries pinned in workflows and composite actions: a `# renovate:` comment, then the release tag and the asset's SHA-256, updated together",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/[^/]+\\.ya?ml$/",
+        "/^\\.github/actions/[^/]+/action\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>github-release-attachments) depName=(?<depName>\\S+)\\s+\\w+_VERSION: (?<currentValue>\\S+)\\s+\\w+_SHA256: (?<currentDigest>[0-9a-f]{64})"
+      ],
+      "versioningTemplate": "semver-coerced"
+    }
+  ],
   "packageRules": [
     {
       "description": "Group patch and minor updates and auto-merge after green check",
@@ -33,6 +60,7 @@
       "description": "GitHub Actions updates always open a PR for review",
       "matchManagers": ["github-actions"],
       "groupName": "github actions",
+      "groupSlug": "github-actions",
       "automerge": false
     },
     {
@@ -41,18 +69,21 @@
       "versioning": "node",
       "ignoreUnstable": true,
       "groupName": "toolchain",
+      "groupSlug": "toolchain",
       "automerge": false
     },
     {
       "description": "Toolchain updates (Node, pnpm, TypeScript) always open a PR for review",
       "matchPackageNames": ["node", "@types/node", "pnpm", "typescript"],
       "groupName": "toolchain",
+      "groupSlug": "toolchain",
       "automerge": false
     },
     {
       "description": "@corado-mx/* packages always open a PR for review",
       "matchPackageNames": ["/^@corado-mx\\//"],
       "groupName": "@corado-mx packages",
+      "groupSlug": "corado-mx-packages",
       "automerge": false
     },
     {
@@ -65,6 +96,21 @@
       "description": "The Claude Code CLI receives the eval model key, so every update opens a PR for review",
       "matchPackageNames": ["/^@anthropic-ai\\/claude-code/"],
       "groupName": "claude code cli",
+      "groupSlug": "claude-code-cli",
+      "automerge": false
+    },
+    {
+      "description": "Release binaries pinned by tag and SHA-256 (actionlint, zizmor, gitleaks) always open a PR for review",
+      "matchDatasources": ["github-release-attachments"],
+      "groupName": "release binaries",
+      "groupSlug": "release-binaries",
+      "automerge": false
+    },
+    {
+      "description": "pnpm moves in one toolchain PR, majors included: packageManager in package.json and the release binary's tag and SHA-256 in the setup action must stay equal, never auto-merged",
+      "matchPackageNames": ["pnpm", "pnpm/pnpm"],
+      "groupName": "toolchain",
+      "groupSlug": "toolchain",
       "automerge": false
     }
   ]

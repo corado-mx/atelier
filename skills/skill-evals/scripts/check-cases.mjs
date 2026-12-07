@@ -13,6 +13,7 @@ import { pathToFileURL } from 'node:url';
 
 import {
   caseKind,
+  frontmatterProblems,
   gradedSkills,
   isFiredGrader,
   isNegative,
@@ -42,6 +43,7 @@ export const RULES = {
   'missing-behavior': 'Each skill has a behavior case, or no gain can be measured',
   'folder-name': 'Case folders are <skill>.<case>; no other folder is named evals',
   'frontmatter-dashes': 'No --- inside a frontmatter value; the runner reads it as the end',
+  'bad-frontmatter': 'Frontmatter parses as YAML: quoted values closed, no bare ": " or " #"',
   'unreadable-tags': 'A tags key holds a list of names; the gain gate reads safety from it',
   'missing-kind-tag': 'Each case is tagged trigger, behavior or safety',
   'missing-indicator': 'A behavior case of a model-invoked skill has a skill-loaded indicator',
@@ -265,6 +267,11 @@ export function checkCases(root, options = {}) {
           name,
           `${file}: a value holds "---"; write it as -{3} in a pattern`,
         );
+      }
+      if (existsSync(path)) {
+        for (const problem of frontmatterProblems(readFileSync(path, 'utf8'))) {
+          add('bad-frontmatter', name, `${file}: ${problem}`);
+        }
       }
     }
 

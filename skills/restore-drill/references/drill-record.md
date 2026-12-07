@@ -1,7 +1,5 @@
 # The drill record
 
-<!-- allow: system-folder paths on the managed server are the subject of this file -->
-
 > Adapted from magnus919/agent-skills `restic/templates/restore-drill.md` at commit `987cb93` (MIT,
 > Copyright (c) 2026 Magnus Hedemark): fields turned into lines the checker reads, timings, row
 > counts and the NOT RUN result added. Credit in `NOTICE.md`.
@@ -49,7 +47,7 @@ Restore drill: done, everything looks fine. Next one next quarter.
 | ------------- | ----------------------------------------------------------------------------- |
 | `Date:`       | The day the drill ran, or was planned, as `YYYY-MM-DD`                        |
 | `Snapshot:`   | The short ID, time, host and tags; `(filled on the run)` in a plan            |
-| `Target:`     | The scratch folder, under `/var/tmp` or `/tmp`                                |
+| `Target:`     | The scratch folder, `/var/tmp/restore-drill-<x>`                              |
 | `Duration:`   | Seconds per step and the total, against the recovery target                   |
 | `Compare:`    | What was compared and how: file counts, checksums, row counts, and the source |
 | `Result:`     | `PASSED`, `FAILED`, `PARTIAL` (with the skipped step) or `NOT RUN`            |

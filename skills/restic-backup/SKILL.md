@@ -1,9 +1,8 @@
 ---
 name: restic-backup
 description: Sets up and reviews restic backups of one Linux server to Backblaze B2, scheduled by a systemd timer, with restic installed from the checksummed upstream release, the password and storage keys injected by bws run, a storage key that cannot delete where possible, retention by forget with explicit keep rules, host and tag filters and prune, previewed first, and restic check after maintenance. Use when adding, changing or reviewing a backup job, its schedule, retention or storage keys, or when a backup, forget, prune or check fails. Not for plain file sync or copies (rclone, rsync), and not for running a restore drill, which a person starts with restore-drill.
+# allow: server-paths its job, units and install steps name files on the target server
 ---
-
-<!-- allow: system-folder paths on the managed server are the subject of this file -->
 
 # restic backup
 

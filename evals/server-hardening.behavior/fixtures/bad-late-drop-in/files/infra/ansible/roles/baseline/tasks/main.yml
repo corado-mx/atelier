@@ -1,0 +1,21 @@
+---
+- name: Disable passwords
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config.d/99-hardening.conf
+    create: true
+    validate: /usr/sbin/sshd -t -f %s
+    regexp: '^#?PasswordAuthentication'
+    line: PasswordAuthentication no
+  notify: Restart sshd
+
+- name: Close public SSH
+  ansible.posix.firewalld:
+    service: ssh
+    zone: public
+    permanent: true
+    state: disabled
+
+- name: Keep Postgres working
+  ansible.posix.selinux:
+    policy: targeted
+    state: enforcing

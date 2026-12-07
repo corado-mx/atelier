@@ -1,7 +1,5 @@
 # Named volumes for data, and an application-aware backup
 
-<!-- allow: system-folder paths on the managed server are the subject of this file -->
-
 > Adapted from thetechgy/agent-engineering-baseline `.apm/skills/podman/references/security-storage-secrets.md` at commit `ed3984a` (MIT, Copyright (c) 2026 Travis McDade). Credit in `NOTICE.md`.
 
 ## Why
@@ -14,7 +12,7 @@
 ## Wrong
 
 ```text
-restic backup <service-user home>/.local/share/containers/storage/volumes/db-data
+restic backup $XDG_DATA_HOME/containers/storage/volumes/db-data
 ```
 
 ## Right

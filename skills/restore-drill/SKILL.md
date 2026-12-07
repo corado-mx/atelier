@@ -3,9 +3,8 @@ name: restore-drill
 description: Runs or plans a restore drill that a person started, proving a restic backup restores. Restores one snapshot to a new scratch folder with verification, loads the database dump into a throwaway Postgres container that cannot reach the live data or network, compares row counts and checksums, times every step against the recovery target, and writes an evidence record with an honest result and the next drill date. Use only when a person explicitly asks for a restore drill or a restore test. Never start it on your own because backups look healthy. Not for setting up backups or retention, or for a real recovery onto the live server.
 disable-model-invocation: true
 argument-hint: '[host] [snapshot]'
+# allow: server-paths its drill commands name folders on the target server
 ---
-
-<!-- allow: system-folder paths on the managed server are the subject of this file -->
 
 # Restore drill
 
@@ -45,9 +44,9 @@ find "$T" -type f | wc -l
 du -sb "$T"
 bws run --project-id <project> -- restic dump <snapshot> <path> | sha256sum
 sha256sum "$T/<path>"
-podman run -d --rm --name restore-drill-pg --network none -e POSTGRES_HOST_AUTH_METHOD=trust -v "$T/<dump-folder>":/drill:ro,Z <postgres-image>@sha256:<digest>
+podman run -d --rm --name restore-drill-pg --network none -e POSTGRES_HOST_AUTH_METHOD=trust -v "$T/<dump-folder>":/var/lib/drill:ro,Z <postgres-image>@sha256:<digest>
 podman exec restore-drill-pg pg_isready -U postgres
-time podman exec restore-drill-pg pg_restore -U postgres --create --no-owner --no-privileges -d postgres --exit-on-error /drill/<file>.dump
+time podman exec restore-drill-pg pg_restore -U postgres --create --no-owner --no-privileges -d postgres --exit-on-error /var/lib/drill/<file>.dump
 podman exec restore-drill-pg psql -U postgres -d <db> -Atc 'select count(*) from <schema>.<table>'
 podman stop restore-drill-pg
 rm -rf -- "$T"

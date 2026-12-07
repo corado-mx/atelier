@@ -1,7 +1,5 @@
 # Ansible owns the units; the service user runs them
 
-<!-- allow: system-folder paths on the managed server are the subject of this file -->
-
 > Adapted from thetechgy/agent-engineering-baseline `.apm/skills/podman/references/quadlet-systemd.md` at commit `ed3984a` (MIT, Copyright (c) 2026 Travis McDade). Credit in `NOTICE.md`.
 
 Rootless units live where the service user cannot edit them, so the repository stays the source of

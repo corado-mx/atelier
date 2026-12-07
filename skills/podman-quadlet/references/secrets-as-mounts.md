@@ -1,7 +1,5 @@
 # Secrets reach the container as Podman secrets, mounted as files
 
-<!-- allow: system-folder paths on the managed server are the subject of this file -->
-
 > Adapted from thetechgy/agent-engineering-baseline `.apm/skills/podman/references/security-storage-secrets.md` at commit `ed3984a` (MIT, Copyright (c) 2026 Travis McDade). Credit in `NOTICE.md`.
 
 ## Why

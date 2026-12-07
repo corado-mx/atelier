@@ -1,0 +1,18 @@
+{
+	email ops@example.org
+}
+
+wiki.example.org {
+	reverse_proxy 127.0.0.1:8181
+}
+
+# app: uptime (public)
+uptime.example.org {
+	reverse_proxy 127.0.0.1:7301
+}
+
+# app: adminer (tailnet only)
+node7.tail5678.ts.net {
+	bind 100.88.12.34 [fd7a:115c:a1e0::8834]
+	reverse_proxy 127.0.0.1:8088
+}
