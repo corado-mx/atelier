@@ -13,6 +13,7 @@ path the agent never writes, or an absence check that an empty run passes.
 ```text
 evals/<case>/fixtures/good/reply.md            the agent's last message
 evals/<case>/fixtures/good/files/<path>        each file the agent wrote, at its workspace path
+evals/<case>/fixtures/good/trace.jsonl         the run's trace, one event per line (trace graders)
 evals/<case>/fixtures/bad-<what>/...           one folder per known-bad run, same layout
 ```
 

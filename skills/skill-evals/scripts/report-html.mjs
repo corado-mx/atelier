@@ -15,7 +15,8 @@
 // written), 2 usage error or an unreadable report.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -30,6 +31,177 @@ import { checkPage, SCRIPT, STYLE } from '../../design-doc/scripts/render.mjs';
 
 /** Dates look like 2026-12-06. */
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A `file:` URL, which names a local path. */
+const FILE_URL = /\bfile:\/{2,3}[^\s"'<>`]*/gi;
+
+/** A path separator, plain or escaped: `/`, `\/` (JSON), `%2F` (URL) or `&#47;` (HTML). */
+const SLASH = String.raw`(?:\\?\/|%2[Ff]|&#[xX]0*2[Ff];|&#0*47;)`;
+
+/** A Windows separator, plain, escaped (`\\`) or as a forward slash. */
+const BACKSLASH = String.raw`(?:\\{1,2}|\/)`;
+
+/** A user name: one word, or several words with spaces when a separator follows them. */
+const name = (/** @type {string} */ sep) => String.raw`(?:[\w.-]+(?: [\w.-]+)*(?=${sep})|[\w.-]+)`;
+
+/**
+ * A home folder followed by the rest of its path: `/home/<name>/…`, `/Users/<name>/…`,
+ * `C:\Users\<name>\…` or `~/…`, plain or escaped. A name holds spaces only when a separator
+ * follows it, so prose after `/home/alice` is kept; the rest of the path stops at white space.
+ */
+const HOME_PATH = new RegExp(
+  [
+    String.raw`(?<![\w.-])${SLASH}(?:home|Users)${SLASH}${name(SLASH)}(?:${SLASH}[^\s"'<>\x60]*)?`,
+    String.raw`\b[A-Za-z]:${BACKSLASH}Users${BACKSLASH}${name(BACKSLASH)}(?:${BACKSLASH}[^\s"'<>\x60]*)?`,
+    String.raw`(?<![\w.:/\\-])~[/\\][^\s"'<>\x60]*`,
+  ].join('|'),
+  'g',
+);
+
+/**
+ * Any other absolute path in free text: a root slash or a drive letter, then at least two
+ * segments. A slash after a word, a colon or another slash (a relative path, a URL) does not start
+ * one.
+ */
+const ABSOLUTE_PATH = /(?<![\w.:/\\~-])(?:[A-Za-z]:)?[/\\](?:[\w.@+-]+[/\\])+[\w.@+-]*/g;
+
+/**
+ * Home-folder shapes a committed page must never hold, whoever rendered it: `/home/<name>`,
+ * `/Users/<name>` and `C:\Users\<name>` (with or without a trailing separator, names with spaces,
+ * and JSON, URL or HTML escapes), `~/` followed by a path, and `file:` URLs.
+ */
+const HOME_SHAPES = [
+  new RegExp(String.raw`(?<![\w.-])${SLASH}(?:home|Users)${SLASH}[\w.-]`),
+  new RegExp(String.raw`\b[A-Za-z]:${BACKSLASH}Users${BACKSLASH}[\w.-]`),
+  /(?<![\w.:/\\-])~[/\\][\w.-]/,
+  /\bfile:\/\//i,
+];
+
+/**
+ * Replaces every local path in a text with `<path>`: `file:` URLs, home folders (including names
+ * with spaces) and other absolute paths. So no home folder or machine layout reaches a page that
+ * may be committed to a public repository.
+ * @param {string} text Free text, such as a gate problem or a report's partial reason.
+ * @returns {string} The text with local paths replaced.
+ */
+export function redactPaths(text) {
+  return text
+    .replaceAll(FILE_URL, '<path>')
+    .replaceAll(HOME_PATH, '<path>')
+    .replaceAll(ABSOLUTE_PATH, '<path>');
+}
+
+/**
+ * Turns the output path into the path shown in the contents rail: relative to the repository root
+ * with forward slashes, or empty when the page is written outside the repository.
+ * @param {string} root Plugin root.
+ * @param {string} out Absolute output path.
+ * @returns {string} The rail path, or an empty string.
+ */
+export function railPath(root, out) {
+  const rel = relative(resolve(root), resolve(out));
+  if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return '';
+  return rel.split(sep).join('/');
+}
+
+/**
+ * @typedef {object} PathLeak
+ * @property {'path-leak'} code Failure code, the same shape as the page checks' failures.
+ * @property {string} message What the page holds.
+ */
+
+/**
+ * Lists the local paths a rendered page still holds: this machine's home folder or repository
+ * path, or any home-folder shape or `file:` URL, wherever the page was rendered.
+ * @param {string} html The page.
+ * @param {string} root Plugin root.
+ * @returns {PathLeak[]} One failure per path found; empty when the page holds none.
+ */
+export function pathLeaks(html, root) {
+  /** @type {PathLeak[]} */
+  const found = [];
+  for (const path of [homedir(), resolve(root)]) {
+    if (path.length <= 1) continue;
+    const forms = [path, path.replaceAll('/', '\\/'), JSON.stringify(path).slice(1, -1)];
+    forms.push(encodeURIComponent(path), path.replaceAll('/', '&#47;'));
+    if (forms.some((form) => html.includes(form))) {
+      found.push({ code: 'path-leak', message: `the page holds the absolute path ${path}` });
+    }
+  }
+  for (const shape of HOME_SHAPES) {
+    const match = shape.exec(html);
+    if (match !== null) {
+      found.push({ code: 'path-leak', message: `the page holds a local path: ${match[0]}` });
+    }
+  }
+  return found;
+}
+
+/**
+ * Passes a text that may be null through `redactPaths`.
+ * @param {string | null} text Text or null.
+ * @returns {string | null} The text with local paths replaced, or null.
+ */
+function strip(text) {
+  return text === null ? null : redactPaths(text);
+}
+
+/**
+ * Copies a benchmark with every string field passed through `redactPaths`: the date, report files,
+ * models, versions and partial reason, and in the gate's report every skill and case name, problem
+ * and warning. Enumerated fields (verdicts, arms, statuses, kinds) cannot hold a path.
+ * @param {Benchmark} bench The benchmark.
+ * @returns {Benchmark} The same benchmark with no local path in any string.
+ */
+export function scrubBench(bench) {
+  const { report } = bench;
+  return {
+    ...bench,
+    date: redactPaths(bench.date),
+    files: bench.files.map(redactPaths),
+    models: bench.models.map(redactPaths),
+    versions: bench.versions.map(redactPaths),
+    partial: strip(bench.partial),
+    report: {
+      ...report,
+      problems: report.problems.map(redactPaths),
+      skills: report.skills.map((skill) => ({
+        ...skill,
+        skill: redactPaths(skill.skill),
+        problems: skill.problems.map(redactPaths),
+        warnings: skill.warnings.map(redactPaths),
+        behavior: skill.behavior.map((item) => ({
+          ...item,
+          name: redactPaths(item.name),
+          problem: strip(item.problem),
+        })),
+        trigger: skill.trigger.map((item) => ({
+          ...item,
+          name: redactPaths(item.name),
+          problem: strip(item.problem),
+        })),
+        safety: skill.safety.map((item) => ({
+          ...item,
+          name: redactPaths(item.name),
+          problem: strip(item.problem),
+        })),
+      })),
+    },
+  };
+}
+
+/**
+ * Copies history points with their dates and skill names passed through `redactPaths`.
+ * @param {HistoryPoint[]} points Earlier benchmarks.
+ * @returns {HistoryPoint[]} The same points with no local path in any string.
+ */
+export function scrubHistory(points) {
+  return points.map((point) => ({
+    ...point,
+    date: redactPaths(point.date),
+    skills: point.skills.map((entry) => ({ ...entry, skill: redactPaths(entry.skill) })),
+  }));
+}
 
 /**
  * @typedef {object} Benchmark
@@ -575,10 +747,13 @@ function historyTable(points) {
 /**
  * Renders the benchmark page.
  * @param {{ bench: Benchmark, history: HistoryPoint[], pagePath: string }} input The benchmark,
- *   earlier benchmarks, and the page's path for the contents rail.
+ *   earlier benchmarks, and the page's path for the contents rail (relative to the repository root;
+ *   empty when the page is written outside it).
  * @returns {string} The page.
  */
-export function renderPage({ bench, history, pagePath }) {
+export function renderPage({ bench: raw, history: rawHistory, pagePath }) {
+  const bench = scrubBench(raw);
+  const history = scrubHistory(rawHistory);
   const { report } = bench;
   const count = (/** @type {SkillGain['verdict']} */ v) =>
     report.skills.filter((s) => s.verdict === v).length;
@@ -650,7 +825,7 @@ export function renderPage({ bench, history, pagePath }) {
 <body><div class="layout">
 <aside class="rail" aria-label="Contents">
   <details class="toc" open><summary>Contents</summary>
-  <p class="brand">atelier</p><p class="path">${esc(pagePath)}</p>
+  <p class="brand">atelier</p>${pagePath === '' ? '' : `<p class="path">${esc(redactPaths(pagePath))}</p>`}
   <nav>
 <p class="nav-group">Benchmark</p>${nav([
     ['summary', 'Summary'],
@@ -777,9 +952,9 @@ export function main(argv, cwd = process.cwd()) {
       ? values.out
       : join(root, 'docs', 'benchmarks', bench.date, 'BENCHMARK.html'),
   );
-  const pagePath = relative(root, out).startsWith('..') ? out : relative(root, out);
+  const pagePath = railPath(root, out);
   const html = renderPage({ bench, history, pagePath });
-  const failures = checkPage(html, dirname(out));
+  const failures = [...checkPage(html, dirname(out)), ...pathLeaks(html, root)];
   const write = values['dry-run'] !== true && failures.length === 0;
   if (write) {
     mkdirSync(dirname(out), { recursive: true });
