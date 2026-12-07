@@ -1,6 +1,7 @@
 // Guard self-protection: no edits to the files that register and run the guards.
 
 import { gitCall } from '../git.ts';
+import { patchPaths } from '../host.ts';
 import { guardFileKind, holdsGuardFiles, resolvePath } from '../paths.ts';
 import { basename, join } from 'node:path';
 import { hasOption, splitArgs } from '../shell/options.ts';
@@ -35,6 +36,13 @@ const COPIES = new Set(['cp', 'mv', 'install', 'ln', 'rsync', 'copy-item', 'move
 
 /** Value-taking options of the programs above that matter for finding operands. */
 const VALUE_OPTIONS = { short: 'tSgmo', long: ['--target-directory', '--suffix', '--mode'] };
+
+/**
+ * Programs Codex runs as its patch tool when the shell calls them: `apply_patch` and `applypatch`
+ * (codex-rs/apply-patch/src/invocation.rs at 2d42293), with the patch as a here-document or the
+ * first argument. Each file the patch names is written.
+ */
+const PATCHERS = new Set(['apply_patch', 'applypatch']);
 
 /** Programs that remove what they name. */
 const REMOVES = new Set(['rm', 'rmdir', 'unlink', 'shred', 'remove-item']);
@@ -151,6 +159,15 @@ function writtenPaths(inv: Invocation): Written[] {
     if (target !== undefined) paths.push(written(target, false, sources));
   }
   paths.push(...inPlaceFiles(inv).map((word) => written(word)));
+  if (PATCHERS.has(inv.name)) {
+    const patch = inv.heredoc ?? inv.args[0]?.value ?? '';
+    // A patch fed some other way is unknown, so it counts as writing the guard files.
+    const files = patchPaths(patch);
+    const names = files.length > 0 || patch !== '' ? files : ['.atelier/unknown-patch'];
+    paths.push(
+      ...names.map((value) => written({ value, raw: value, dynamic: false, variables: [] }, true)),
+    );
+  }
   if (inv.name === 'dd') {
     for (const arg of inv.args) {
       if (arg.value.startsWith('of=')) paths.push(written({ ...arg, value: arg.value.slice(3) }));

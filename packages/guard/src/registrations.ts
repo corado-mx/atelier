@@ -171,10 +171,11 @@ const CODEX_SESSION_SOURCES = 'startup|clear|compact|fork';
 /**
  * The command every Codex hook runs. Codex gives project hooks no project folder variable and runs
  * them from the session folder, which may be a monorepo package, so the command asks git for the
- * repository root. When git cannot answer, `node` fails and `onFailure: block` stops the call.
+ * repository root, after clearing `GIT_DIR` and `GIT_WORK_TREE`, which would point that lookup
+ * elsewhere. When git cannot answer, `node` fails and `onFailure: block` stops the call.
  */
 export const CODEX_GUARD_COMMAND =
-  'node "$(git rev-parse --show-toplevel)/.atelier/guard.mjs" --host codex';
+  'unset GIT_DIR GIT_WORK_TREE; node "$(git rev-parse --show-toplevel)/.atelier/guard.mjs" --host codex';
 
 /** One Codex command hook: Claude Code's shape, with the whole command line in `command`. */
 export interface CodexHandler {

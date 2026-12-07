@@ -20,6 +20,10 @@ export interface Invocation {
   readonly via: readonly string[];
   /** True when the program gets more arguments at run time, as under `xargs`. */
   readonly openArgs: boolean;
+  /** The here-document the program reads, if any, such as a patch for `apply_patch`. */
+  readonly heredoc: string | undefined;
+  /** True when the program reads a pipe on its standard input. */
+  readonly piped: boolean;
 }
 
 /** Shells that run a script given with `-c`. */
@@ -112,6 +116,8 @@ interface Frame {
   readonly heredoc: string | undefined;
   /** True once an `xargs` was peeled off. */
   readonly openArgs: boolean;
+  /** True when the outer command reads a pipe. */
+  readonly piped: boolean;
 }
 
 /**
@@ -128,6 +134,7 @@ export function invocations(source: string): Invocation[] {
     redirects: [],
     heredoc: undefined,
     openArgs: false,
+    piped: false,
   });
 }
 
@@ -169,6 +176,7 @@ function fromCommand(cmd: SimpleCommand, outer: Frame): Invocation[] {
     env,
     redirects: [...outer.redirects, ...cmd.redirects],
     heredoc: cmd.heredoc ?? outer.heredoc,
+    piped: cmd.piped || outer.piped,
   };
   return fromWords(words, frame);
 }
@@ -188,6 +196,8 @@ function fromWords(words: readonly Word[], frame: Frame): Invocation[] {
     redirects: frame.redirects,
     via: frame.via,
     openArgs: frame.openArgs,
+    heredoc: frame.heredoc,
+    piped: frame.piped,
   };
   if (first === undefined) return frame.redirects.length > 0 ? [plain] : [];
   const name = plain.name;

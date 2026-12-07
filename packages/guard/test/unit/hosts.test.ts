@@ -203,7 +203,7 @@ describe('Codex registrations', () => {
     const handlers = Object.values(hooks).flatMap((groups) => groups.flatMap((g) => g.hooks));
     for (const handler of handlers) expect(handler.command).toBe(CODEX_GUARD_COMMAND);
     expect(CODEX_GUARD_COMMAND).toBe(
-      'node "$(git rev-parse --show-toplevel)/.atelier/guard.mjs" --host codex',
+      'unset GIT_DIR GIT_WORK_TREE; node "$(git rev-parse --show-toplevel)/.atelier/guard.mjs" --host codex',
     );
     for (const handler of (hooks.PreToolUse ?? []).flatMap((g) => g.hooks)) {
       expect(handler.onFailure).toBe('block');
@@ -261,6 +261,20 @@ describe('Codex input', () => {
         ],
       },
     });
+  });
+
+  test('reads an indented header behind a plain decoy, as Codex trims each line', () => {
+    const patch = [
+      '*** Begin Patch',
+      '*** Update File: README.md',
+      '@@',
+      '-a',
+      '+b',
+      '    *** Update File: .codex/hooks.json',
+      '\t*** Move to:   .atelier/guard.mjs  ',
+      '*** End Patch',
+    ].join('\n');
+    expect(patchPaths(patch)).toEqual(['README.md', '.codex/hooks.json', '.atelier/guard.mjs']);
   });
 
   test('refuses a patch that names no file', () => {

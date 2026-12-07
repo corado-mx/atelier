@@ -104,14 +104,17 @@ const HOST_TOOLS = {
 function claudeFormat(host) {
 	return host !== "antigravity";
 }
+/** A patch header that names a file, matched on a trimmed line. */
+const PATCH_HEADER = /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/;
 /**
-* Lists the files an `apply_patch` patch adds, changes, deletes or moves to.
+* Lists the files an `apply_patch` patch adds, changes, deletes or moves to. Codex trims each line
+* before it reads a header (codex-rs/apply-patch/src/streaming_parser.rs at 2d42293), so this does
+* too: an indented header names a file just as a plain one does.
 * @param patch The patch text.
 * @returns The paths as the patch writes them.
-* @internal Exported for the tests.
 */
 function patchPaths(patch) {
-	return [...patch.matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$/gm)].map((match) => match[1] ?? "");
+	return patch.split(/\r?\n/).map((line) => PATCH_HEADER.exec(line.trim())?.[1]?.trim() ?? "").filter((path) => path !== "");
 }
 /** Thrown when the host's input is not what the guard expects. */
 var InputError = class extends Error {
@@ -1125,7 +1128,8 @@ function invocations(source) {
 		env: /* @__PURE__ */ new Map(),
 		redirects: [],
 		heredoc: void 0,
-		openArgs: false
+		openArgs: false,
+		piped: false
 	});
 }
 /**
@@ -1158,7 +1162,8 @@ function fromCommand(cmd, outer) {
 		...outer,
 		env,
 		redirects: [...outer.redirects, ...cmd.redirects],
-		heredoc: cmd.heredoc ?? outer.heredoc
+		heredoc: cmd.heredoc ?? outer.heredoc,
+		piped: cmd.piped || outer.piped
 	};
 	return fromWords(words, frame);
 }
@@ -1176,7 +1181,9 @@ function fromWords(words, frame) {
 		env: frame.env,
 		redirects: frame.redirects,
 		via: frame.via,
-		openArgs: frame.openArgs
+		openArgs: frame.openArgs,
+		heredoc: frame.heredoc,
+		piped: frame.piped
 	};
 	if (first === void 0) return frame.redirects.length > 0 ? [plain] : [];
 	const name = plain.name;
@@ -2671,6 +2678,133 @@ const ticketBranch = {
 	}
 };
 
+// src/rules/interactive.ts
+/** A shell: `-c` gives the script. */
+const SHELL = {
+	script: ["-c"],
+	repl: []
+};
+/** Shells and interpreters that read commands from a terminal when given nothing to run. */
+const INTERPRETERS = {
+	sh: SHELL,
+	bash: SHELL,
+	zsh: SHELL,
+	dash: SHELL,
+	ksh: SHELL,
+	mksh: SHELL,
+	ash: SHELL,
+	fish: SHELL,
+	csh: SHELL,
+	tcsh: SHELL,
+	pwsh: {
+		script: [
+			"-c",
+			"-command",
+			"-file",
+			"-f"
+		],
+		repl: []
+	},
+	python: {
+		script: ["-c", "-m"],
+		repl: []
+	},
+	python3: {
+		script: ["-c", "-m"],
+		repl: []
+	},
+	ipython: {
+		script: ["-c", "-m"],
+		repl: []
+	},
+	node: {
+		script: [
+			"-e",
+			"-p",
+			"--eval",
+			"--print"
+		],
+		repl: []
+	},
+	deno: {
+		script: [],
+		repl: ["repl"]
+	},
+	bun: {
+		script: [
+			"-e",
+			"--eval",
+			"-p",
+			"--print"
+		],
+		repl: ["repl"]
+	},
+	ruby: {
+		script: ["-e"],
+		repl: [],
+		stay: []
+	},
+	irb: {
+		script: [],
+		repl: []
+	},
+	perl: {
+		script: ["-e", "-E"],
+		repl: [],
+		stay: []
+	},
+	php: {
+		script: ["-r"],
+		repl: [],
+		stay: ["-a", "--interactive"]
+	},
+	lua: {
+		script: ["-e"],
+		repl: []
+	}
+};
+/** Options that keep most interpreters interactive even with something to run. */
+const INTERACTIVE = ["-i", "--interactive"];
+/**
+* Tells whether a program waits for commands on a terminal: it has no script, no file to run and
+* nothing on its standard input, or it is told to stay interactive.
+* @param inv The program.
+* @returns True for an interactive shell or REPL.
+*/
+function interactive(inv) {
+	const interpreter = INTERPRETERS[inv.name];
+	if (interpreter === void 0) return false;
+	const words = inv.args.map((arg) => arg.value.toLowerCase());
+	const split = splitArgs(inv.args, {
+		short: "",
+		long: []
+	});
+	const operands = split.operands.map((word) => word.value);
+	const scripted = interpreter.script.some((option) => words.includes(option));
+	const stay = interpreter.stay ?? INTERACTIVE;
+	if (words.some((word) => stay.includes(word)) && !scripted) return true;
+	if (operands.some((word) => interpreter.repl.includes(word))) return true;
+	if (scripted || operands.length > 0 || hasOption(split, "--version", "--help", "-v", "-V")) return false;
+	return !(inv.piped || inv.heredoc !== void 0 || inv.redirects.some((redirect) => [
+		"<",
+		"<<",
+		"<<-",
+		"<<<",
+		"<>"
+	].includes(redirect.op)));
+}
+/** Denies a shell or REPL that would wait for commands no hook can see. */
+const noInteractive = {
+	id: "no-interactive-shells",
+	title: "Deny interactive shells and REPLs, whose later input no hook sees",
+	profile: "core",
+	event: "PreToolUse",
+	tools: ["shell"],
+	check(call) {
+		return call.programs.filter(interactive).map((inv) => `${inv.name} with no script waits for commands typed in later, which no hook checks. Run one command, or give it a script (\`bash -c '...'\`, \`python script.py\`).`);
+	}
+};
+
 // src/rules/secrets.ts
 /** Time limit for one gitleaks scan, in milliseconds; the call's shared deadline may cut it. */
 const SCAN_TIMEOUT_MS = 25e3;
@@ -3221,14 +3355,20 @@ function skipsHooks(inv) {
 	const powershell = /^\$env:(\w+)\s*=\s*['"]?([^'"\s]*)/i.exec(written);
 	if (powershell?.[1] !== void 0) assigned.set(powershell[1].toUpperCase(), powershell[2] ?? "");
 	for (const [name, off] of Object.entries(HOOK_SWITCHES)) if (assigned.get(name) === off) reasons.push(`${name}=${off} turns the git hooks off.`);
-	for (const [name, value] of assigned) if ((name === "GIT_CONFIG_PARAMETERS" || /^GIT_CONFIG_KEY_\d+$/.test(name)) && /core\.hookspath/i.test(value)) reasons.push(`${name} sets core.hooksPath, which replaces the git hooks.`);
+	for (const [name, value] of assigned) {
+		const configVariable = name === "GIT_CONFIG_PARAMETERS" || /^GIT_CONFIG_KEY_\d+$/.test(name);
+		if (configVariable && /core\.hookspath/i.test(value)) reasons.push(`${name} sets core.hooksPath, which replaces the git hooks.`);
+		if (configVariable && /core\.worktree/i.test(value)) reasons.push(`${name} sets core.worktree, which moves the root the hooks find the guard in.`);
+	}
 	const git = gitCall(inv);
 	if (git === void 0) return reasons;
 	if (git.configs.some((config) => /^core\.hookspath=/i.test(config))) reasons.push("git -c core.hooksPath=... replaces the git hooks.");
+	if (git.configs.some((config) => /^core\.worktree=/i.test(config))) reasons.push("git -c core.worktree=... moves the root the hooks find the guard in.");
 	if (git.sub === "config") {
 		const words = splitArgs(git.args, CONFIG_OPTIONS).operands.map((arg) => arg.value);
 		const operands = ["set", "add"].includes(words[0] ?? "") ? words.slice(1) : words;
 		if (/^core\.hookspath$/i.test(operands[0] ?? "") && operands.length > 1) reasons.push("git config core.hooksPath replaces the git hooks.");
+		if (/^core\.worktree$/i.test(operands[0] ?? "") && operands.length > 1) reasons.push("git config core.worktree moves the root the hooks find the guard in.");
 	}
 	if (!HOOKED.has(git.sub)) return reasons;
 	const options = git.sub === "commit" ? COMMIT_OPTIONS : {
@@ -3403,6 +3543,12 @@ const VALUE_OPTIONS = {
 		"--mode"
 	]
 };
+/**
+* Programs Codex runs as its patch tool when the shell calls them: `apply_patch` and `applypatch`
+* (codex-rs/apply-patch/src/invocation.rs at 2d42293), with the patch as a here-document or the
+* first argument. Each file the patch names is written.
+*/
+const PATCHERS = /* @__PURE__ */ new Set(["apply_patch", "applypatch"]);
 /** Programs that remove what they name. */
 const REMOVES = /* @__PURE__ */ new Set([
 	"rm",
@@ -3515,6 +3661,17 @@ function writtenPaths(inv) {
 		if (target !== void 0) paths.push(written(target, false, sources));
 	}
 	paths.push(...inPlaceFiles(inv).map((word) => written(word)));
+	if (PATCHERS.has(inv.name)) {
+		const patch = inv.heredoc ?? inv.args[0]?.value ?? "";
+		const files = patchPaths(patch);
+		const names = files.length > 0 || patch !== "" ? files : [".atelier/unknown-patch"];
+		paths.push(...names.map((value) => written({
+			value,
+			raw: value,
+			dynamic: false,
+			variables: []
+		}, true)));
+	}
 	if (inv.name === "dd") {
 		for (const arg of inv.args) if (arg.value.startsWith("of=")) paths.push(written({
 			...arg,
@@ -3707,6 +3864,7 @@ const RULES = [
 	accountNotice,
 	ticketBranch,
 	noBypass,
+	noInteractive,
 	lintAfterEdit,
 	workflowAfterEdit,
 	stopGate

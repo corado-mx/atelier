@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel)/.atelier/guard.mjs\" --host codex",
+            "command": "unset GIT_DIR GIT_WORK_TREE; node \"$(git rev-parse --show-toplevel)/.atelier/guard.mjs\" --host codex",
             "timeout": 10
           }
         ]
@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel)/.atelier/guard.mjs\" --host codex",
+            "command": "unset GIT_DIR GIT_WORK_TREE; node \"$(git rev-parse --show-toplevel)/.atelier/guard.mjs\" --host codex",
             "timeout": 30,
             "onFailure": "block"
           }
@@ -30,7 +30,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel)/.atelier/guard.mjs\" --host codex",
+            "command": "unset GIT_DIR GIT_WORK_TREE; node \"$(git rev-parse --show-toplevel)/.atelier/guard.mjs\" --host codex",
             "timeout": 600
           }
         ]

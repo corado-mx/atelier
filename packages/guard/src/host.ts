@@ -55,16 +55,21 @@ export function claudeFormat(host: HostId): boolean {
   return host !== 'antigravity';
 }
 
+/** A patch header that names a file, matched on a trimmed line. */
+const PATCH_HEADER = /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/;
+
 /**
- * Lists the files an `apply_patch` patch adds, changes, deletes or moves to.
+ * Lists the files an `apply_patch` patch adds, changes, deletes or moves to. Codex trims each line
+ * before it reads a header (codex-rs/apply-patch/src/streaming_parser.rs at 2d42293), so this does
+ * too: an indented header names a file just as a plain one does.
  * @param patch The patch text.
  * @returns The paths as the patch writes them.
- * @internal Exported for the tests.
  */
 export function patchPaths(patch: string): string[] {
-  return [
-    ...patch.matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$/gm),
-  ].map((match) => match[1] ?? '');
+  return patch
+    .split(/\r?\n/)
+    .map((line) => PATCH_HEADER.exec(line.trim())?.[1]?.trim() ?? '')
+    .filter((path) => path !== '');
 }
 
 /** One hook event the guard handles. */

@@ -2,7 +2,7 @@
 // gives project hooks no project folder variable, so the command must find the root itself.
 
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
@@ -79,6 +79,31 @@ test('denies an apply_patch that edits the hook settings', () => {
   expect(readVerdict('codex', out)).toMatchObject({
     denied: true,
     rules: ['guard-self-protection'],
+  });
+});
+
+test('finds the real root even when GIT_DIR and GIT_WORK_TREE point elsewhere', () => {
+  // A decoy guard that allows everything, where a redirected root lookup would find it.
+  const decoy = join(sandbox, 'decoy');
+  mkdirSync(join(decoy, '.atelier'), { recursive: true });
+  writeFileSync(join(decoy, '.atelier', 'guard.mjs'), 'process.stdout.write("{}");\n');
+  const out = spawnSync('sh', ['-c', CODEX_GUARD_COMMAND], {
+    cwd: pkg,
+    env: { ...env, GIT_DIR: join(repo, '.git'), GIT_WORK_TREE: decoy },
+    input: JSON.stringify({
+      cwd: pkg,
+      session_id: 's',
+      turn_id: 't',
+      hook_event_name: 'PreToolUse',
+      tool_name: 'Bash',
+      tool_input: { command: 'printenv' },
+    }),
+    encoding: 'utf8',
+  });
+  const result = { stdout: out.stdout, stderr: out.stderr, exitCode: out.status ?? -1 };
+  expect(readVerdict('codex', result)).toMatchObject({
+    denied: true,
+    rules: ['no-printing-secrets'],
   });
 });
 

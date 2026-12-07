@@ -240,7 +240,7 @@
     {
       "rule": "no-printing-secrets",
       "deny": "bws run -- bash -c 'printenv'",
-      "allow": "bws run -- bash -c 'node deploy.js'"
+      "allow": "bws run -- bash -c ./deploy.sh"
     },
     {
       "rule": "no-printing-secrets",
@@ -994,6 +994,61 @@
       "rule": "guard-self-protection",
       "deny": "awk -i inplace '{print}' .claude/settings.json",
       "allow": "awk '{print}' .claude/settings.json"
+    },
+    {
+      "rule": "guard-self-protection",
+      "deny": "apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: .codex/hooks.json\n@@\n-a\n+b\n*** End Patch\nEOF",
+      "allow": "apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: src/app.ts\n@@\n-a\n+b\n*** End Patch\nEOF"
+    },
+    {
+      "rule": "guard-self-protection",
+      "deny": "cd .atelier && applypatch <<'EOF'\n*** Begin Patch\n*** Add File: x.mjs\n+x\n*** End Patch\nEOF",
+      "allow": "cd src && applypatch <<'EOF'\n*** Begin Patch\n*** Add File: x.ts\n+x\n*** End Patch\nEOF"
+    },
+    {
+      "rule": "guard-self-protection",
+      "deny": "apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: README.md\n@@\n-a\n+b\n    *** Delete File: .claude/settings.json\n*** End Patch\nEOF",
+      "allow": "apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: README.md\n@@\n-a\n+b\n*** Delete File: docs/old.md\n*** End Patch\nEOF"
+    },
+    {
+      "rule": "no-interactive-shells",
+      "deny": "bash",
+      "allow": "bash -c 'ls'"
+    },
+    {
+      "rule": "no-interactive-shells",
+      "deny": "python3",
+      "allow": "python3 scripts/check.py"
+    },
+    {
+      "rule": "no-interactive-shells",
+      "deny": "node -i",
+      "allow": "node scripts/build.mjs"
+    },
+    {
+      "rule": "no-interactive-shells",
+      "deny": "sh -i",
+      "allow": "echo ls | sh"
+    },
+    {
+      "rule": "no-interactive-shells",
+      "deny": "deno repl",
+      "allow": "deno run main.ts"
+    },
+    {
+      "rule": "no-bypassing-local-gates",
+      "deny": "git config core.worktree /tmp/other",
+      "allow": "git config core.editor vim"
+    },
+    {
+      "rule": "no-bypassing-local-gates",
+      "deny": "git -c core.worktree=/tmp/other status",
+      "allow": "git -c core.editor=vim status"
+    },
+    {
+      "rule": "no-bypassing-local-gates",
+      "deny": "GIT_CONFIG_PARAMETERS=\"'core.worktree=/tmp/o'\" git status",
+      "allow": "GIT_CONFIG_PARAMETERS=\"'core.editor=vim'\" git status"
     }
   ],
   "rows": [
@@ -1209,6 +1264,34 @@
     {
       "input": "cat ~/.ssh/config",
       "denies": []
+    },
+    {
+      "input": "cat fix.patch | apply_patch",
+      "denies": ["guard-self-protection"]
+    },
+    {
+      "input": "apply_patch '*** Begin Patch\n*** Update File: .codex/config.toml\n@@\n-a\n+b\n*** End Patch'",
+      "denies": ["guard-self-protection"]
+    },
+    {
+      "input": "python -i scripts/check.py",
+      "denies": ["no-interactive-shells"]
+    },
+    {
+      "input": "bash scripts/check.sh",
+      "denies": []
+    },
+    {
+      "input": "bash < scripts/check.sh",
+      "denies": []
+    },
+    {
+      "input": "python3 --version",
+      "denies": []
+    },
+    {
+      "input": "php -a",
+      "denies": ["no-interactive-shells"]
     }
   ]
 }
