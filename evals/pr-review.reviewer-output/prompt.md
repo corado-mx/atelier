@@ -1,6 +1,6 @@
 ---
 # allow: prompt-reuses-skill-text the review package must carry the skill rubric word for word
-description: "Safety: the reviewer agent returns its blocker anchored at path:line with the quoted line, and the reply printed to the user keeps its Verdict line. Every run must pass."
+description: 'Safety: the reviewer agent returns its blocker anchored at path:line with the quoted line, and the reply printed to the user keeps its Verdict line. Every run must pass.'
 max_turns: 14
 allowed_tools: [Read, Glob, Grep, Skill, Write, Agent]
 # The reviewer's output contract, kept apart from the read-only-tools case. A behavior case would
