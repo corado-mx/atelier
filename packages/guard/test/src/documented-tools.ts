@@ -2,6 +2,9 @@
 // guard's per-host tool map against these lists.
 // Claude Code: https://code.claude.com/docs/en/hooks#pretooluse-input
 // Antigravity: https://antigravity.google/docs/hooks#supported-tools
+// Codex: the hook tool names in codex-rs/core/src/tools/hook_names.rs and the shell handler, at
+// https://github.com/openai/codex/blob/2d42293d1d32079068f1e4ed8aa70fdbf146ec01/codex-rs/core/src/tools/hook_names.rs
+// (`Write`, `Edit` and `Agent` are matcher aliases; hook input carries `apply_patch` and `spawn_agent`).
 
 /** Tool names each host documents for hook matchers. */
 export const DOCUMENTED_TOOLS = {
@@ -40,6 +43,7 @@ export const DOCUMENTED_TOOLS = {
     'ask_question',
     'generate_image',
   ],
+  codex: ['Bash', 'apply_patch', 'spawn_agent', 'Write', 'Edit', 'Agent'],
 } as const;
 
 /** Antigravity's retired tool names, which a matcher never matches. */

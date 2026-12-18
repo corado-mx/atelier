@@ -81,15 +81,15 @@ describe.each(HOST_IDS)('on %s, a tool call is denied when', (host) => {
 
   test('the input names no tool', () => {
     const stdin = inputRecord(preToolInput(host, LS, ROOT, HOME));
-    const call = host === 'claude' ? stdin : (stdin['toolCall'] as Record<string, unknown>);
-    Reflect.deleteProperty(call, host === 'claude' ? 'tool_name' : 'name');
+    const call = host !== 'antigravity' ? stdin : (stdin['toolCall'] as Record<string, unknown>);
+    Reflect.deleteProperty(call, host !== 'antigravity' ? 'tool_name' : 'name');
     expect(verdict(host, JSON.stringify(stdin)).denied).toBe(true);
   });
 
   test('a shell call has no command', () => {
     const stdin = inputRecord(preToolInput(host, LS, ROOT, HOME));
-    const call = host === 'claude' ? stdin : (stdin['toolCall'] as Record<string, unknown>);
-    call[host === 'claude' ? 'tool_input' : 'args'] = {};
+    const call = host !== 'antigravity' ? stdin : (stdin['toolCall'] as Record<string, unknown>);
+    call[host !== 'antigravity' ? 'tool_input' : 'args'] = {};
     expect(verdict(host, JSON.stringify(stdin)).denied).toBe(true);
   });
 
@@ -151,7 +151,7 @@ describe('profiles', () => {
  * @returns The stdin JSON.
  */
 function eventInput(host: HostId, event: string, extra: Record<string, unknown> = {}): string {
-  const key = host === 'claude' ? 'hook_event_name' : 'hookEventName';
+  const key = host !== 'antigravity' ? 'hook_event_name' : 'hookEventName';
   return JSON.stringify({ [key]: event, cwd: ROOT, ...extra });
 }
 
@@ -190,7 +190,7 @@ describe('the stop gate', () => {
       const { machine, ranIn } = repo();
       const out = runGuard(['--host', host], eventInput(host, 'Stop'), machine.ports);
       const data = hookOutput(out.stdout);
-      expect(data.decision).toBe(host === 'claude' ? 'block' : 'continue');
+      expect(data.decision).toBe(host !== 'antigravity' ? 'block' : 'continue');
       expect(data.reason).toContain('npm run test:unit in the root package failed');
       expect(ranIn).toEqual([ROOT]);
       expect(machine.unexpected).toEqual([]);
@@ -198,9 +198,10 @@ describe('the stop gate', () => {
   );
 
   test.each(HOST_IDS)('on %s lets the second stop through', (host) => {
-    const repeat = host === 'claude' ? { stop_hook_active: true } : { continuationActive: true };
+    const repeat =
+      host !== 'antigravity' ? { stop_hook_active: true } : { continuationActive: true };
     const out = runGuard(['--host', host], eventInput(host, 'Stop', repeat), repo().machine.ports);
-    expect(out.stdout).toBe(host === 'claude' ? '' : '{"decision":"stop"}\n');
+    expect(out.stdout).toBe(host !== 'antigravity' ? '' : '{"decision":"stop"}\n');
   });
 
   test('stops starting scripts when the time budget runs out, and reports what did not run', () => {
@@ -239,8 +240,8 @@ describe('the stop gate', () => {
     };
     const out = runGuard(['--host', host], eventInput(host, 'Stop'), ports);
     const data = hookOutput(out.stdout);
-    expect(data.decision).toBe(host === 'claude' ? undefined : 'stop');
-    expect(host === 'claude' ? data.systemMessage : data.reason).toContain('could not run');
+    expect(data.decision).toBe(host !== 'antigravity' ? undefined : 'stop');
+    expect(host !== 'antigravity' ? data.systemMessage : data.reason).toContain('could not run');
   });
 
   test('reports a missing workflow checker instead of blocking', () => {
@@ -336,7 +337,7 @@ describe.each(HOST_IDS)('on %s, when git cannot run', (host) => {
     const out = runGuard(['--host', host], eventInput(host, 'SessionStart'), noGit().ports);
     const data = hookOutput(out.stdout);
     const text =
-      host === 'claude'
+      host !== 'antigravity'
         ? data.hookSpecificOutput?.additionalContext
         : data.injectSteps?.[0]?.systemMessage.systemMessage;
     expect(text).toBe(RULE_CARD);

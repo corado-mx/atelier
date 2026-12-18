@@ -1,0 +1,40 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|clear|compact|fork",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "unset GIT_DIR GIT_WORK_TREE; node \"$(git rev-parse --show-toplevel)/.atelier/guard.mjs\" --host codex",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "unset GIT_DIR GIT_WORK_TREE; node \"$(git rev-parse --show-toplevel)/.atelier/guard.mjs\" --host codex",
+            "timeout": 30,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "unset GIT_DIR GIT_WORK_TREE; node \"$(git rev-parse --show-toplevel)/.atelier/guard.mjs\" --host codex",
+            "timeout": 600
+          }
+        ]
+      }
+    ]
+  }
+}

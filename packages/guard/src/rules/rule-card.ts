@@ -21,6 +21,7 @@ export const RULE_CARD = `atelier kit rules (always on):
 const INSTALLED_KIT = {
   claude: '.claude/skills/atelier/.claude-plugin/plugin.json',
   antigravity: '.agents/plugins/atelier',
+  codex: '.codex/skills/atelier',
 } as const;
 
 /**

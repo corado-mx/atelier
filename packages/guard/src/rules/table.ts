@@ -5,6 +5,7 @@
 import { accountIdentity, accountNotice } from './account.ts';
 import { lintAfterEdit, workflowAfterEdit } from './after-edit.ts';
 import { protectDefaultBranch, ticketBranch } from './branches.ts';
+import { noInteractive } from './interactive.ts';
 import { noBypass } from './local-gates.ts';
 import { ruleCard } from './rule-card.ts';
 import { commitSecrets, secretPrinting } from './secrets.ts';
@@ -23,6 +24,7 @@ export const RULES: readonly Rule[] = [
   accountNotice,
   ticketBranch,
   noBypass,
+  noInteractive,
   lintAfterEdit,
   workflowAfterEdit,
   stopGate,

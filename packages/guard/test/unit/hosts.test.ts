@@ -1,10 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { HOST_IDS, HOST_TOOLS, readEvent, render, TOOL_KINDS } from '../../src/host.ts';
+import { HOST_IDS, HOST_TOOLS, patchPaths, readEvent, render, TOOL_KINDS } from '../../src/host.ts';
+import { guardFileKind, holdsGuardFiles } from '../../src/paths.ts';
 import {
   antigravityHooks,
   claudeHooks,
+  CODEX_GUARD_COMMAND,
+  codexHooks,
   MIN_CLAUDE_CODE_VERSION,
   REGISTRATION_FILES,
 } from '../../src/registrations.ts';
@@ -95,6 +98,7 @@ test('the build writes one file per registration shape', () => {
     'antigravity-workspace.hooks.json',
     'claude-plugin.hooks.json',
     'claude-settings.json',
+    'codex-hooks.json',
   ]);
 });
 
@@ -190,4 +194,121 @@ test('names the lowest Claude Code version the registrations need, in code and R
   expect(MIN_CLAUDE_CODE_VERSION).toBe('2.1.314');
   const readme = readFileSync(join(import.meta.dirname, '../../README.md'), 'utf8');
   expect(readme).toContain(`Claude Code ${MIN_CLAUDE_CODE_VERSION}`);
+});
+
+describe('Codex registrations', () => {
+  const hooks = codexHooks().hooks;
+
+  test('run the guard from the repository root, and block the call when a PreToolUse guard fails', () => {
+    const handlers = Object.values(hooks).flatMap((groups) => groups.flatMap((g) => g.hooks));
+    for (const handler of handlers) expect(handler.command).toBe(CODEX_GUARD_COMMAND);
+    expect(CODEX_GUARD_COMMAND).toBe(
+      'unset GIT_DIR GIT_WORK_TREE; node "$(git rev-parse --show-toplevel)/.atelier/guard.mjs" --host codex',
+    );
+    for (const handler of (hooks.PreToolUse ?? []).flatMap((g) => g.hooks)) {
+      expect(handler.onFailure).toBe('block');
+    }
+  });
+
+  test('watch the shell and apply_patch, and leave PostToolUse to the stop gate', () => {
+    expect(hooks.PreToolUse?.[0]?.matcher).toBe('Bash|apply_patch');
+    expect(hooks.PostToolUse).toBeUndefined();
+    expect(hooks.SessionStart?.[0]?.matcher).toBe('startup|clear|compact|fork');
+  });
+
+  test('match the committed registration file', () => {
+    const file = join(import.meta.dirname, '..', '..', 'registrations', 'codex-hooks.json');
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual(
+      REGISTRATION_FILES['codex-hooks.json']?.(),
+    );
+  });
+});
+
+describe('Codex input', () => {
+  test('reads every file an apply_patch patch names', () => {
+    const patch = [
+      '*** Begin Patch',
+      '*** Add File: src/new.ts',
+      '+x',
+      '*** Update File: src/old.ts',
+      '*** Move to: src/moved.ts',
+      '@@',
+      '-a',
+      '+b',
+      '*** Delete File: .claude/settings.json',
+      '*** End Patch',
+    ].join('\n');
+    expect(patchPaths(patch)).toEqual([
+      'src/new.ts',
+      'src/old.ts',
+      'src/moved.ts',
+      '.claude/settings.json',
+    ]);
+    const event = readEvent('codex', {
+      hook_event_name: 'PreToolUse',
+      cwd: '/repo',
+      tool_name: 'apply_patch',
+      tool_input: { command: patch },
+    });
+    expect(event).toMatchObject({
+      tool: {
+        kind: 'edit',
+        paths: [
+          '/repo/src/new.ts',
+          '/repo/src/old.ts',
+          '/repo/src/moved.ts',
+          '/repo/.claude/settings.json',
+        ],
+      },
+    });
+  });
+
+  test('reads an indented header behind a plain decoy, as Codex trims each line', () => {
+    const patch = [
+      '*** Begin Patch',
+      '*** Update File: README.md',
+      '@@',
+      '-a',
+      '+b',
+      '    *** Update File: .codex/hooks.json',
+      '\t*** Move to:   .atelier/guard.mjs  ',
+      '*** End Patch',
+    ].join('\n');
+    expect(patchPaths(patch)).toEqual(['README.md', '.codex/hooks.json', '.atelier/guard.mjs']);
+  });
+
+  test('refuses a patch that names no file', () => {
+    expect(() =>
+      readEvent('codex', {
+        hook_event_name: 'PreToolUse',
+        cwd: '/repo',
+        tool_name: 'apply_patch',
+        tool_input: { command: '*** Begin Patch\n*** End Patch\n' },
+      }),
+    ).toThrow(/names no file/);
+  });
+
+  test('answers in Claude Code format', () => {
+    const out = render('codex', 'PreToolUse', { type: 'deny', reason: 'no' });
+    expect(hookOutput(out.stdout).hookSpecificOutput?.permissionDecision).toBe('deny');
+  });
+});
+
+describe('guard file protection for Codex', () => {
+  test.each([
+    ['/repo/.codex/hooks.json', 'hook settings'],
+    ['/repo/packages/api/.codex/config.toml', 'hook settings'],
+    ['/repo/.codex/skills/atelier/x/SKILL.md', 'the installed kit'],
+  ])('protects %s', (path, kind) => {
+    expect(guardFileKind(path, '/repo')).toBe(kind);
+  });
+
+  test('leaves the user own Codex skills alone', () => {
+    expect(guardFileKind('/repo/.codex/skills/mine/SKILL.md', '/repo')).toBeUndefined();
+  });
+
+  test('treats .codex and .codex/skills as folders that hold guard files', () => {
+    expect(holdsGuardFiles('/repo/.codex', '/repo')).toBe(true);
+    expect(holdsGuardFiles('/repo/.codex/skills', '/repo')).toBe(true);
+  });
 });

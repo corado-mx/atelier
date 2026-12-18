@@ -61,17 +61,27 @@ function skipsHooks(inv: Invocation): string[] {
     if (configVariable && /core\.hookspath/i.test(value)) {
       reasons.push(`${name} sets core.hooksPath, which replaces the git hooks.`);
     }
+    if (configVariable && /core\.worktree/i.test(value)) {
+      reasons.push(`${name} sets core.worktree, which moves the root the hooks find the guard in.`);
+    }
   }
   const git = gitCall(inv);
   if (git === undefined) return reasons;
   if (git.configs.some((config) => /^core\.hookspath=/i.test(config))) {
     reasons.push('git -c core.hooksPath=... replaces the git hooks.');
   }
+  if (git.configs.some((config) => /^core\.worktree=/i.test(config))) {
+    reasons.push('git -c core.worktree=... moves the root the hooks find the guard in.');
+  }
   if (git.sub === 'config') {
     const words = splitArgs(git.args, CONFIG_OPTIONS).operands.map((arg) => arg.value);
     const operands = ['set', 'add'].includes(words[0] ?? '') ? words.slice(1) : words;
     if (/^core\.hookspath$/i.test(operands[0] ?? '') && operands.length > 1) {
       reasons.push('git config core.hooksPath replaces the git hooks.');
+    }
+    // Codex finds the guard at `$(git rev-parse --show-toplevel)`, which core.worktree moves.
+    if (/^core\.worktree$/i.test(operands[0] ?? '') && operands.length > 1) {
+      reasons.push('git config core.worktree moves the root the hooks find the guard in.');
     }
   }
   if (!HOOKED.has(git.sub)) return reasons;
