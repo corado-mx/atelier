@@ -1,9 +1,11 @@
-// The files the kit owns in a repository: one plugin tree per host, and the bundled guard. Each
-// tree carries the NOTICE.md rows and licence texts for the files it copies.
+// The files the kit owns in a repository: one tree per selected provider, in that provider's
+// format, and the bundled guard. Each tree carries the NOTICE.md rows and licence texts for the
+// files it copies.
 
 import type { Files } from '../ports.ts';
 import { GUARD_PATH, readKitFile, readKitText, type Catalog } from '../kit/catalog.ts';
 import { carryNotices, type Copied } from '../kit/notice.ts';
+import { PROVIDER_TREES, PROVIDERS, type Provider } from '../kit/providers.ts';
 import { asHostToolMap, HOST_TOOLS_PATH, toAntigravityAgent } from './agents.ts';
 
 /** A file the kit owns, at a path relative to the repository root. */
@@ -13,12 +15,6 @@ export interface OwnedFile {
   /** The content. */
   readonly data: Uint8Array;
 }
-
-/** Each host's plugin folder, relative to the repository root. */
-export const HOST_TREES = {
-  claude: '.claude/skills/atelier',
-  antigravity: '.agents/plugins/atelier',
-} as const;
 
 /** Guard source folder the bundle is built from, for its NOTICE.md rows. */
 const GUARD_SOURCES = 'packages/guard/';
@@ -54,51 +50,69 @@ function licenceFiles(files: Files, catalog: Catalog, base: string, copied: Copi
 }
 
 /**
- * Builds every file the kit owns for a set of skills.
+ * Builds every file the kit owns for the selected providers and their skills.
+ * - Claude Code: a plugin (`.claude-plugin/plugin.json`, `skills/`, `agents/`).
+ * - Antigravity: a workspace plugin, with agents in its own tool names.
+ * - Codex: the skill folders only, below `.codex/skills/atelier/`. Codex has no agent files.
  * @param files The file system.
  * @param catalog The kit.
- * @param skills Skill names to install.
+ * @param skillsBy Skill names to install, by selected provider.
  * @returns The files, sorted by path.
  */
-export function ownedFiles(files: Files, catalog: Catalog, skills: readonly string[]): OwnedFile[] {
+export function ownedFiles(
+  files: Files,
+  catalog: Catalog,
+  skillsBy: Readonly<Partial<Record<Provider, readonly string[]>>>,
+): OwnedFile[] {
   const kit = catalog.kit;
-  const skillFiles = catalog.skills
-    .filter((skill) => skills.includes(skill.name))
-    .flatMap((skill) => skill.files);
-  const copied: Copied = { files: [...skillFiles, ...catalog.agents], bundled: [] };
-  const map = asHostToolMap(JSON.parse(readKitText(files, kit, HOST_TOOLS_PATH)));
-  if (map === undefined) throw new Error(`${HOST_TOOLS_PATH} has the wrong shape`);
-  const license = readKitFile(files, kit, 'LICENSE');
   const out: OwnedFile[] = [
     { path: GUARD_PATH, data: readKitFile(files, kit, GUARD_PATH) },
     ...licenceFiles(files, catalog, '.atelier', { files: [], bundled: [GUARD_SOURCES] }),
   ];
-  for (const [host, base] of Object.entries(HOST_TREES)) {
-    const manifest =
-      host === 'claude'
-        ? {
-            path: '.claude-plugin/plugin.json',
-            data: readKitFile(files, kit, '.claude-plugin/plugin.json'),
-          }
-        : {
-            path: '.antigravity-plugin/plugin.json',
-            data: utf8(
-              `${JSON.stringify({ name: catalog.plugin.name, version: kit.version, description: catalog.plugin.description }, null, 2)}\n`,
-            ),
-          };
-    out.push({ path: `${base}/${manifest.path}`, data: manifest.data });
+  const license = readKitFile(files, kit, 'LICENSE');
+  for (const provider of PROVIDERS) {
+    const skills = skillsBy[provider];
+    if (skills === undefined) continue;
+    const base = PROVIDER_TREES[provider];
+    const skillFiles = catalog.skills
+      .filter((skill) => skills.includes(skill.name))
+      .flatMap((skill) => skill.files);
+    const agents = provider === 'codex' ? [] : catalog.agents;
     for (const path of skillFiles) {
+      // Codex reads the skill folders themselves, so they sit right below its tree.
+      const target = provider === 'codex' ? path.replace(/^skills\//, '') : path;
+      out.push({ path: `${base}/${target}`, data: readKitFile(files, kit, path) });
+    }
+    if (provider === 'claude') {
+      const path = '.claude-plugin/plugin.json';
       out.push({ path: `${base}/${path}`, data: readKitFile(files, kit, path) });
     }
-    for (const path of catalog.agents) {
-      const data =
-        host === 'claude'
-          ? readKitFile(files, kit, path)
-          : utf8(toAntigravityAgent(readKitText(files, kit, path), map));
-      out.push({ path: `${base}/${path}`, data });
+    if (provider === 'antigravity') {
+      const manifest = {
+        name: catalog.plugin.name,
+        version: kit.version,
+        description: catalog.plugin.description,
+      };
+      out.push({
+        path: `${base}/.antigravity-plugin/plugin.json`,
+        data: utf8(`${JSON.stringify(manifest, null, 2)}\n`),
+      });
+      const map = asHostToolMap(JSON.parse(readKitText(files, kit, HOST_TOOLS_PATH)));
+      if (map === undefined) throw new Error(`${HOST_TOOLS_PATH} has the wrong shape`);
+      for (const path of agents) {
+        out.push({
+          path: `${base}/${path}`,
+          data: utf8(toAntigravityAgent(readKitText(files, kit, path), map)),
+        });
+      }
+    } else {
+      for (const path of agents)
+        out.push({ path: `${base}/${path}`, data: readKitFile(files, kit, path) });
     }
     out.push({ path: `${base}/LICENSE`, data: license });
-    out.push(...licenceFiles(files, catalog, base, copied));
+    out.push(
+      ...licenceFiles(files, catalog, base, { files: [...skillFiles, ...agents], bundled: [] }),
+    );
   }
   return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }

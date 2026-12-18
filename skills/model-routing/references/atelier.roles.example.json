@@ -1,8 +1,11 @@
 {
   "version": 1,
   "roles": {
-    "writer": { "model": "claude-opus-5-5", "host": "claude-code" },
-    "reviewer": { "model": "gemini-4-neon", "host": "antigravity" },
-    "security-reviewer": { "model": "claude-fable-5-2", "host": "claude-code" }
+    "writer": { "model": "<model id from your provider>", "host": "claude-code" },
+    "reviewer": { "model": "<another model, ideally from another vendor>", "host": "codex" },
+    "security-reviewer": {
+      "model": "<a model that did not write the change>",
+      "host": "antigravity"
+    }
   }
 }

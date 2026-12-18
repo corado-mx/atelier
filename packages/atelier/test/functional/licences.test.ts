@@ -39,13 +39,19 @@ describe('licence carry-over', () => {
     'profile %s ships every needed NOTICE row and licence text',
     async (profile) => {
       using repo = scratchRepo();
-      const argv = profile === null ? ['install'] : ['install', '--profile', profile];
+      const providers = ['--claude', '--antigravity', '--codex'];
+      const argv = ['install', ...providers, ...(profile === null ? [] : ['--profile', profile])];
       expect((await repo.cli(...argv)).exit).toBe(0);
       const lock = parseLock(repo.read('atelier.lock.json'));
       if (typeof lock === 'string') throw new Error(lock);
-      const needed = ROWS.filter((row) => row.paths.some((path) => installed(path, lock.skills)));
+      const skills = lock.providers.claude?.skills ?? [];
+      const needed = ROWS.filter((row) => row.paths.some((path) => installed(path, skills)));
       expect(needed.some((row) => row.apache)).toBe(true);
-      for (const base of ['.claude/skills/atelier', '.agents/plugins/atelier']) {
+      for (const base of [
+        '.claude/skills/atelier',
+        '.agents/plugins/atelier',
+        '.codex/skills/atelier',
+      ]) {
         const notice = repo.read(`${base}/NOTICE.md`);
         for (const row of needed)
           expect(notice, `${base}: ${row.paths.join(', ')}`).toContain(row.line);
@@ -61,7 +67,7 @@ describe('licence carry-over', () => {
 
   it('ships the guard sources notices beside the committed guard', async () => {
     using repo = scratchRepo();
-    expect((await repo.cli('install')).exit).toBe(0);
+    expect((await repo.cli('install', '--claude', '--antigravity')).exit).toBe(0);
     const notice = repo.read('.atelier/NOTICE.md');
     for (const row of ROWS.filter((r) => r.paths.some((p) => p.startsWith('packages/guard/')))) {
       expect(notice).toContain(row.line);

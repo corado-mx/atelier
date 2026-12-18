@@ -61,21 +61,27 @@ describe('resolveSelection', () => {
     expect(result.skills).toEqual(['core-a', 'core-b']);
   });
 
-  it('refuses to remove a core skill and names unknown skills, all at once', () => {
-    const { refusals } = resolveSelection(SKILLS, {
+  it('removes a core skill when asked, and names unknown skills', () => {
+    const { skills, refusals } = resolveSelection(SKILLS, {
       profile: null,
       added: ['nope'],
       removed: ['core-a'],
     });
-    expect(refusals.map((r) => r.code)).toEqual(['unknown-skill', 'core-skill']);
+    expect(skills).toEqual(['core-b']);
+    expect(refusals.map((r) => r.code)).toEqual(['unknown-skill']);
   });
 
   test.prop([
     fc.constantFrom(null, ...PROFILES),
     fc.subarray(SKILLS.map((s) => s.name)),
     fc.subarray(SKILLS.map((s) => s.name)),
-  ])('every selection keeps every core skill', (profile, added, removed) => {
-    const { skills } = resolveSelection(SKILLS, { profile, added, removed });
-    expect(skills).toEqual(expect.arrayContaining(['core-a', 'core-b']));
-  });
+  ])(
+    'offers every core skill the selection does not leave out, and nothing it does',
+    (profile, added, removed) => {
+      const { skills } = resolveSelection(SKILLS, { profile, added, removed });
+      for (const core of ['core-a', 'core-b'])
+        expect(skills.includes(core)).toBe(!removed.includes(core));
+      for (const name of removed) expect(skills).not.toContain(name);
+    },
+  );
 });

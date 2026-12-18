@@ -21,11 +21,19 @@ export interface CliResult {
  * @returns The text.
  */
 function help(commands: readonly Runnable[]): string {
-  const lines = ['Usage: atelier <command> [flags]', '', 'Commands:'];
+  const lines = [
+    'Usage: npx @corado-mx/atelier@<version> <command> [flags]',
+    '',
+    'Run the scoped package at a pinned version. Plain `npx atelier` is right only in a repository',
+    'that has @corado-mx/atelier as a devDependency: the unscoped `atelier` package on npm belongs',
+    'to someone else.',
+    '',
+    'Commands:',
+  ];
   for (const command of commands) lines.push(`  ${command.name.padEnd(10)} ${command.summary}`);
   lines.push('', 'Flags:');
   for (const [name, spec] of Object.entries(FLAGS)) {
-    lines.push(`  --${name.padEnd(9)} ${spec.help}`);
+    lines.push(`  --${name.padEnd(12)} ${spec.help}`);
   }
   lines.push(
     '',

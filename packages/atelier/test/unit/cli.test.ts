@@ -77,6 +77,9 @@ describe('the CLI contract', () => {
   it('prints help and exits 0', async () => {
     const result = await runCli(['--help'], context(machine()), COMMANDS);
     expect(result.exit).toBe(0);
-    expect(result.stdout).toContain('Usage: atelier <command>');
+    expect(result.stdout).toContain('Usage: npx @corado-mx/atelier@<version> <command>');
+    expect(result.stdout).toContain('the unscoped `atelier` package on npm belongs');
+    for (const flag of ['--claude', '--antigravity', '--codex'])
+      expect(result.stdout).toContain(flag);
   });
 });
