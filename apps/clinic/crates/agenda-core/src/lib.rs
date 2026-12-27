@@ -266,10 +266,7 @@ impl DayHours {
             return Err(ScheduleError::ZeroSlotLength);
         }
         match TimeInterval::new(open, close) {
-            Ok(window) => Ok(Self {
-                window,
-                slot_minutes,
-            }),
+            Ok(window) => Ok(Self { window, slot_minutes }),
             Err(err) => Err(ScheduleError::InvalidWindow(err)),
         }
     }
@@ -316,10 +313,7 @@ impl WeeklySchedule {
     #[must_use]
     pub const fn example_doctor() -> Self {
         let weekday_hours = DayHours {
-            window: TimeInterval {
-                start: 540,
-                end: 840,
-            },
+            window: TimeInterval { start: 540, end: 840 },
             slot_minutes: 30,
         };
         Self {
@@ -379,10 +373,7 @@ impl fmt::Display for BookingRefusal {
                 window.start(),
                 window.end(),
             ),
-            Self::NotOnSlotGrid {
-                day_hours,
-                candidate,
-            } => write!(
+            Self::NotOnSlotGrid { day_hours, candidate } => write!(
                 f,
                 "candidate [{}, {}) is not on the {}-minute grid starting at {}",
                 candidate.start(),
@@ -390,10 +381,7 @@ impl fmt::Display for BookingRefusal {
                 day_hours.slot_minutes(),
                 day_hours.open(),
             ),
-            Self::OverlapsExisting {
-                existing,
-                candidate,
-            } => write!(
+            Self::OverlapsExisting { existing, candidate } => write!(
                 f,
                 "candidate [{}, {}) overlaps existing appointment [{}, {})",
                 candidate.start(),
@@ -424,11 +412,7 @@ pub const fn overlaps(a: TimeInterval, b: TimeInterval) -> bool {
 /// - [`BookingRefusal::OutsideWorkingHours`] when `candidate` is not contained in `day_hours.window()`,
 /// - [`BookingRefusal::NotOnSlotGrid`] when `candidate` is off-grid or its duration differs from `day_hours.slot_minutes()`,
 /// - [`BookingRefusal::OverlapsExisting`] when `candidate` overlaps any interval in `existing`.
-pub fn can_book(
-    day_hours: DayHours,
-    existing: &[TimeInterval],
-    candidate: TimeInterval,
-) -> Result<(), BookingRefusal> {
+pub fn can_book(day_hours: DayHours, existing: &[TimeInterval], candidate: TimeInterval) -> Result<(), BookingRefusal> {
     if !day_hours.window().contains_interval(candidate) {
         return Err(BookingRefusal::OutsideWorkingHours {
             window: day_hours.window(),
@@ -438,10 +422,7 @@ pub fn can_book(
     let offset = candidate.start().checked_sub(day_hours.open());
     let on_grid = offset.is_some_and(|off| off.checked_rem(day_hours.slot_minutes()) == Some(0));
     if !on_grid || candidate.duration_minutes() != day_hours.slot_minutes() {
-        return Err(BookingRefusal::NotOnSlotGrid {
-            day_hours,
-            candidate,
-        });
+        return Err(BookingRefusal::NotOnSlotGrid { day_hours, candidate });
     }
     for &appointment in existing {
         if overlaps(appointment, candidate) {
@@ -629,23 +610,13 @@ impl Agenda {
     /// # Errors
     ///
     /// Returns [`AgendaError::ClosedDay`], [`AgendaError::Refused`], or [`AgendaError::IdExhausted`].
-    pub fn book(
-        &mut self,
-        day: Weekday,
-        interval: TimeInterval,
-    ) -> Result<AppointmentId, AgendaError> {
-        let hours = self
-            .schedule
-            .for_weekday(day)
-            .ok_or(AgendaError::ClosedDay { day })?;
+    pub fn book(&mut self, day: Weekday, interval: TimeInterval) -> Result<AppointmentId, AgendaError> {
+        let hours = self.schedule.for_weekday(day).ok_or(AgendaError::ClosedDay { day })?;
         let active = self.active_intervals(day);
         can_book(hours, &active, interval).map_err(AgendaError::Refused)?;
 
         let id = self.next_id;
-        self.next_id = self
-            .next_id
-            .checked_add(1)
-            .ok_or(AgendaError::IdExhausted)?;
+        self.next_id = self.next_id.checked_add(1).ok_or(AgendaError::IdExhausted)?;
         self.appointments.push(Appointment {
             id,
             slot: ScheduledSlot { day, interval },
@@ -661,11 +632,7 @@ impl Agenda {
     ///
     /// Returns [`AgendaError::EmptyCancelReason`], [`AgendaError::NotFound`], or
     /// [`AgendaError::AlreadyCancelled`].
-    pub fn cancel(
-        &mut self,
-        id: AppointmentId,
-        reason: impl Into<String>,
-    ) -> Result<(), AgendaError> {
+    pub fn cancel(&mut self, id: AppointmentId, reason: impl Into<String>) -> Result<(), AgendaError> {
         let reason = reason.into();
         if reason.trim().is_empty() {
             return Err(AgendaError::EmptyCancelReason);
@@ -714,9 +681,7 @@ impl Agenda {
             .appointments
             .iter()
             .filter(|entry| {
-                entry.id != id
-                    && entry.status == AppointmentStatus::Confirmed
-                    && entry.slot.day == target_day
+                entry.id != id && entry.status == AppointmentStatus::Confirmed && entry.slot.day == target_day
             })
             .map(|entry| entry.slot.interval)
             .collect();
@@ -962,9 +927,7 @@ pub fn epoch_seconds_to_mexico_city_minute(epoch_seconds: EpochSeconds) -> Minut
 /// Returns [`TimeError::BeforeFixedUtcOffset`] for timestamps before
 /// `2022-10-30T01:00:00-06:00` (`MIN_SUPPORTED_EPOCH_SECONDS`), or
 /// [`TimeError::AfterSupportedRange`] for timestamps after `9999-12-31T23:59:59-06:00`.
-pub fn epoch_seconds_to_mexico_city_datetime(
-    epoch_seconds: EpochSeconds,
-) -> Result<MexicoCityDateTime, TimeError> {
+pub fn epoch_seconds_to_mexico_city_datetime(epoch_seconds: EpochSeconds) -> Result<MexicoCityDateTime, TimeError> {
     if epoch_seconds < MIN_SUPPORTED_EPOCH_SECONDS {
         return Err(TimeError::BeforeFixedUtcOffset { epoch_seconds });
     }
@@ -975,10 +938,8 @@ pub fn epoch_seconds_to_mexico_city_datetime(
         .checked_add(MEXICO_CITY_UTC_OFFSET_SECONDS)
         .ok_or(TimeError::BeforeFixedUtcOffset { epoch_seconds })?;
     let raw_days = local_seconds.div_euclid(SECONDS_PER_DAY);
-    let days_since_epoch =
-        u32::try_from(raw_days).map_err(|_| TimeError::AfterSupportedRange { epoch_seconds })?;
-    let date = civil_from_days(days_since_epoch)
-        .ok_or(TimeError::AfterSupportedRange { epoch_seconds })?;
+    let days_since_epoch = u32::try_from(raw_days).map_err(|_| TimeError::AfterSupportedRange { epoch_seconds })?;
+    let date = civil_from_days(days_since_epoch).ok_or(TimeError::AfterSupportedRange { epoch_seconds })?;
 
     // 1970-01-01 was Thursday (index 3 in Monday=0..Sunday=6).
     let weekday_idx = days_since_epoch
@@ -1096,12 +1057,7 @@ fn any_day_hours() -> DayHours {
 #[kani::unwind(6)]
 fn no_overlap() {
     let hours = any_day_hours();
-    let existing = [
-        any_interval(),
-        any_interval(),
-        any_interval(),
-        any_interval(),
-    ];
+    let existing = [any_interval(), any_interval(), any_interval(), any_interval()];
     let len: usize = kani::any();
     kani::assume(len <= existing.len());
     let Some(slice) = existing.get(..len) else {
@@ -1218,9 +1174,7 @@ fn free_slots_within_hours_disjoint_and_unoccupied() {
         if end > close {
             break;
         }
-        let disjoint = existing
-            .iter()
-            .all(|&appt| appt.end() <= cursor || end <= appt.start());
+        let disjoint = existing.iter().all(|&appt| appt.end() <= cursor || end <= appt.start());
         if disjoint {
             expected_count = expected_count.saturating_add(1);
         }
@@ -1268,10 +1222,7 @@ fn mexico_city_datetime_valid_ranges() {
             assert!(epoch >= 1_667_113_200 && epoch <= MAX_SUPPORTED_EPOCH_SECONDS);
             assert!(dt.date.year() >= 2022 && dt.date.year() <= 9_999);
             assert!(dt.date.month() >= 1 && dt.date.month() <= 12);
-            assert!(
-                dt.date.day() >= 1
-                    && dt.date.day() <= days_in_month(dt.date.year(), dt.date.month())
-            );
+            assert!(dt.date.day() >= 1 && dt.date.day() <= days_in_month(dt.date.year(), dt.date.month()));
             assert!(dt.minute_of_day < MINUTES_PER_DAY);
             if dt.date.year() == 2022 {
                 assert!(dt.date.month() > 10 || (dt.date.month() == 10 && dt.date.day() >= 30));
@@ -1342,26 +1293,17 @@ mod tests {
     fn interval_validation_rejects_empty_inverted_and_out_of_bounds() {
         assert_eq!(
             TimeInterval::new(540, 540),
-            Err(IntervalError::EmptyOrInverted {
-                start: 540,
-                end: 540
-            })
+            Err(IntervalError::EmptyOrInverted { start: 540, end: 540 })
         );
         assert_eq!(
             TimeInterval::new(600, 540),
-            Err(IntervalError::EmptyOrInverted {
-                start: 600,
-                end: 540
-            })
+            Err(IntervalError::EmptyOrInverted { start: 600, end: 540 })
         );
         assert_eq!(
             TimeInterval::new(540, 1_441),
             Err(IntervalError::OutOfDayBounds { end: 1_441 })
         );
-        assert_eq!(
-            DayHours::new(540, 840, 0),
-            Err(ScheduleError::ZeroSlotLength)
-        );
+        assert_eq!(DayHours::new(540, 840, 0), Err(ScheduleError::ZeroSlotLength));
     }
 
     #[test]
@@ -1374,14 +1316,8 @@ mod tests {
         assert!(!overlaps(nine_to_nine_thirty, nine_thirty_to_ten));
         assert!(!overlaps(nine_thirty_to_ten, nine_to_nine_thirty));
         assert!(overlaps(nine_to_nine_thirty, nine_to_nine_thirty));
-        assert!(overlaps(
-            nine_to_nine_thirty,
-            nine_fifteen_to_nine_forty_five
-        ));
-        assert!(overlaps(
-            nine_fifteen_to_nine_forty_five,
-            nine_to_nine_thirty
-        ));
+        assert!(overlaps(nine_to_nine_thirty, nine_fifteen_to_nine_forty_five));
+        assert!(overlaps(nine_fifteen_to_nine_forty_five, nine_to_nine_thirty));
         assert!(overlaps(nine_to_nine_thirty, nine_ten_to_nine_twenty));
         assert!(overlaps(nine_ten_to_nine_twenty, nine_to_nine_thirty));
     }
@@ -1468,17 +1404,11 @@ mod tests {
         };
         assert!(!agenda.free_slots(Weekday::Monday).contains(&mon_ten));
 
-        assert_eq!(
-            agenda.move_appointment(id, Weekday::Tuesday, tue_eleven),
-            Ok(())
-        );
+        assert_eq!(agenda.move_appointment(id, Weekday::Tuesday, tue_eleven), Ok(()));
         assert!(agenda.free_slots(Weekday::Monday).contains(&mon_ten));
         assert!(!agenda.free_slots(Weekday::Tuesday).contains(&tue_eleven));
 
-        assert_eq!(
-            agenda.cancel(id, "   "),
-            Err(AgendaError::EmptyCancelReason)
-        );
+        assert_eq!(agenda.cancel(id, "   "), Err(AgendaError::EmptyCancelReason));
         assert_eq!(agenda.cancel(id, "paciente enfermo"), Ok(()));
         assert!(agenda.free_slots(Weekday::Tuesday).contains(&tue_eleven));
         assert_eq!(agenda.appointments().len(), 1);
@@ -1487,10 +1417,7 @@ mod tests {
             Some(AppointmentStatus::Cancelled)
         );
         assert_eq!(
-            agenda
-                .appointments()
-                .first()
-                .and_then(|a| a.cancel_reason.as_deref()),
+            agenda.appointments().first().and_then(|a| a.cancel_reason.as_deref()),
             Some("paciente enfermo")
         );
     }
@@ -1507,10 +1434,7 @@ mod tests {
         assert_eq!(dt.date, local_date(2026, 7, 1));
         assert_eq!(dt.weekday, Weekday::Wednesday);
         assert_eq!(dt.date.tomorrow(), Some(local_date(2026, 7, 2)));
-        assert_eq!(
-            dt.next_weekday_date(Weekday::Monday),
-            Some(local_date(2026, 7, 6))
-        );
+        assert_eq!(dt.next_weekday_date(Weekday::Monday), Some(local_date(2026, 7, 6)));
 
         // Advance 5 hours -> 14:00 America/Mexico_City.
         clock.advance_seconds(18_000);
@@ -1552,13 +1476,7 @@ mod tests {
 
     fn arb_day_hours() -> impl Strategy<Value = DayHours> {
         (0u16..MINUTES_PER_DAY)
-            .prop_flat_map(|open| {
-                (
-                    Just(open),
-                    open.saturating_add(1)..=MINUTES_PER_DAY,
-                    1u16..=240,
-                )
-            })
+            .prop_flat_map(|open| (Just(open), open.saturating_add(1)..=MINUTES_PER_DAY, 1u16..=240))
             .prop_map(|(open, close, slot_minutes)| day_hours(open, close, slot_minutes))
     }
 
@@ -1617,11 +1535,7 @@ mod tests {
         a.end() <= b.start() || b.end() <= a.start()
     }
 
-    fn ref_free_slots(
-        schedule: &WeeklySchedule,
-        day: Weekday,
-        active: &[TimeInterval],
-    ) -> Vec<TimeInterval> {
+    fn ref_free_slots(schedule: &WeeklySchedule, day: Weekday, active: &[TimeInterval]) -> Vec<TimeInterval> {
         let Some(hours) = schedule.for_weekday(day) else {
             return Vec::new();
         };
