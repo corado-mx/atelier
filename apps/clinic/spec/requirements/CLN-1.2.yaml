@@ -1,0 +1,29 @@
+# CLN-1.2 · Find a patient by name or phone
+id: CLN-1.2
+feature: CLN-1
+title: 'Find a patient by name or phone'
+status: draft # approval is read from the Linear issue's history (owner applies requirements-approved); this field is informational
+priority: must
+examples: # each example becomes one scenario tagged with this id
+  - name: 'accent-insensitive name search'
+    given: 'Juan Pérez and Juana Perales are registered'
+    when: 'the receptionist searches "perez"'
+    then: 'Juan Pérez is the first result, because an exact last-name match ranks before partial matches'
+  - name: 'search by phone'
+    given: 'a patient has phone +52 55 0000 4242'
+    when: 'the receptionist searches "00004242"'
+    then: 'that patient is the only result'
+  - name: 'fast with a full clinic'
+    given: '5,000 patients are registered on the stack target'
+    when: 'k6 sends 200 searches after 20 warm-up requests'
+    then: 'the server-side duration of the search request is under 300 ms at the 95th percentile'
+    targets: [stack] # needs setup only fake and stack can create
+verify: # checks that must exist and go red first
+  scenarios: ['@CLN-1.2']
+  property: ['clinic:search normalizes accents and spacing']
+  load: 'k6:patient-search'
+targets: [fake, stack, candidate]
+prod_safe: true # only matters for a real production environment; candidate runs the examples that target it
+telemetry:
+  metric: 'patient_search_seconds'
+  alert: 'p95 above 0.3 s over 15 min'

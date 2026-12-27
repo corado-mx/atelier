@@ -1,0 +1,22 @@
+# CLN-1.3 · Receptionists cannot read clinical notes
+id: CLN-1.3
+feature: CLN-1
+title: 'Receptionists cannot read clinical notes'
+status: draft # approval is read from the Linear issue's history (owner applies requirements-approved); this field is informational
+priority: must
+examples: # each example becomes one scenario tagged with this id
+  - name: 'receptionist sees notes restricted'
+    given: 'Juan Pérez has a clinical note'
+    when: 'the receptionist opens his record'
+    then: 'contact details show, the notes area says "Restringido", and the page data carries no note content'
+  - name: 'signed-out visitors cannot open records'
+    given: 'nobody is signed in'
+    when: 'a visitor opens a patient record address'
+    then: 'they are sent to the sign-in page and see no patient data'
+verify: # checks that must exist and go red first
+  scenarios: ['@CLN-1.3']
+  arch: ['clinic:only the doctor policy reads clinical notes']
+targets: [fake, stack, candidate]
+prod_safe: false # only matters for a real production environment; candidate runs the examples that target it
+telemetry:
+  metric: 'authorization_denied_total'

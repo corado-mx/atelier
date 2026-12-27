@@ -112,6 +112,11 @@
       "groupName": "toolchain",
       "groupSlug": "toolchain",
       "automerge": false
+    },
+    {
+      "description": "Clinic app dependency updates always open a PR for review",
+      "matchFileNames": ["apps/clinic/**"],
+      "automerge": false
     }
   ]
 }

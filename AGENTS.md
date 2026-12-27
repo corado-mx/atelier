@@ -4,19 +4,21 @@ Public MIT repository (`corado-mx/atelier`) for the shared agent kit used across
 
 ## Layout
 
-| Path                                | Purpose                                                                                    |
-| ----------------------------------- | ------------------------------------------------------------------------------------------ |
-| `.claude-plugin/plugin.json`        | Plugin manifest (the repository root is the plugin root)                                   |
-| `skills/<name>/SKILL.md`            | One folder per skill (`references/` and `scripts/` opt.)                                   |
-| `agents/<name>.md`                  | Subagent definitions                                                                       |
-| `evals/<skill>.<case>/`             | Eval cases (`prompt.md` and `graders/<check>.md`)                                          |
-| `docs/design/<feature>/DESIGN.html` | Self-contained design pages (generated, do not hand-edit)                                  |
-| `docs/evidence.md`                  | Per-skill eval evidence ledger                                                             |
-| `NOTICE.md`                         | Credits for every copied or adapted third-party file                                       |
-| `packages/<name>/`                  | Shared configs published as `@corado-mx/<name>` ([packages/README.md](packages/README.md)) |
-| `packages/guard/`                   | Guard hooks source (TypeScript), corpus and registrations; private, not published          |
-| `.atelier/guard.mjs`                | The bundled guard (generated, do not hand-edit)                                            |
-| `packages/atelier/`                 | The `atelier` CLI (`install`), published as `@corado-mx/atelier`; not published yet        |
+| Path                                | Purpose                                                                                       |
+| ----------------------------------- | --------------------------------------------------------------------------------------------- |
+| `.claude-plugin/plugin.json`        | Plugin manifest (the repository root is the plugin root)                                      |
+| `skills/<name>/SKILL.md`            | One folder per skill (`references/` and `scripts/` opt.)                                      |
+| `agents/<name>.md`                  | Subagent definitions                                                                          |
+| `evals/<skill>.<case>/`             | Eval cases (`prompt.md` and `graders/<check>.md`)                                             |
+| `docs/design/<feature>/DESIGN.html` | Self-contained design pages (generated, do not hand-edit)                                     |
+| `docs/evidence.md`                  | Per-skill eval evidence ledger                                                                |
+| `NOTICE.md`                         | Credits for every copied or adapted third-party file                                          |
+| `packages/<name>/`                  | Shared configs published as `@corado-mx/<name>` ([packages/README.md](packages/README.md))    |
+| `packages/guard/`                   | Guard hooks source (TypeScript), corpus and registrations; private, not published             |
+| `.atelier/guard.mjs`                | The bundled guard (generated, do not hand-edit)                                               |
+| `packages/atelier/`                 | The `atelier` CLI (`install`), published as `@corado-mx/atelier`; not published yet           |
+| `apps/`                             | Runnable applications (`apps/clinic/` is its own Cargo workspace and Vite Plus frontend)      |
+| `crates/`                           | Shared Rust libraries and CLIs (one-way dependencies; never depend on `apps/` or `platform/`) |
 
 ## Commands
 

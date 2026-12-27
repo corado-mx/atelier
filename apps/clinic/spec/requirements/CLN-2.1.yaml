@@ -1,0 +1,29 @@
+# CLN-2.1 · Book an open slot, never double-book
+id: CLN-2.1
+feature: CLN-2
+title: 'Book an open slot, never double-book'
+status: draft # approval is read from the Linear issue's history (owner applies requirements-approved); this field is informational
+priority: must
+examples: # each example becomes one scenario tagged with this id
+  - name: 'book an open slot'
+    given: 'Dra. Ana works Monday to Friday 09:00 to 14:00 in 30-minute slots and next Monday 10:00 is free'
+    when: 'the receptionist books Juan Pérez next Monday at 10:00'
+    then: "the appointment shows as confirmed in next Monday's agenda"
+  - name: 'only working hours are offered'
+    given: 'Dra. Ana works 09:00 to 14:00'
+    when: "the receptionist opens next Monday's agenda"
+    then: 'no slot before 09:00 or from 14:00 on is offered'
+  - name: 'two receptionists race for one slot'
+    given: 'two receptionists both see next Monday 10:00 as free'
+    when: 'both confirm a booking at the same moment'
+    then: 'exactly one booking succeeds and the other sees "Ese horario ya está ocupado"'
+verify: # checks that must exist and go red first
+  scenarios: ['@CLN-2.1']
+  model: 'spec/models/booking.qnt#noDoubleBooking'
+  proof: 'crates/agenda-core::no_overlap'
+  db: ['clinic:appointments exclusion constraint rejects overlaps']
+targets: [fake, stack, candidate]
+prod_safe: false # only matters for a real production environment; candidate runs the examples that target it
+telemetry:
+  metric: 'appointments_booked_total'
+  alert: 'booking conflicts above 5% over 1 h'

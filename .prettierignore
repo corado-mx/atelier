@@ -9,3 +9,5 @@ packages/eslint-config/test/src/fixtures/project/src/query-quoted-keys.bad.ts
 packages/guard/registrations/
 # Rust build output in nested crates.
 **/target/
+# Applications manage their own formatting; platform/ stays covered here.
+apps/

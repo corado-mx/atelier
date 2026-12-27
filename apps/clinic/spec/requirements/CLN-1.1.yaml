@@ -1,0 +1,22 @@
+# CLN-1.1 · Register a patient with consent
+id: CLN-1.1
+feature: CLN-1
+title: 'Register a patient with consent'
+status: draft # approval is read from the Linear issue's history (owner applies requirements-approved); this field is informational
+priority: must
+examples: # each example becomes one scenario tagged with this id
+  - name: 'register with consent'
+    given: 'the receptionist opens Nuevo paciente'
+    when: 'they enter name, phone and birth date, tick consent for notice version 2026-12, and save'
+    then: 'the patient appears in search, and the consent record shows notice version 2026-12, who recorded it and when'
+  - name: 'refuse without consent'
+    given: 'the receptionist fills a new patient form'
+    when: 'they save without ticking consent'
+    then: 'the form shows "Se requiere el consentimiento" and no patient is stored'
+verify: # checks that must exist and go red first
+  scenarios: ['@CLN-1.1']
+  unit: ['clinic:patients::register']
+targets: [fake, stack, candidate]
+prod_safe: false # only matters for a real production environment; candidate runs the examples that target it
+telemetry:
+  metric: 'patients_registered_total'

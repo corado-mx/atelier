@@ -1,0 +1,22 @@
+# CLN-2.2 · Reschedule or cancel, and the slot frees up
+id: CLN-2.2
+feature: CLN-2
+title: 'Reschedule or cancel, and the slot frees up'
+status: draft # approval is read from the Linear issue's history (owner applies requirements-approved); this field is informational
+priority: must
+examples: # each example becomes one scenario tagged with this id
+  - name: 'reschedule'
+    given: 'Juan Pérez is booked Monday at 10:00'
+    when: 'the receptionist moves him to Tuesday at 11:00'
+    then: 'Tuesday 11:00 is taken, Monday 10:00 is free again, and a toast says "Cita reprogramada"'
+  - name: 'cancel with a reason'
+    given: 'Juan Pérez is booked Monday at 10:00'
+    when: 'the receptionist cancels it with the reason "paciente enfermo"'
+    then: 'the slot is free, the appointment shows as cancelled with its reason, and it is not deleted'
+verify: # checks that must exist and go red first
+  scenarios: ['@CLN-2.2']
+  property: ['agenda-core:free slots never overlap busy intervals after any sequence of moves']
+targets: [fake, stack, candidate]
+prod_safe: false # only matters for a real production environment; candidate runs the examples that target it
+telemetry:
+  metric: 'appointments_cancelled_total'

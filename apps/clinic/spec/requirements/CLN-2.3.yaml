@@ -1,0 +1,41 @@
+# CLN-2.3 · Remind the patient the day before, exactly once
+id: CLN-2.3
+feature: CLN-2
+title: 'Remind the patient the day before, exactly once'
+status: draft # approval is read from the Linear issue's history (owner applies requirements-approved); this field is informational
+priority: should
+examples: # each example becomes one scenario tagged with this id
+  - name: 'one reminder'
+    given: 'the appointment-reminders flag is on and Juan Pérez is booked tomorrow at 10:00'
+    when: 'the reminder dispatcher runs (scheduled daily at 18:00, or now with `clinic reminders:dispatch`)'
+    then: 'he receives exactly one reminder with the date, time and doctor'
+  - name: 'retry never duplicates'
+    given: 'the dispatcher sends the reminder and crashes before recording it'
+    when: 'the dispatcher runs again'
+    then: 'Juan Pérez still has exactly one reminder'
+    targets: [fake, stack] # needs setup only fake and stack can create
+  - name: 'flag off sends nothing'
+    given: 'the appointment-reminders flag is off'
+    when: 'the dispatcher runs'
+    then: 'no reminder is sent'
+  - name: 'cancelled appointments send nothing'
+    given: "Juan Pérez's appointment was cancelled"
+    when: 'the dispatcher runs'
+    then: 'no reminder is sent'
+  - name: 'rescheduled appointments remind only for the new time'
+    given: 'Juan Pérez was booked tomorrow at 10:00 and was moved to next week'
+    when: 'the dispatcher runs'
+    then: 'no reminder is sent for tomorrow'
+  - name: 'withdrawn consent sends nothing'
+    given: 'Juan Pérez withdrew his consent'
+    when: 'the dispatcher runs'
+    then: 'no reminder is sent'
+verify: # checks that must exist and go red first
+  scenarios: ['@CLN-2.3']
+  model: 'spec/models/reminders.qnt#exactlyOnce'
+  contract: 'ReminderChannel'
+targets: [fake, stack, candidate]
+prod_safe: false # only matters for a real production environment; candidate runs the examples that target it
+telemetry:
+  metric: 'reminders_sent_total'
+  flag: 'appointment-reminders'

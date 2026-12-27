@@ -5,6 +5,6 @@ export default {
   options: {
     ...depcruiseConfig.options,
     // Fixtures break the rules on purpose; their own tests run them.
-    exclude: { path: '(^|/)(node_modules|test/src/fixtures)/' },
+    exclude: { path: '(^|/)(node_modules|test/src/fixtures)/|^apps/' },
   },
 };

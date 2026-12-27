@@ -1,0 +1,6 @@
+# CLN-2 · Agenda
+id: CLN-2
+title: 'Agenda'
+requirements: [CLN-2.1, CLN-2.2, CLN-2.3]
+# The stage is derived by atelier from recorded handovers and never stored here.
+# The tracker issue id is written by `atelier req sync`.

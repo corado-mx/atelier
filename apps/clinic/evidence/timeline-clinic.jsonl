@@ -1,0 +1,1 @@
+{"at":"2026-12-27T02:12:26Z","ws":"clinic","stage":"build","id":"SCAFFOLD","requirement_ids":[],"target":"stack","commit":"d49b0e8","tool":"cargo-nextest","expected":"green","result":"green","exit":0,"counts":{"run":2,"passed":2,"failed":0},"failures":[],"ci_run":null,"summary":"evidence/SCAFFOLD/01-build-green.json"}

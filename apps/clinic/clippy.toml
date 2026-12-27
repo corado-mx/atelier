@@ -1,0 +1,6 @@
+# Keep restriction lints (`unwrap_used`, `expect_used`, `indexing_slicing`, `panic`) denied in
+# non-test code while allowing direct assertions and test setup inside `#[cfg(test)]` and `tests/`.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-panic-in-tests = true

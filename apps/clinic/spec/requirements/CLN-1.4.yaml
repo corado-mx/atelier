@@ -1,0 +1,37 @@
+# CLN-1.4 · Every patient-record access is audited
+id: CLN-1.4
+feature: CLN-1
+title: 'Every patient-record access is audited'
+status: draft # approval is read from the Linear issue's history (owner applies requirements-approved); this field is informational
+priority: must
+examples: # each example becomes one scenario tagged with this id
+  - name: 'read leaves an audit entry'
+    given: 'the doctor is signed in'
+    when: "she opens Juan Pérez's record"
+    then: 'an audit entry records who, when, which record and the action "view"'
+  - name: 'denied access is audited'
+    given: 'the receptionist is signed in'
+    when: "she opens the address of Juan Pérez's clinical notes"
+    then: 'access is refused and an audit entry records the action "denied"'
+  - name: 'writes are audited'
+    given: 'the doctor is signed in'
+    when: "she adds a clinical note to Juan Pérez's record"
+    then: 'an audit entry records the action "add_note"'
+  - name: 'audit cannot be changed'
+    given: 'audit entries exist'
+    when: "the application's database role tries to update or delete one"
+    then: 'the database rejects the change'
+    targets: [stack] # needs setup only fake and stack can create
+  - name: 'audit survives a failed request'
+    given: 'the doctor opens a record and the request then fails'
+    when: 'the request ends with an error'
+    then: 'the audit entry for the view is still stored'
+    targets: [fake, stack] # needs setup only fake and stack can create
+verify: # checks that must exist and go red first
+  scenarios: ['@CLN-1.4']
+  model: 'spec/models/audit.qnt#everyAccessAudited'
+  db: ['clinic:audit table rejects update and delete for the app role']
+targets: [fake, stack, candidate]
+prod_safe: false # only matters for a real production environment; candidate runs the examples that target it
+telemetry:
+  metric: 'audit_entries_total'
