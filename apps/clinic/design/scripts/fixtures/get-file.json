@@ -1,0 +1,539 @@
+{
+  "id": "00000000-0000-4000-8000-000000000010",
+  "name": "Consultorio UI",
+  "projectId": "00000000-0000-4000-8000-000000000001",
+  "revn": 183,
+  "vern": 0,
+  "data": {
+    "pages": ["00000000-0000-4000-8000-000000000020"],
+    "tokensLib": {
+      "core": {
+        "spacing": {
+          "0": {
+            "$value": "0px",
+            "$type": "spacing",
+            "$description": "Zero spacing"
+          },
+          "1": {
+            "$value": "4px",
+            "$type": "spacing",
+            "$description": "Tight inline gap"
+          },
+          "2": {
+            "$value": "8px",
+            "$type": "spacing",
+            "$description": "Compact gap between badges or icon and label"
+          },
+          "3": {
+            "$value": "12px",
+            "$type": "spacing",
+            "$description": "Form field and compact stack gap"
+          },
+          "4": {
+            "$value": "16px",
+            "$type": "spacing",
+            "$description": "Default card padding and vertical rhythm"
+          },
+          "5": {
+            "$value": "20px",
+            "$type": "spacing",
+            "$description": "Dialog padding and relaxed stack gap"
+          },
+          "6": {
+            "$value": "24px",
+            "$type": "spacing",
+            "$description": "Section spacing and desktop card padding"
+          },
+          "8": {
+            "$value": "32px",
+            "$type": "spacing",
+            "$description": "Page gutter on desktop viewports"
+          },
+          "10": {
+            "$value": "40px",
+            "$type": "spacing",
+            "$description": "Major section break"
+          },
+          "12": {
+            "$value": "48px",
+            "$type": "spacing",
+            "$description": "Top-level page margin"
+          }
+        },
+        "fontFamily": {
+          "sans": {
+            "$value": ["Inter", "ui-sans-serif", "system-ui", "-apple-system", "sans-serif"],
+            "$type": "fontFamilies",
+            "$description": "Primary UI typeface stack (Inter)"
+          },
+          "mono": {
+            "$value": ["JetBrains Mono", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
+            "$type": "fontFamilies",
+            "$description": "Monospace typeface stack for codes and timestamps (JetBrains Mono)"
+          }
+        },
+        "fontWeight": {
+          "pageTitle": {
+            "$value": "600",
+            "$type": "fontWeights",
+            "$description": "Top-level screen heading (e.g. Agenda del día, Inicio)"
+          },
+          "sectionHeading": {
+            "$value": "600",
+            "$type": "fontWeights",
+            "$description": "Card, dialog and section titles"
+          },
+          "cardTitle": {
+            "$value": "600",
+            "$type": "fontWeights",
+            "$description": "Patient names and appointment card titles"
+          },
+          "body": {
+            "$value": "400",
+            "$type": "fontWeights",
+            "$description": "Default interface copy, labels and notes"
+          },
+          "bodyMedium": {
+            "$value": "500",
+            "$type": "fontWeights",
+            "$description": "Buttons, interactive labels and form field headers"
+          },
+          "caption": {
+            "$value": "500",
+            "$type": "fontWeights",
+            "$description": "Status badges, helper text and metadata"
+          },
+          "code": {
+            "$value": "500",
+            "$type": "fontWeights",
+            "$description": "Appointment slots, patient IDs, phone numbers and audit timestamps"
+          }
+        },
+        "lineHeight": {
+          "pageTitle": {
+            "$value": 1.25,
+            "$type": "number",
+            "$description": "Top-level screen heading (e.g. Agenda del día, Inicio)"
+          },
+          "sectionHeading": {
+            "$value": 1.35,
+            "$type": "number",
+            "$description": "Card, dialog and section titles"
+          },
+          "cardTitle": {
+            "$value": 1.4,
+            "$type": "number",
+            "$description": "Patient names and appointment card titles"
+          },
+          "body": {
+            "$value": 1.5,
+            "$type": "number",
+            "$description": "Default interface copy, labels and notes"
+          },
+          "bodyMedium": {
+            "$value": 1.45,
+            "$type": "number",
+            "$description": "Buttons, interactive labels and form field headers"
+          },
+          "caption": {
+            "$value": 1.4,
+            "$type": "number",
+            "$description": "Status badges, helper text and metadata"
+          },
+          "code": {
+            "$value": 1.45,
+            "$type": "number",
+            "$description": "Appointment slots, patient IDs, phone numbers and audit timestamps"
+          }
+        },
+        "radius": {
+          "sm": {
+            "$value": "6px",
+            "$type": "borderRadius",
+            "$description": "Badges and compact inline tags"
+          },
+          "md": {
+            "$value": "10px",
+            "$type": "borderRadius",
+            "$description": "Inputs, buttons and slot controls"
+          },
+          "card": {
+            "$value": "14px",
+            "$type": "borderRadius",
+            "$description": "Rounded white boxes, cards and dialogs"
+          },
+          "full": {
+            "$value": "9999px",
+            "$type": "borderRadius",
+            "$description": "Status pills and circular avatars"
+          }
+        },
+        "letterSpacing": {
+          "pageTitle": {
+            "$value": "-0.02em",
+            "$type": "letterSpacing",
+            "$description": "Top-level screen heading (e.g. Agenda del día, Inicio)"
+          },
+          "sectionHeading": {
+            "$value": "-0.01em",
+            "$type": "letterSpacing",
+            "$description": "Card, dialog and section titles"
+          },
+          "cardTitle": {
+            "$value": "0em",
+            "$type": "letterSpacing",
+            "$description": "Patient names and appointment card titles"
+          },
+          "body": {
+            "$value": "0em",
+            "$type": "letterSpacing",
+            "$description": "Default interface copy, labels and notes"
+          },
+          "bodyMedium": {
+            "$value": "0em",
+            "$type": "letterSpacing",
+            "$description": "Buttons, interactive labels and form field headers"
+          },
+          "caption": {
+            "$value": "0.01em",
+            "$type": "letterSpacing",
+            "$description": "Status badges, helper text and metadata"
+          },
+          "code": {
+            "$value": "0em",
+            "$type": "letterSpacing",
+            "$description": "Appointment slots, patient IDs, phone numbers and audit timestamps"
+          }
+        },
+        "borderWidth": {
+          "hairline": {
+            "$value": "1px",
+            "$type": "borderWidth",
+            "$description": "Table row dividers and subtle rules"
+          },
+          "card": {
+            "$value": "1.5px",
+            "$type": "borderWidth",
+            "$description": "Default rounded box and control stroke"
+          },
+          "focus": {
+            "$value": "2px",
+            "$type": "borderWidth",
+            "$description": "Keyboard focus ring width"
+          }
+        },
+        "typographyFontFamily": {
+          "pageTitle": {
+            "$value": ["Inter", "ui-sans-serif", "system-ui", "-apple-system", "sans-serif"],
+            "$type": "fontFamilies",
+            "$description": "Top-level screen heading (e.g. Agenda del día, Inicio)"
+          },
+          "sectionHeading": {
+            "$value": ["Inter", "ui-sans-serif", "system-ui", "-apple-system", "sans-serif"],
+            "$type": "fontFamilies",
+            "$description": "Card, dialog and section titles"
+          },
+          "cardTitle": {
+            "$value": ["Inter", "ui-sans-serif", "system-ui", "-apple-system", "sans-serif"],
+            "$type": "fontFamilies",
+            "$description": "Patient names and appointment card titles"
+          },
+          "body": {
+            "$value": ["Inter", "ui-sans-serif", "system-ui", "-apple-system", "sans-serif"],
+            "$type": "fontFamilies",
+            "$description": "Default interface copy, labels and notes"
+          },
+          "bodyMedium": {
+            "$value": ["Inter", "ui-sans-serif", "system-ui", "-apple-system", "sans-serif"],
+            "$type": "fontFamilies",
+            "$description": "Buttons, interactive labels and form field headers"
+          },
+          "caption": {
+            "$value": ["Inter", "ui-sans-serif", "system-ui", "-apple-system", "sans-serif"],
+            "$type": "fontFamilies",
+            "$description": "Status badges, helper text and metadata"
+          },
+          "code": {
+            "$value": ["JetBrains Mono", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
+            "$type": "fontFamilies",
+            "$description": "Appointment slots, patient IDs, phone numbers and audit timestamps"
+          }
+        },
+        "fontSize": {
+          "pageTitle": {
+            "$value": "24px",
+            "$type": "fontSizes",
+            "$description": "Top-level screen heading (e.g. Agenda del día, Inicio)"
+          },
+          "sectionHeading": {
+            "$value": "18px",
+            "$type": "fontSizes",
+            "$description": "Card, dialog and section titles"
+          },
+          "cardTitle": {
+            "$value": "15px",
+            "$type": "fontSizes",
+            "$description": "Patient names and appointment card titles"
+          },
+          "body": {
+            "$value": "14px",
+            "$type": "fontSizes",
+            "$description": "Default interface copy, labels and notes"
+          },
+          "bodyMedium": {
+            "$value": "14px",
+            "$type": "fontSizes",
+            "$description": "Buttons, interactive labels and form field headers"
+          },
+          "caption": {
+            "$value": "12px",
+            "$type": "fontSizes",
+            "$description": "Status badges, helper text and metadata"
+          },
+          "code": {
+            "$value": "13px",
+            "$type": "fontSizes",
+            "$description": "Appointment slots, patient IDs, phone numbers and audit timestamps"
+          }
+        }
+      },
+      "light": {
+        "color": {
+          "successSubtle": {
+            "$value": "#eef9f2",
+            "$type": "color",
+            "$description": "Soft green background for success feedback"
+          },
+          "success": {
+            "$value": "#177a43",
+            "$type": "color",
+            "$description": "WCAG AA green for confirmations and completed states"
+          },
+          "ink": {
+            "$value": "#141414",
+            "$type": "color",
+            "$description": "Primary near-black text ink"
+          },
+          "inkMuted": {
+            "$value": "#5f6368",
+            "$type": "color",
+            "$description": "Muted helper text and secondary metadata"
+          },
+          "borderStrong": {
+            "$value": "#666561",
+            "$type": "color",
+            "$description": "Hover and active neutral control border (>= 3:1)"
+          },
+          "surfaceSubtle": {
+            "$value": "#f5f5f3",
+            "$type": "color",
+            "$description": "Subtle fill for disabled controls, hover rows and restricted panels"
+          },
+          "onDanger": {
+            "$value": "#ffffff",
+            "$type": "color",
+            "$description": "Text placed on solid danger red"
+          },
+          "border": {
+            "$value": "#858480",
+            "$type": "color",
+            "$description": "Accessible 3:1 control border for inputs, buttons, checkboxes and selects"
+          },
+          "onAccent": {
+            "$value": "#ffffff",
+            "$type": "color",
+            "$description": "Text placed on primary accent blue"
+          },
+          "ground": {
+            "$value": "#ffffff",
+            "$type": "color",
+            "$description": "Primary white page ground"
+          },
+          "surface": {
+            "$value": "#ffffff",
+            "$type": "color",
+            "$description": "Rounded card and dialog background"
+          },
+          "accentSubtle": {
+            "$value": "#edf1fc",
+            "$type": "color",
+            "$description": "Soft blue surface for selected containers"
+          },
+          "danger": {
+            "$value": "#c82d23",
+            "$type": "color",
+            "$description": "WCAG AA red reserved strictly for errors and failures"
+          },
+          "onSuccess": {
+            "$value": "#ffffff",
+            "$type": "color",
+            "$description": "Text placed on solid success green"
+          },
+          "dangerSubtle": {
+            "$value": "#fff6f5",
+            "$type": "color",
+            "$description": "Soft red background for error alerts"
+          },
+          "accent": {
+            "$value": "#3a5bd0",
+            "$type": "color",
+            "$description": "Primary accent blue for actions and selected state"
+          },
+          "accentHover": {
+            "$value": "#2f4bb3",
+            "$type": "color",
+            "$description": "Hover state for primary accent fill"
+          },
+          "dangerBorder": {
+            "$value": "#d6352b",
+            "$type": "color",
+            "$description": "Accessible 3:1 border for error banners and invalid fields"
+          },
+          "borderCard": {
+            "$value": "#dcdad6",
+            "$type": "color",
+            "$description": "Decorative 1.5px rounded box outline for cards and panels"
+          },
+          "successBorder": {
+            "$value": "#238850",
+            "$type": "color",
+            "$description": "Accessible 3:1 border for success badges and toasts"
+          }
+        }
+      },
+      "dark": {
+        "color": {
+          "successSubtle": {
+            "$value": "#122b1e",
+            "$type": "color",
+            "$description": "Soft dark green background for feedback"
+          },
+          "success": {
+            "$value": "#3cc278",
+            "$type": "color",
+            "$description": "Accessible green for success states in dark mode"
+          },
+          "ink": {
+            "$value": "#f2f2f0",
+            "$type": "color",
+            "$description": "Primary high-contrast dark mode ink"
+          },
+          "inkMuted": {
+            "$value": "#a1a6ad",
+            "$type": "color",
+            "$description": "Muted dark mode metadata and secondary text"
+          },
+          "borderStrong": {
+            "$value": "#8e94a3",
+            "$type": "color",
+            "$description": "Hover and active neutral border in dark mode (>= 3:1)"
+          },
+          "surfaceSubtle": {
+            "$value": "#22252b",
+            "$type": "color",
+            "$description": "Subtle dark fill for disabled controls and restricted panels"
+          },
+          "onDanger": {
+            "$value": "#111214",
+            "$type": "color",
+            "$description": "High-contrast ink placed on dark danger fill"
+          },
+          "border": {
+            "$value": "#6f7480",
+            "$type": "color",
+            "$description": "Accessible 3:1 dark control border for inputs, buttons and selects"
+          },
+          "onAccent": {
+            "$value": "#0f1012",
+            "$type": "color",
+            "$description": "High-contrast ink placed on dark accent blue"
+          },
+          "ground": {
+            "$value": "#111214",
+            "$type": "color",
+            "$description": "Primary dark page ground"
+          },
+          "surface": {
+            "$value": "#181a1e",
+            "$type": "color",
+            "$description": "Dark rounded card and dialog background"
+          },
+          "accentSubtle": {
+            "$value": "#171f38",
+            "$type": "color",
+            "$description": "Soft dark blue surface for selected items"
+          },
+          "danger": {
+            "$value": "#f2645a",
+            "$type": "color",
+            "$description": "Accessible red reserved strictly for errors and failures in dark mode"
+          },
+          "onSuccess": {
+            "$value": "#111214",
+            "$type": "color",
+            "$description": "High-contrast ink placed on dark success fill"
+          },
+          "dangerSubtle": {
+            "$value": "#331716",
+            "$type": "color",
+            "$description": "Soft dark red background for error alerts"
+          },
+          "accent": {
+            "$value": "#6c8bf4",
+            "$type": "color",
+            "$description": "Accessible accent blue on dark surfaces"
+          },
+          "accentHover": {
+            "$value": "#85a0f7",
+            "$type": "color",
+            "$description": "Hover state for dark mode accent blue"
+          },
+          "dangerBorder": {
+            "$value": "#e05a50",
+            "$type": "color",
+            "$description": "Accessible 3:1 dark border for error alerts and invalid controls"
+          },
+          "borderCard": {
+            "$value": "#32353c",
+            "$type": "color",
+            "$description": "Decorative 1.5px dark rounded box outline for cards and panels"
+          },
+          "successBorder": {
+            "$value": "#32a866",
+            "$type": "color",
+            "$description": "Accessible 3:1 dark border for success badges and toasts"
+          }
+        }
+      },
+      "$themes": [
+        {
+          "id": "77bc0390-ce95-800b-8009-288dc9bcfe64",
+          "name": "Light",
+          "group": "Color Mode",
+          "description": "",
+          "isSource": false,
+          "selectedTokenSets": {
+            "light": "enabled",
+            "core": "enabled"
+          }
+        },
+        {
+          "id": "77bc0390-ce95-800b-8009-288dc9bcfe65",
+          "name": "Dark",
+          "group": "Color Mode",
+          "description": "",
+          "isSource": false,
+          "selectedTokenSets": {
+            "dark": "enabled",
+            "core": "enabled"
+          }
+        }
+      ],
+      "$metadata": {
+        "tokenSetOrder": ["core", "light", "dark"],
+        "activeThemes": [],
+        "activeSets": []
+      }
+    }
+  }
+}
