@@ -1,0 +1,17 @@
+# CLN-1.5 · Withdraw a patient's consent
+id: CLN-1.5
+feature: CLN-1
+title: "Withdraw a patient's consent"
+status: draft # approval is read from the Linear issue's history (owner applies requirements-approved); this field is informational
+priority: should
+examples: # each example becomes one scenario tagged with this id
+  - name: 'withdraw consent'
+    given: 'Juan Pérez consented under notice version 2026-12'
+    when: 'the receptionist records his withdrawal'
+    then: 'the consent shows withdrawn with who and when, and his record stays on file' # reminder suppression is CLN-2.3
+verify: # checks that must exist and go red first
+  scenarios: ['@CLN-1.5']
+targets: [fake, stack, candidate]
+prod_safe: false # only matters for a real production environment; candidate runs the examples that target it
+telemetry:
+  metric: 'consents_withdrawn_total'

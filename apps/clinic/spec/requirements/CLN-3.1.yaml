@@ -1,0 +1,25 @@
+# CLN-3.1 · Staff sign in and see only their role's pages
+id: CLN-3.1
+feature: CLN-3
+title: "Staff sign in and see only their role's pages"
+status: draft # approval is read from the Linear issue's history (owner applies requirements-approved); this field is informational
+priority: must
+examples: # each example becomes one scenario tagged with this id
+  - name: 'sign in by role'
+    given: 'the demo users recepcion@consultorio.test and doctora@consultorio.test were created with `clinic staff:create`'
+    when: 'each signs in with their password'
+    then: 'each lands on the start page "Inicio" showing their name and role, "Recepción" or "Médico"'
+  - name: 'wrong password'
+    given: 'a demo user exists'
+    when: 'someone signs in with a wrong password'
+    then: 'the form says "Correo o contraseña incorrectos" and nobody is signed in'
+  - name: 'signed-out visitors go to sign in'
+    given: 'nobody is signed in'
+    when: 'a visitor opens the start page'
+    then: 'they are sent to the sign-in page'
+verify: # checks that must exist and go red first
+  scenarios: ['@CLN-3.1']
+targets: [fake, stack, candidate]
+prod_safe: false # only matters for a real production environment; candidate runs the examples that target it
+telemetry:
+  metric: 'logins_total'

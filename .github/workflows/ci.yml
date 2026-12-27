@@ -16,6 +16,75 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: Changes
+    if: ${{ github.event_name != 'schedule' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      clinic-rust: ${{ steps.filter.outputs.clinic-rust }}
+      clinic-web: ${{ steps.filter.outputs.clinic-web }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Detect changed paths
+        id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          run_all=false
+          base=""
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            run_all=true
+          elif [ "$EVENT_NAME" = "pull_request" ]; then
+            if [ -n "$PR_BASE_SHA" ] && git cat-file -e "${PR_BASE_SHA}^{commit}" 2>/dev/null; then
+              base="$(git merge-base "$PR_BASE_SHA" HEAD 2>/dev/null || true)"
+            fi
+            [ -n "$base" ] || run_all=true
+          elif [ "$EVENT_NAME" = "push" ]; then
+            if [ -z "$PUSH_BEFORE_SHA" ] || [ "$PUSH_BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
+              run_all=true
+            elif ! git cat-file -e "${PUSH_BEFORE_SHA}^{commit}" 2>/dev/null; then
+              run_all=true
+            elif ! git merge-base --is-ancestor "$PUSH_BEFORE_SHA" HEAD 2>/dev/null; then
+              run_all=true
+            else
+              base="$PUSH_BEFORE_SHA"
+            fi
+          else
+            run_all=true
+          fi
+
+          clinic_rust=false
+          clinic_web=false
+          if [ "$run_all" = "true" ]; then
+            clinic_rust=true
+            clinic_web=true
+          else
+            set +e
+            git diff --quiet --no-renames "$base" HEAD -- apps/clinic/ .github/workflows/ci.yml
+            rc=$?
+            set -e
+            if [ "$rc" -eq 0 ]; then
+              clinic_rust=false
+              clinic_web=false
+            else
+              clinic_rust=true
+              clinic_web=true
+            fi
+          fi
+          echo "clinic-rust=${clinic_rust}" >> "$GITHUB_OUTPUT"
+          echo "clinic-web=${clinic_web}" >> "$GITHUB_OUTPUT"
+
   install:
     name: Install
     runs-on: ubuntu-latest
@@ -413,10 +482,177 @@ jobs:
       - name: Test platform packages
         run: pnpm --filter "./platform/**" run --if-present test
 
+  clinic-rust:
+    name: Clinic Rust
+    needs:
+      - changes
+    if: ${{ github.event_name != 'schedule' && needs.changes.outputs.clinic-rust == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      postgres:
+        # The tag lets Renovate follow the image; the digest pins it.
+        image: postgres:17-alpine@sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193
+        env:
+          POSTGRES_PASSWORD: clinic_test_password
+          POSTGRES_DB: laravel
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: 0
+      DATABASE_URL: postgres://postgres:clinic_test_password@127.0.0.1:5432/laravel
+    defaults:
+      run:
+        working-directory: apps/clinic
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain from rust-toolchain.toml
+        id: toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          channel="$(sed -n 's/^channel = "\([^"]*\)"/\1/p' rust-toolchain.toml)"
+          if [ -z "$channel" ]; then
+            echo "::error::could not read channel from apps/clinic/rust-toolchain.toml"
+            exit 1
+          fi
+          rustup toolchain install "$channel" --profile minimal --component clippy --component rustfmt --no-self-update
+          rustc --version
+          cargo --version
+          echo "channel=${channel}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Cargo registry and clinic target
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            apps/clinic/target/
+          key: clinic-rust-${{ runner.os }}-${{ steps.toolchain.outputs.channel }}-${{ hashFiles('apps/clinic/rust-toolchain.toml', 'apps/clinic/Cargo.lock') }}
+          restore-keys: |
+            clinic-rust-${{ runner.os }}-${{ steps.toolchain.outputs.channel }}-
+
+      - name: Install pinned cargo-nextest, cargo-deny and gitleaks
+        shell: bash
+        env:
+          # renovate: datasource=github-release-attachments depName=nextest-rs/nextest
+          NEXTEST_VERSION: cargo-nextest-0.9.154
+          NEXTEST_SHA256: 4168dffaa1d41dd9490c7027e4f59fe654d0a139cebcc96bf418d42c7c4b0e31
+          # renovate: datasource=github-release-attachments depName=EmbarkStudios/cargo-deny
+          CARGO_DENY_VERSION: 0.22.3
+          CARGO_DENY_SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+          # renovate: datasource=github-release-attachments depName=gitleaks/gitleaks
+          GITLEAKS_VERSION: v8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          bin_dir="${RUNNER_TEMP}/clinic-bin"
+          mkdir -p "$bin_dir"
+
+          nextest_archive="$tmp/${NEXTEST_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          curl -fsSL \
+            "https://github.com/nextest-rs/nextest/releases/download/${NEXTEST_VERSION}/${NEXTEST_VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
+            -o "$nextest_archive"
+          echo "${NEXTEST_SHA256}  ${nextest_archive}" | sha256sum -c -
+          tar -xzf "$nextest_archive" -C "$bin_dir" cargo-nextest
+
+          deny_archive="$tmp/cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          curl -fsSL \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
+            -o "$deny_archive"
+          echo "${CARGO_DENY_SHA256}  ${deny_archive}" | sha256sum -c -
+          tar -xzf "$deny_archive" --strip-components=1 -C "$bin_dir" \
+            "cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl/cargo-deny"
+
+          gitleaks_ver="${GITLEAKS_VERSION#v}"
+          gitleaks_archive="$tmp/gitleaks_${gitleaks_ver}_linux_x64.tar.gz"
+          curl -fsSL \
+            "https://github.com/gitleaks/gitleaks/releases/download/${GITLEAKS_VERSION}/gitleaks_${gitleaks_ver}_linux_x64.tar.gz" \
+            -o "$gitleaks_archive"
+          echo "${GITLEAKS_SHA256}  ${gitleaks_archive}" | sha256sum -c -
+          tar -xzf "$gitleaks_archive" -C "$bin_dir" gitleaks
+
+          echo "$bin_dir" >> "$GITHUB_PATH"
+          "${bin_dir}/cargo-nextest" --version
+          "${bin_dir}/cargo-deny" --version
+          "${bin_dir}/gitleaks" version
+
+      - name: Check Rust formatting
+        run: cargo fmt --check
+
+      - name: Lint clinic crate with clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Check Rust advisories, licenses, bans and sources
+        run: cargo deny check
+
+      - name: Test clinic crate against Postgres with nextest
+        run: cargo nextest run --locked
+
+      - name: Test clinic evidence scrubber
+        run: python3 -B -I -m unittest discover -s scripts -p 'test_*.py' -v
+
+  clinic-web:
+    name: Clinic Web
+    needs:
+      - changes
+    if: ${{ github.event_name != 'schedule' && needs.changes.outputs.clinic-web == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: apps/clinic
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.21.0'
+          cache: npm
+          cache-dependency-path: apps/clinic/package-lock.json
+
+      - name: Install clinic frontend dependencies
+        run: npm ci --no-fund
+
+      - name: Audit clinic frontend advisories
+        run: npm audit
+
+      - name: Verify clinic frontend package signatures
+        run: npm audit signatures
+
+      - name: Typecheck clinic frontend
+        run: npm run types:check
+
+      - name: Lint and format clinic frontend
+        run: npm run check
+
+      - name: Build clinic frontend assets
+        run: npm run build
+
   check:
     name: check
     if: ${{ !cancelled() }}
     needs:
+      - changes
       - install
       - format
       - lint
@@ -431,6 +667,8 @@ jobs:
       - guard
       - atelier
       - platform
+      - clinic-rust
+      - clinic-web
     runs-on: ubuntu-latest
     permissions:
       contents: read # check out the gate script

@@ -15,6 +15,8 @@ export default [
       'packages/atelier/kit/**',
       // Built by platform/cli before pnpm pack.
       'platform/cli/dist/**',
+      // Applications run their own lint lanes; platform/** stays covered here.
+      'apps/**',
     ],
   },
   ...base,

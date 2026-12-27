@@ -1,11 +1,57 @@
+import { readFileSync } from 'node:fs';
+
 // Aggregate gate: fail unless every needed job passed, then fail on any warning annotation in this run.
 const needs = JSON.parse(process.env.NEEDS_JSON);
 const eventName = process.env.EVENT_NAME;
+
+/**
+ * Lists job ids in a workflow whose `needs` includes `changes` (excluding `check`).
+ * @param {string} workflowPath Path to the workflow YAML file.
+ * @returns {Set<string>} Job ids gated by `changes`.
+ */
+function jobsGatedByChanges(workflowPath) {
+  const gated = new Set();
+  const text = readFileSync(workflowPath, 'utf8');
+  const at = text.indexOf('\njobs:\n');
+  if (at === -1) return gated;
+  for (const block of text.slice(at + '\njobs:\n'.length).split(/^(?= {2}\S+:\n)/m)) {
+    const id = block.slice(2, block.indexOf(':'));
+    if (id === '' || id === 'check' || id === 'changes') continue;
+    const stepsAt = block.indexOf('\n    steps:\n');
+    const header = stepsAt === -1 ? block : block.slice(0, stepsAt);
+    if (
+      /^ {4}needs:\s*changes\s*$/m.test(header) ||
+      /^ {4}needs:\s*\[[^\]]*\bchanges\b/m.test(header)
+    ) {
+      gated.add(id);
+      continue;
+    }
+    const needsMatch = header.match(/^ {4}needs:\n((?: {6}- .+\n?)*)/m);
+    if (needsMatch !== null && /^ {6}- changes\s*$/m.test(needsMatch[1] ?? '')) {
+      gated.add(id);
+    }
+  }
+  return gated;
+}
+
+const workflowRef = process.env.GITHUB_WORKFLOW_REF ?? '';
+const workflowPathMatch = workflowRef.match(/^[^/]+\/[^/]+\/([^@]+)@/);
+const workflowPath = workflowPathMatch?.[1] ?? '.github/workflows/ci.yml';
+const changes = needs.changes;
+const gatedByChanges = changes !== undefined ? jobsGatedByChanges(workflowPath) : new Set();
+
 const failures = [];
 
 for (const [job, info] of Object.entries(needs)) {
-  const allowed =
-    job === 'pr-title' && eventName !== 'pull_request' ? ['skipped', 'success'] : ['success'];
+  const skippable =
+    (job === 'pr-title' && eventName !== 'pull_request') ||
+    (changes?.result === 'success' &&
+      gatedByChanges.has(job) &&
+      changes.outputs?.[job] === 'false') ||
+    (eventName === 'schedule' &&
+      changes?.result === 'skipped' &&
+      (job === 'changes' || gatedByChanges.has(job)));
+  const allowed = skippable ? ['skipped', 'success'] : ['success'];
   if (!allowed.includes(info.result)) {
     failures.push(`${job}: ${info.result} (expected ${allowed.join(' or ')})`);
   }

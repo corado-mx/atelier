@@ -1,0 +1,6 @@
+# CLN-1 · Patients and privacy
+id: CLN-1
+title: 'Patients and privacy'
+requirements: [CLN-1.1, CLN-1.2, CLN-1.3, CLN-1.4, CLN-1.5]
+# The stage is derived by atelier from recorded handovers and never stored here.
+# The tracker issue id is written by `atelier req sync`.

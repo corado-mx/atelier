@@ -1,0 +1,79 @@
+[
+  {
+    "key": "lane",
+    "state": "todo",
+    "labels": ["type/feat", "agent/neon"],
+    "title": "Add the clinic app to the atelier repo with its own CI lane",
+    "body": "The clinic is the first app built with Atelier, and it lives in the atelier repo so framework and app change together in one pull request. It needs its own CI lane so app work never slows the kit's checks.\n\n1. Add the clinic skeleton (Laravel Rust, pinned to an exact version) under `apps/clinic`, with its requirements, plan and evidence script.\n2. Add a root Cargo workspace for `crates/`, `platform/` and `apps/`.\n3. In CI, add a changes job that reads the changed paths, a Rust lane (format, clippy with warnings as errors, tests against a Postgres service) and a front-end lane (types, lint), all feeding the existing `check` gate. No scheduled triggers for the new jobs.\n4. Add short AGENTS.md files for `apps/` and `crates/`.\n5. Keep `apps/` and `platform/` out of the kit install and out of checks that do not apply to them.\n\n**Done when** a pull request that touches only `apps/clinic` runs the app lanes with a green `check`, and one that touches only `skills/` skips them."
+  },
+  {
+    "key": "core",
+    "state": "todo",
+    "labels": ["type/feat", "agent/neon"],
+    "title": "Build the atelier domain and CLI: requirements, gates, handovers and trace",
+    "body": "The core of the framework: an app's requirements and features become objects, each stage has gates that must hold before work moves on, and every move is recorded as a handover. Agents use it through the `atelier` command, which prints JSON and exits with code 3 when a gate blocks.\n\n1. Add the domain crate: requirement, feature, gate, handover, evidence and release manifest.\n2. Add the `atelier` command: lint requirements, show a feature's status, advance it, show its trace, ingest evidence, write and check a release manifest.\n3. Add a tracker port with a Linear adapter (a typed client generated from Linear's GraphQL schema) and a fake, both passing one shared contract suite. Use it to sync a feature to a Linear issue, read its approval, and keep a status block on the issue up to date.\n4. Add a code-host port over the GitHub CLI's JSON output, with a fake.\n\n**Done when** `atelier feature advance` refuses with exit code 3 and a named blocker on the clinic's first feature, and every adapter passes the same contract suite as its fake."
+  },
+  {
+    "key": "skeleton",
+    "state": "backlog",
+    "labels": ["type/feat", "agent/neon"],
+    "title": "Walk one requirement through every stage: register a patient with consent",
+    "body": "Before building the rest, one requirement goes all the way from spec to a running candidate, with every stage's check written to fail first. This proves the whole loop on the smallest real feature.\n\n1. Sync the Patients feature to Linear with `atelier req sync`; the owner approves its examples there.\n2. Write the scenario for registering a patient with and without consent; it fails.\n3. Write one story per form state; they fail until the form exists.\n4. Build the patient model, consent record and form, with tests on Postgres.\n5. Turn the scenario green on the fake and full-stack targets.\n6. Build the release manifest, run the candidate locally, and run the production-safe scenario on the deploy event.\n\n**Done when** `atelier feature trace` shows the requirement red first and then green on every target, with an evidence file for each stage."
+  },
+  {
+    "key": "privacy",
+    "state": "backlog",
+    "labels": ["type/feat", "agent/neon"],
+    "title": "Find patients, keep clinical notes private and audit every record read",
+    "body": "Receptionists must find patients fast but never read clinical notes, and every look at a patient record must leave a trail no one can edit.\n\n1. Accent- and spacing-insensitive search by name or phone, under 300 ms at the 95th percentile with 5,000 patients.\n2. A doctor-only notes panel; receptionists see \"restricted\", and the same rule holds for any machine access.\n3. An append-only audit entry for every record read, written even if the request later fails, with no edit or delete path.\n4. A Quint model that shows a read without an audit entry is impossible.\n\n**Done when** the three requirements' scenarios are green on every target and the audit model and architecture rules pass."
+  },
+  {
+    "key": "booking",
+    "state": "backlog",
+    "labels": ["type/feat", "agent/neon"],
+    "title": "Book an open appointment slot without ever double-booking",
+    "body": "Two receptionists booking the same slot at the same moment must never both succeed. This is the showcase for formal checks.\n\n1. A Quint model of the booking race: it fails without a database guarantee and passes with one.\n2. A pure Rust agenda crate for free slots and overlaps, with property tests and Kani proofs that slots never overlap.\n3. A Postgres exclusion constraint so overlapping appointments cannot be stored, with a test that expects the rejection.\n4. The agenda day view and the booking dialog, with one story per state.\n\n**Done when** the race scenario books exactly once under concurrent requests on every target, and the model, proofs and constraint test are green."
+  },
+  {
+    "key": "reschedule",
+    "state": "backlog",
+    "labels": ["type/feat", "agent/neon"],
+    "title": "Reschedule and cancel appointments so the old slot frees up",
+    "body": "Patients change plans. Moving or cancelling an appointment must free its slot immediately and keep the cancelled appointment on record.\n\n1. Reschedule to another free slot; the old one becomes bookable.\n2. Cancel with a reason; the appointment stays visible as cancelled.\n3. Property tests that free slots never overlap busy ones after any sequence of moves.\n\n**Done when** both scenarios are green on every target."
+  },
+  {
+    "key": "reminders",
+    "state": "backlog",
+    "labels": ["type/feat", "agent/neon"],
+    "title": "Send the day-before reminder exactly once, behind a flag",
+    "body": "Patients get one reminder the day before their appointment, never two, even when the job retries. The feature ships switched off and is turned on with a flag.\n\n1. A durable workflow that sleeps until the day before and claims a database row before sending.\n2. A reminder channel port with a fake; no real messages are sent.\n3. A Quint model of exactly-once delivery under retries.\n4. A `appointment-reminders` flag, off by default; flipping it is audited and announced as an event.\n\n**Done when** the retry scenario shows exactly one reminder, and turning the flag on through `atelier-platform` reruns the production-safe scenarios."
+  },
+  {
+    "key": "platform",
+    "state": "todo",
+    "labels": ["type/feat", "agent/neon"],
+    "title": "Atelier Platform v0: run a release locally, flip flags and report events",
+    "body": "The run side of Atelier, kept small: it takes a release image and its manifest, runs it in a local candidate environment, and reports what happened back to the build side as events. Nothing is deployed to a real server.\n\n1. The `atelier-platform` command (short `ap`): deploy, status, flag set and rollback for local environments.\n2. Health checks on `/up` and one migration step before the app starts.\n3. Events written as JSON lines: deployed, failed, promoted, rolled back, flag changed, alert fired.\n4. `atelier` reacts to deploy and flag events by running the production-safe scenarios against that environment.\n\n**Done when** a deploy event to the local candidate triggers the production-safe scenarios automatically and the result appears in the feature's trace."
+  },
+  {
+    "key": "design",
+    "state": "todo",
+    "labels": ["type/feat", "agent/neon"],
+    "title": "Design the clinic in Penpot and export its design tokens",
+    "body": "Designers and agents share one source for how the clinic looks. Penpot holds the screens and tokens; the app reads the tokens, so a color change in Penpot flows into the code.\n\n1. A Penpot file with color, spacing and type tokens in light and dark.\n2. Frames for the agenda day, the booking dialog, the new-patient form and a patient record with restricted notes, each with its states.\n3. A design-source port over Penpot's API (read tokens and frames) with a fake.\n4. Tokens exported to the app's CSS theme.\n\n**Done when** the app's theme comes from the exported tokens and every component state in the UI contract has a frame."
+  },
+  {
+    "key": "telemetry",
+    "state": "todo",
+    "labels": ["type/feat", "agent/neon"],
+    "title": "Wire the clinic's telemetry: a Sentry project and local Grafana",
+    "body": "Once something runs, people need to see errors and speed without asking an engineer. Errors go to a real Sentry project; traces and metrics go to a local Grafana.\n\n1. Create a demo Sentry project and keep its DSN in Bitwarden's dev-test project.\n2. Send the app's OpenTelemetry traces to a local Grafana stack, with a dashboard for bookings, conflicts and search speed.\n3. An alert that opens a Linear issue linked to the requirement it concerns.\n\n**Done when** a planted error shows in Sentry with its release, a booking shows as a trace in Grafana, and a fired alert creates a Linear issue."
+  },
+  {
+    "key": "deck",
+    "state": "backlog",
+    "labels": ["type/docs", "agent/opus"],
+    "title": "Present Atelier through the clinic, from real evidence",
+    "body": "Engineers and product managers learn Atelier best by following one feature, not by reading about the framework. This deck tells the clinic's story with real screens and real red-then-green runs, and introduces each concept only when the story needs it.\n\n1. Follow one feature in four lanes: what the PM does, what the agent does, what the checks do, what the platform does.\n2. Show each tool as it is used (Linear, Penpot, Storybook, GitHub, Sentry, Grafana), with one line on what it is.\n3. End with the framework recap and how to join.\n\n**Done when** someone who never saw the project can explain, after watching it, how a requirement becomes a checked, running feature."
+  }
+]
