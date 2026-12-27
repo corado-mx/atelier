@@ -1,0 +1,61 @@
+services:
+  alert-webhook:
+    image: node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
+    user: '${UID:-1000}:${GID:-1000}'
+    command: ['node', '/app/alert-webhook.mjs']
+    ports:
+      - '127.0.0.1:4319:4319'
+    environment:
+      ALERT_WEBHOOK_HOST: '0.0.0.0'
+      ALERT_WEBHOOK_PORT: '4319'
+      ALERT_EVENTS_DIR: '/events'
+      ATELIER_ENV: '${ATELIER_ENV:-candidate}'
+      ATELIER_RELEASE_DIGEST: '${ATELIER_RELEASE_DIGEST:-}'
+    volumes:
+      - ./scripts/alert-webhook.mjs:/app/alert-webhook.mjs:ro
+      - ../events:/events
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:4319/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 2s
+
+  otel-lgtm:
+    image: grafana/otel-lgtm:0.44.0@sha256:9fe7517699e00adb1573b52f5c6217813b1360090629e1f115e2d9f5721a53a2
+    ports:
+      - '127.0.0.1:3000:3000'
+      - '127.0.0.1:4318:4318'
+    environment:
+      GF_DATABASE_PATH: /tmp/grafana/grafana.db
+      GF_DATABASE_WAL: 'true'
+      GF_UNIFIED_ALERTING_ENABLED: 'true'
+      GF_UNIFIED_ALERTING_MIN_INTERVAL: '10s'
+      GF_UNIFIED_ALERTING_ALERTMANAGER_CONFIG_POLL_INTERVAL: '5s'
+    tmpfs:
+      - /tmp/grafana:mode=1777
+    volumes:
+      - ./grafana/provisioning/dashboards/clinic.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/clinic.yaml:ro
+      - ./grafana/dashboards:/otel-lgtm/grafana/dashboards/clinic:ro
+      - ./grafana/provisioning/alerting/contact-points.yaml:/otel-lgtm/grafana/conf/provisioning/alerting/clinic-contact-points.yaml:ro
+      - ./grafana/provisioning/alerting/policies.yaml:/otel-lgtm/grafana/conf/provisioning/alerting/clinic-policies.yaml:ro
+      - ./grafana/provisioning/alerting/rules.yaml:/otel-lgtm/grafana/conf/provisioning/alerting/clinic-rules.yaml:ro
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'curl -fsS http://127.0.0.1:3000/api/health >/dev/null && curl -fsS http://127.0.0.1:13133/ready >/dev/null',
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 10s
+    depends_on:
+      alert-webhook:
+        condition: service_healthy

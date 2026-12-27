@@ -1,0 +1,15 @@
+{
+  "name": "@corado-mx/atelier-telemetry",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local Grafana LGTM telemetry stack, alert webhook, Sentry scrubber, and proof scripts for Consultorio.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": "^26.14.0"
+  },
+  "scripts": {
+    "test": "node --test scripts/*.test.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  }
+}

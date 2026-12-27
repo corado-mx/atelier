@@ -1,0 +1,148 @@
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: clinic-alerts
+    folder: Consultorio
+    interval: 10s
+    rules:
+      - uid: clinic-patient-search-p95
+        title: patient_search_p95_high
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: histogram_quantile(0.95, sum by (le, env) (rate(patient_search_seconds_bucket[15m])))
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: '__expr__'
+            model:
+              datasource:
+                type: '__expr__'
+                uid: '__expr__'
+              expression: A
+              reducer: last
+              refId: B
+              settings:
+                mode: dropNN
+              type: reduce
+          - refId: C
+            datasourceUid: '__expr__'
+            model:
+              conditions:
+                - evaluator:
+                    params:
+                      - 0.3
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              datasource:
+                type: '__expr__'
+                uid: '__expr__'
+              expression: B
+              refId: C
+              type: threshold
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        annotations:
+          __dashboardUid__: clinic-overview
+          __panelId__: '3'
+          title: 'Patient search p95 > 0.3 s over 15 min'
+          summary: 'Patient search p95 latency exceeded 0.3 s over 15 min (CLN-1.2).'
+          description: 'Requirement CLN-1.2 SLO breach: patient_search_seconds p95 > 0.3 s over 15 min.'
+        labels:
+          service: consultorio
+          requirement_id: CLN-1.2
+          metric: patient_search_seconds
+          severity: warning
+
+      - uid: clinic-booking-conflicts
+        title: booking_conflicts_high
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 3600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: >-
+                100 * (
+                  sum by (env) (increase(appointments_booked_total{outcome="conflict"}[1h]))
+                  /
+                  clamp_min(sum by (env) (increase(appointments_booked_total[1h])), 1)
+                )
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: '__expr__'
+            model:
+              datasource:
+                type: '__expr__'
+                uid: '__expr__'
+              expression: A
+              reducer: last
+              refId: B
+              settings:
+                mode: dropNN
+              type: reduce
+          - refId: C
+            datasourceUid: '__expr__'
+            model:
+              conditions:
+                - evaluator:
+                    params:
+                      - 5
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              datasource:
+                type: '__expr__'
+                uid: '__expr__'
+              expression: B
+              refId: C
+              type: threshold
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        annotations:
+          __dashboardUid__: clinic-overview
+          __panelId__: '2'
+          title: 'Booking conflicts > 5% over 1 h'
+          summary: 'Appointment booking conflict rate exceeded 5% over 1 h (CLN-2.1).'
+          description: 'Requirement CLN-2.1 SLO breach: appointments_booked_total conflict share > 5% over 1 h.'
+        labels:
+          service: consultorio
+          requirement_id: CLN-2.1
+          metric: appointments_booked_total
+          severity: warning

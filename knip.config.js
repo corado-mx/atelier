@@ -34,5 +34,11 @@ export default {
       entry: [...knipWorkspace.entry, 'src/template/.github/scripts/*.mjs'],
       project: ['src/template/.github/scripts/*.mjs', 'test/**/*.js'],
     },
+    'platform/telemetry': {
+      // Telemetry scripts run as local CLI entrypoints; bws is a host binary.
+      entry: ['scripts/*.mjs'],
+      project: ['scripts/*.mjs'],
+      ignoreBinaries: ['bws'],
+    },
   },
 };
