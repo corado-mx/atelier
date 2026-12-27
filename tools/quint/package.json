@@ -1,0 +1,9 @@
+{
+  "name": "atelier-quint-tools",
+  "private": true,
+  "description": "Pins the Quint CLI for clinic design-stage model checks, with its own lockfile.",
+  "type": "module",
+  "devDependencies": {
+    "@informalsystems/quint": "0.35.1"
+  }
+}

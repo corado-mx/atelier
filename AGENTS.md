@@ -55,6 +55,8 @@ To move pnpm to a new version, change `packageManager` in `package.json` and, in
 
 `tools/eval-cli` pins the Claude Code CLI for the eval workflow with its own lockfile. It takes pnpm and Node from the same setup action, so it holds no copy of either pin. Keep its `pnpm-workspace.yaml` settings the same as the root's. Do not name any folder `evals` outside the eval cases: `claude plugin eval` treats it as an eval directory and refuses the symlinks in its `node_modules`.
 
+`tools/quint` pins the Quint model checker (`@informalsystems/quint`) with its own lockfile, for the clinic's models in `apps/clinic/spec/models`. Its `pnpm-workspace.yaml` keeps the root's supply-chain settings with two recorded exceptions (`@octokit/endpoint@9.0.6` from the trust policy, and no build script for `protobufjs`), and `tools/quint/fetch-evaluator.sh` installs the Rust evaluator by checksum. Run it with `pnpm --dir tools/quint exec quint`, never `npx`.
+
 `packages/ci-template/src/template/` is the starter other repositories copy. Its `.github/` files, its `ci.yml` (triggers, job headers and steps) and its pnpm settings must stay equal to atelier's own, apart from the atelier-only jobs and steps listed in its sync test; `packages/ci-template/src/check-workflows.mjs` must equal the `github-actions` skill's script. `pnpm test` fails when they drift. Change both together.
 
 Required checks on `main`: `check` (the aggregate gate in `ci.yml`) and `PR title`.
