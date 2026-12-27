@@ -1,0 +1,13 @@
+apiVersion: 1
+
+providers:
+  - name: 'Consultorio Clinic'
+    orgId: 1
+    folder: 'Consultorio'
+    folderUid: 'consultorio'
+    type: file
+    disableDeletion: false
+    editable: true
+    options:
+      path: /otel-lgtm/grafana/dashboards/clinic
+      foldersFromFilesStructure: false

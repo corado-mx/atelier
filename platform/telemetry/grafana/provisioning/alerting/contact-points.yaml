@@ -1,0 +1,12 @@
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: atelier-events-webhook
+    receivers:
+      - uid: atelier-events-webhook-receiver
+        type: webhook
+        settings:
+          url: http://alert-webhook:4319/webhook
+          httpMethod: POST
+        disableResolveMessage: false

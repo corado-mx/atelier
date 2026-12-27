@@ -1,0 +1,11 @@
+apiVersion: 1
+
+policies:
+  - orgId: 1
+    receiver: atelier-events-webhook
+    group_by:
+      - alertname
+      - env
+    group_wait: 5s
+    group_interval: 15s
+    repeat_interval: 1h
