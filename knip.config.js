@@ -24,6 +24,11 @@ export default {
       entry: [...knipWorkspace.entry, 'src/main.ts!'],
       project: [...knipWorkspace.project, 'scripts/**/*.ts'],
     },
+    'platform/cli': {
+      // The platform CLI's entry is production code; knip finds the build script through package.json.
+      entry: [...knipWorkspace.entry, 'src/main.ts!'],
+      project: [...knipWorkspace.project, 'scripts/**/*.ts'],
+    },
     'packages/ci-template': {
       // The template's files are copied into other repositories and run there.
       entry: [...knipWorkspace.entry, 'src/template/.github/scripts/*.mjs'],

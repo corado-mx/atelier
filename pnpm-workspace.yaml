@@ -1,5 +1,6 @@
 packages:
   - packages/*
+  - platform/*
 
 catalog:
   '@eslint-community/eslint-plugin-eslint-comments': 4.8.1

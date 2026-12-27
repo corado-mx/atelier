@@ -3,12 +3,17 @@
   "compilerOptions": {
     "allowJs": true,
     "checkJs": true,
+    "allowImportingTsExtensions": true,
     "noEmit": true,
     "types": ["node"]
   },
   "include": [
     "packages/*/src/**/*.js",
     "packages/*/test/**/*.js",
+    "platform/cli/src/**/*.ts",
+    "platform/cli/test/**/*.ts",
+    "platform/cli/scripts/**/*.ts",
+    "platform/cli/vitest.config.ts",
     "eslint.config.js",
     "knip.config.js",
     ".dependency-cruiser.mjs"
