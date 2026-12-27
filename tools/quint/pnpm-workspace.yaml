@@ -1,0 +1,13 @@
+strictPeerDependencies: true
+engineStrict: true
+minimumReleaseAge: 4320
+strictDepBuilds: true
+trustPolicy: no-downgrade
+# Exception: @informalsystems/quint@0.35.1 depends on @octokit/request@8.4.1 ->
+# @octokit/endpoint@9.0.6, which triggers pnpm's no-downgrade trust policy.
+# Keep no-downgrade active for all other packages and scope the exception narrowly.
+trustPolicyExclude:
+  - '@octokit/endpoint@9.0.6'
+# Explicit build-script denial for protobufjs (no postinstall needed for Quint).
+allowBuilds:
+  protobufjs: false
