@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://corado-mx.github.io/atelier/platform/events/schema.json",
+  "title": "Atelier Platform Event Line",
+  "description": "Schema for one JSON line in platform/events/<env>.jsonl.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "id", "kind", "time", "env", "digest", "requirements"],
+  "properties": {
+    "v": {
+      "const": 1,
+      "description": "Event line schema version."
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Unique event identifier."
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "release.built",
+        "deploy.succeeded",
+        "deploy.failed",
+        "release.promoted",
+        "release.rolled_back",
+        "flag.changed",
+        "alert.fired"
+      ],
+      "description": "Event kind."
+    },
+    "time": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC timestamp in ISO-8601 format."
+    },
+    "env": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "description": "Target environment name."
+    },
+    "digest": {
+      "type": ["string", "null"],
+      "description": "Release image digest, or null for alert.fired when no digest is attached."
+    },
+    "requirements": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Requirement identifiers associated with the release, or empty array when unknown."
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Structured non-secret event metadata."
+    }
+  },
+  "if": {
+    "properties": {
+      "kind": { "const": "alert.fired" }
+    }
+  },
+  "then": {
+    "properties": {
+      "digest": { "type": ["string", "null"] }
+    }
+  },
+  "else": {
+    "properties": {
+      "digest": { "type": "string", "minLength": 1 }
+    }
+  }
+}

@@ -13,6 +13,8 @@ export default [
       // Built by packages/atelier before pnpm pack.
       'packages/atelier/dist/**',
       'packages/atelier/kit/**',
+      // Built by platform/cli before pnpm pack.
+      'platform/cli/dist/**',
     ],
   },
   ...base,

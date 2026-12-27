@@ -387,6 +387,32 @@ jobs:
       - name: Functional tests, installing into temporary repositories
         run: pnpm --filter @corado-mx/atelier test:functional
 
+  platform:
+    name: Platform
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck platform packages
+        run: pnpm --filter "./platform/**" run --if-present typecheck
+
+      - name: Build platform packages
+        run: pnpm --filter "./platform/**" run --if-present build
+
+      - name: Test platform packages
+        run: pnpm --filter "./platform/**" run --if-present test
+
   check:
     name: check
     if: ${{ !cancelled() }}
@@ -404,6 +430,7 @@ jobs:
       - skills
       - guard
       - atelier
+      - platform
     runs-on: ubuntu-latest
     permissions:
       contents: read # check out the gate script
